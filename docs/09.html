@@ -1,0 +1,257 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Mutex 与锁管理器速查 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 03　/　09 OF 09</b><h1>Mutex 与锁管理器速查</h1><div>第三章复习 · C++11–20</div></header><h2 id="六种-mutex">六种 mutex</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>类型</th>
+<th>标准</th>
+<th>同线程递归</th>
+<th>限时</th>
+<th>共享读取</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>mutex</td>
+<td>11</td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr class="even">
+<td>timed_mutex</td>
+<td>11</td>
+<td>—</td>
+<td>✓</td>
+<td>—</td>
+</tr>
+<tr class="odd">
+<td>recursive_mutex</td>
+<td>11</td>
+<td>✓</td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr class="even">
+<td>recursive_timed_mutex</td>
+<td>11</td>
+<td>✓</td>
+<td>✓</td>
+<td>—</td>
+</tr>
+<tr class="odd">
+<td>shared_timed_mutex</td>
+<td>14</td>
+<td>—</td>
+<td>✓</td>
+<td>✓</td>
+</tr>
+<tr class="even">
+<td>shared_mutex</td>
+<td>17</td>
+<td>—</td>
+<td>—</td>
+<td>✓</td>
+</tr>
+</tbody>
+</table></div>
+<p>前四种在 <code>&lt;mutex&gt;</code>，后两种在 <code>&lt;shared_mutex&gt;</code>。均不可复制或移动。不能销毁仍被持有的 mutex，也不能由非持有线程解锁。native_handle 是否可用取决于实现。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>能力</th>
+<th>独占</th>
+<th>共享</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>获取</td>
+<td>lock</td>
+<td>lock_shared</td>
+</tr>
+<tr class="even">
+<td>尝试</td>
+<td>try_lock</td>
+<td>try_lock_shared</td>
+</tr>
+<tr class="odd">
+<td>释放</td>
+<td>unlock</td>
+<td>unlock_shared</td>
+</tr>
+<tr class="even">
+<td>相对超时</td>
+<td>try_lock_for</td>
+<td>try_lock_shared_for</td>
+</tr>
+<tr class="odd">
+<td>绝对期限</td>
+<td>try_lock_until</td>
+<td>try_lock_shared_until</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="四种-raii-管理器">四种 RAII 管理器</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>功能</th>
+<th>lock_guard</th>
+<th>unique_lock</th>
+<th>scoped_lock</th>
+<th>shared_lock</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>引入版本</td>
+<td>11</td>
+<td>11</td>
+<td>17</td>
+<td>14</td>
+</tr>
+<tr class="even">
+<td>默认加锁模式</td>
+<td>独占</td>
+<td>独占</td>
+<td>独占</td>
+<td>共享</td>
+</tr>
+<tr class="odd">
+<td>可移动</td>
+<td>—</td>
+<td>✓</td>
+<td>—</td>
+<td>✓</td>
+</tr>
+<tr class="even">
+<td>管理多把锁</td>
+<td>—</td>
+<td>—</td>
+<td>✓</td>
+<td>—</td>
+</tr>
+<tr class="odd">
+<td>adopt_lock 接管</td>
+<td>✓</td>
+<td>✓</td>
+<td>✓</td>
+<td>✓</td>
+</tr>
+<tr class="even">
+<td>defer_lock 延迟</td>
+<td>—</td>
+<td>✓</td>
+<td>—</td>
+<td>✓</td>
+</tr>
+<tr class="odd">
+<td>try_to_lock 尝试</td>
+<td>—</td>
+<td>✓</td>
+<td>—</td>
+<td>✓</td>
+</tr>
+<tr class="even">
+<td>限时获取</td>
+<td>—</td>
+<td>✓</td>
+<td>—</td>
+<td>✓</td>
+</tr>
+<tr class="odd">
+<td>提前解锁与重锁</td>
+<td>—</td>
+<td>✓</td>
+<td>—</td>
+<td>✓</td>
+</tr>
+<tr class="even">
+<td>owns_lock、bool</td>
+<td>—</td>
+<td>✓</td>
+<td>—</td>
+<td>✓</td>
+</tr>
+<tr class="odd">
+<td>mutex、release、swap</td>
+<td>—</td>
+<td>✓</td>
+<td>—</td>
+<td>✓</td>
+</tr>
+<tr class="even">
+<td>condition_variable</td>
+<td>—</td>
+<td>仅 mutex</td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr class="odd">
+<td>condition_variable_any</td>
+<td>—</td>
+<td>✓</td>
+<td>—</td>
+<td>✓</td>
+</tr>
+</tbody>
+</table></div>
+<p>四者均不可复制，持锁时析构自动释放。限时操作需要底层支持。shared_lock 的 lock、try_lock、unlock 以及两个限时函数会转发到共享接口。scoped_lock 可接收零个参数，一个参数直接 lock，多个参数用 std::lock 协调。</p>
+<h2 id="泛型接口要求">泛型接口要求</h2>
+<ul>
+<li>BasicLockable 提供符合语义的 lock 和 unlock，满足 lock_guard 和单锁 scoped_lock 的基本需求。</li>
+<li>Lockable 再增加 try_lock，可交给 std::lock、std::try_lock 和多锁 scoped_lock。</li>
+<li>TimedLockable 再增加 try_lock_for 和 try_lock_until。unique_lock 按所用操作要求底层提供能力。</li>
+</ul>
+<h2 id="面试自测">面试自测</h2>
+<p>先遮住右栏，用一句话回答。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>问题</th>
+<th>关键点</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>std::try_lock 如何判断成功？</td>
+<td>两个以上参数，全部成功返回 −1，失败返回索引并回退</td>
+</tr>
+<tr class="even">
+<td>为什么不能把两次独立加锁当作一个操作？</td>
+<td>解锁间隙其他线程可以改变状态</td>
+</tr>
+<tr class="odd">
+<td>release 后谁解锁？</td>
+<td>原持锁线程仍负责，可立即交给 adopt_lock</td>
+</tr>
+<tr class="even">
+<td>return lock 一定移动吗？</td>
+<td>NRVO 可以消除移动，否则可隐式移动</td>
+</tr>
+<tr class="odd">
+<td>初始化抛异常后能再试吗？</td>
+<td>call_once 和局部 static 都允许重试</td>
+</tr>
+<tr class="even">
+<td>共享锁为什么可能更慢？</td>
+<td>内部读者状态竞争，短临界区难以摊薄成本</td>
+</tr>
+<tr class="odd">
+<td>能直接升级读锁吗？</td>
+<td>先释放，再独占获取并复查</td>
+</tr>
+<tr class="even">
+<td>原子快照为什么还会丢更新？</td>
+<td>加载、修改和发布合起来并非原子操作</td>
+</tr>
+<tr class="odd">
+<td>递归锁保证重入安全吗？</td>
+<td>同线程仍可能看到不变量暂时失效的状态</td>
+</tr>
+</tbody>
+</table></div>
+<p>参考 · <a href="https://en.cppreference.com/w/cpp/thread">标准库线程支持</a> · <a href="https://www.manning.com/books/c-plus-plus-concurrency-in-action-second-edition">C++ Concurrency in Action 第二版</a></p>
+<footer><a href="08.html">← 递归锁与不变量</a><a href="index.html">回到目录 →</a></footer></main></body></html>

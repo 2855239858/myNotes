@@ -1,0 +1,67 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>选用锁管理器 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 03　/　02 OF 09</b><h1>选用锁管理器</h1><div>§3.2.1、3.2.6、3.2.8 · RAII 与临界区</div></header><p>只在一个作用域持有一把锁，用 <code>lock_guard</code>。同时获取多把锁，用 <code>scoped_lock</code>。需要等待条件、提前释放或转移管理责任，用 <code>unique_lock</code>。读写锁的共享访问使用 <code>shared_lock</code>。</p>
+<h2 id="加锁时机由构造方式决定">加锁时机由构造方式决定</h2>
+<p>下列各行是独立示例，假设 m 是普通 mutex。</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock a<span class="op">(</span>m<span class="op">);</span>                    <span class="co">// 阻塞获取</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock b<span class="op">(</span>m<span class="op">,</span> <span class="bu">std::</span>defer_lock<span class="op">);</span>   <span class="co">// 只关联，稍后 b.lock()</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock c<span class="op">(</span>m<span class="op">,</span> <span class="bu">std::</span>try_to_lock<span class="op">);</span>  <span class="co">// 尝试一次，用 if (c) 检查</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock d<span class="op">(</span>m<span class="op">,</span> <span class="bu">std::</span>adopt_lock<span class="op">);</span>   <span class="co">// 前提：当前线程已持有锁</span></span></code></pre></div>
+<p>三个标签分别是 defer_lock_t、try_to_lock_t 和 adopt_lock_t 的对象。adopt_lock 不会检查所有权，违反前置条件是未定义行为。不要让两个管理器同时负责同一次获取。</p>
+<h2 id="关联和持有是两个状态">关联和持有是两个状态</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>状态</th>
+<th>mutex()</th>
+<th>owns_lock()</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>默认空构造、移动后的源对象</td>
+<td>nullptr</td>
+<td>false</td>
+</tr>
+<tr class="even">
+<td>defer_lock 或 unlock 后</td>
+<td>&amp;m</td>
+<td>false</td>
+</tr>
+<tr class="odd">
+<td>成功获取后</td>
+<td>&amp;m</td>
+<td>true</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>operator bool()</code> 等价于 owns_lock()。移动赋值会先释放目标原本持有的锁，再接管源对象。swap 交换两个管理器的状态。</p>
+<h2 id="限时等待">限时等待</h2>
+<div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> <span class="kw">namespace</span> <span class="bu">std::</span>chrono_literals<span class="op">;</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>timed_mutex m<span class="op">;</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock lock<span class="op">(</span>m<span class="op">,</span> <span class="dv">100</span><span class="bu">ms</span><span class="op">);</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>lock<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    use_data<span class="op">();</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span> <span class="cf">else</span> <span class="op">{</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    handle_timeout<span class="op">();</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><code>try_lock_for(100ms)</code> 使用相对时长，<code>try_lock_until(deadline)</code> 使用绝对时间点。需要稳定计时时可用 steady_clock。线程调度可能使实际返回晚于期限。超时后应明确回退策略，盲目重试仍可能无法推进。</p>
+<h2 id="临界区应该有多大">临界区应该有多大？</h2>
+<p>粗粒度锁便于维护跨字段不变量，细粒度锁能减少无关操作之间的竞争，但会增加加锁次数和锁顺序依赖。一个实用办法是先复制输入，解锁计算，再验证版本。</p>
+<div class="sourceCode" id="cb3"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock lock<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> input <span class="op">=</span> data<span class="op">;</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> version <span class="op">=</span> revision<span class="op">;</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>lock<span class="op">.</span>unlock<span class="op">();</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> result <span class="op">=</span> compute<span class="op">(</span>input<span class="op">);</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>lock<span class="op">.</span>lock<span class="op">();</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>version <span class="op">==</span> revision<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>    data <span class="op">=</span> <span class="bu">std::</span>move<span class="op">(</span>result<span class="op">);</span></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">++</span>revision<span class="op">;</span></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a><span class="op">}</span> <span class="co">// 否则丢弃过期结果，或按业务需要重试</span></span></code></pre></div>
+<p>所有写入都必须在同一锁下更新版本，输入副本也要能独立读取。若操作必须不可分割，不能随意拆开。</p>
+<h2 id="为什么条件变量要用-unique_lock">为什么条件变量要用 unique_lock？</h2>
+<div class="sourceCode" id="cb4"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock lock<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>cv<span class="op">.</span>wait<span class="op">(</span>lock<span class="op">,</span> <span class="op">[&amp;]</span> <span class="op">{</span> <span class="cf">return</span> ready<span class="op">;</span> <span class="op">});</span></span></code></pre></div>
+<p>谓词为假时，wait 原子地释放锁并进入等待。唤醒后重新加锁，再检查谓词，以处理虚假唤醒或条件再次失效。修改 ready 的线程也应遵守同一锁协议。lock_guard 不支持这种解锁与重锁。</p>
+<p>延伸阅读 · <a href="https://en.cppreference.com/w/cpp/thread/unique_lock">unique_lock</a> · <a href="https://en.cppreference.com/w/cpp/thread/condition_variable">条件变量</a></p>
+<footer><a href="01.html">← 一把锁保护什么？</a><a href="03.html">死锁与多锁算法 →</a></footer></main></body></html>

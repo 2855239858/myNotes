@@ -1,0 +1,72 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>读写锁与缓存更新 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 03　/　06 OF 09</b><h1>读写锁与缓存更新</h1><div>§3.3.2 · Protecting rarely updated data structures</div></header><p>DNS 缓存允许多个线程同时查询。更新条目时，写线程需要独占访问。用 shared_mutex 表示这两种模式，具体采用哪一种由管理器决定。</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> DNSCache <span class="op">{</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">mutable</span> <span class="bu">std::</span>shared_mutex m<span class="op">;</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>map<span class="op">&lt;</span><span class="bu">std::</span>string<span class="op">,</span> Entry<span class="op">&gt;</span> entries<span class="op">;</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span><span class="op">:</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>optional<span class="op">&lt;</span>Entry<span class="op">&gt;</span> find<span class="op">(</span><span class="at">const</span> <span class="bu">std::</span>string<span class="op">&amp;</span> domain<span class="op">)</span> <span class="at">const</span> <span class="op">{</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>        <span class="bu">std::</span>shared_lock reader<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>        <span class="kw">auto</span> it <span class="op">=</span> entries<span class="op">.</span>find<span class="op">(</span>domain<span class="op">);</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>it <span class="op">==</span> entries<span class="op">.</span>end<span class="op">())</span> <span class="cf">return</span> <span class="bu">std::</span>nullopt<span class="op">;</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> it<span class="op">-&gt;</span>second<span class="op">;</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span> update<span class="op">(</span><span class="at">const</span> <span class="bu">std::</span>string<span class="op">&amp;</span> domain<span class="op">,</span> <span class="at">const</span> Entry<span class="op">&amp;</span> e<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>        <span class="bu">std::</span>unique_lock writer<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>        entries<span class="op">.</span>insert_or_assign<span class="op">(</span>domain<span class="op">,</span> e<span class="op">);</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span></code></pre></div>
+<p>mutable 允许 const 查询改变锁的内部状态，保持业务对象的逻辑常量性。返回条目的副本，避免解锁后引用失效。读路径不要用可能插入元素的 map::operator[]。</p>
+<h2 id="shared_mutex-一定更快吗">shared_mutex 一定更快吗？</h2>
+<p>假设每个 Reader 只读取一个整数，实际工作可能比维护读者计数还便宜。常见读写锁需要记录活跃读者和等待写者。即使业务数据只读，各个核心仍可能要修改同一个读者计数。</p>
+<p>当不同核心轮流取得该缓存行的写权限时，会产生缓存一致性流量（cache line bouncing）。若竞争的是同一计数器，属于 true sharing。耗时较长且能并行的搜索，更可能抵消这些成本。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>工作负载</th>
+<th>优先测量的方案</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>临界区很短、写入频繁</td>
+<td>mutex</td>
+</tr>
+<tr class="even">
+<td>大量耗时读操作</td>
+<td>shared_mutex</td>
+</tr>
+<tr class="odd">
+<td>很少更新的配置</td>
+<td>不可变快照</td>
+</tr>
+<tr class="even">
+<td>线程之间无需共享结果</td>
+<td>thread_local</td>
+</tr>
+<tr class="odd">
+<td>独立的简单计数</td>
+<td>atomic</td>
+</tr>
+</tbody>
+</table></div>
+<p>测试时改变核心数、读写比例和临界区长度，既看吞吐量，也看写线程的 P95、P99 等待时间。</p>
+<h2 id="writer-starvation">Writer starvation</h2>
+<p>读者优先时，新 Reader 不断进入可能使 Writer 长期等待。写者优先则可能拖延 Reader。标准没有规定固定公平策略，也不保证 FIFO。读模式兼容并不意味着新读者一定能越过排队的写者。</p>
+<h2 id="升级锁时为什么需要重新检查">升级锁时为什么需要重新检查？</h2>
+<p>持有 shared_mutex 的共享锁时再尝试获取同一把锁的独占所有权，违反前置条件。标准没有原子升级或降级接口。</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>shared_lock read<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>entries<span class="op">.</span>find<span class="op">(</span>key<span class="op">)</span> <span class="op">!=</span> entries<span class="op">.</span>end<span class="op">())</span> <span class="cf">return</span><span class="op">;</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> candidate <span class="op">=</span> resolve<span class="op">(</span>key<span class="op">);</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock write<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>entries<span class="op">.</span>try_emplace<span class="op">(</span>key<span class="op">,</span> <span class="bu">std::</span>move<span class="op">(</span>candidate<span class="op">));</span></span></code></pre></div>
+<p>读锁释放后，另一个线程可能已经完成插入。try_emplace 在独占锁内重新判断是否存在，保留先到的结果。这允许重复查询。若 resolve 有不可重复的副作用，需要另行协调同一个 key 的进行中操作。</p>
+<h2 id="同时读源对象写目标对象">同时读源对象、写目标对象</h2>
+<div class="sourceCode" id="cb3"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>shared_lock src<span class="op">(</span>source_mutex<span class="op">,</span> <span class="bu">std::</span>defer_lock<span class="op">);</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock dst<span class="op">(</span>target_mutex<span class="op">,</span> <span class="bu">std::</span>defer_lock<span class="op">);</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>lock<span class="op">(</span>src<span class="op">,</span> dst<span class="op">);</span></span></code></pre></div>
+<p>两个底层 mutex 必须不同。算法调用两个管理器的 lock 时，一个转发到 lock_shared，另一个转发到独占 lock。</p>
+<p>延伸阅读 · <a href="https://en.cppreference.com/w/cpp/thread/shared_mutex">shared_mutex</a></p>
+<footer><a href="05.html">← 线程安全的延迟初始化</a><a href="07.html">不可变快照 →</a></footer></main></body></html>

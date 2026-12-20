@@ -1,0 +1,98 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>跨作用域传锁与 NRVO · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 03　/　04 OF 09</b><h1>跨作用域传锁与 NRVO</h1><div>§3.2.7 · Transferring mutex ownership between scopes</div></header><div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>mutex m<span class="op">;</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock<span class="op">&lt;</span><span class="bu">std::</span>mutex<span class="op">&gt;</span> acquire<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>unique_lock lock<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    prepareData<span class="op">();</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> lock<span class="op">;</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> process<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">auto</span> lock <span class="op">=</span> acquire<span class="op">();</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    useData<span class="op">();</span> <span class="co">// 仍然持锁</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="op">}</span> <span class="co">// 在这里解锁</span></span></code></pre></div>
+<p>这里有两个问题。谁负责最终解锁？为什么 return 不需要显式写 move？</p>
+<h2 id="管理责任可以移动线程所有权有约束">管理责任可以移动，线程所有权有约束</h2>
+<p>和 unique_ptr 一样，unique_lock 不可复制，可以移动。移动后源对象为空，目标对象接管管理责任。底层 mutex 在移动过程中没有解锁再加锁。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>操作</th>
+<th>底层 mutex</th>
+<th>管理器</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>lock.unlock()</td>
+<td>释放锁</td>
+<td>仍关联，可再次 lock</td>
+</tr>
+<tr class="even">
+<td>lock.release()</td>
+<td>保持原状态</td>
+<td>解除关联，返回指针</td>
+</tr>
+<tr class="odd">
+<td>从 lock 移动构造</td>
+<td>保持原状态</td>
+<td>源对象变空，目标接管</td>
+</tr>
+</tbody>
+</table></div>
+<div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock a<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span><span class="op">*</span> p <span class="op">=</span> a<span class="op">.</span>release<span class="op">();</span> <span class="co">// m 仍被当前线程持有</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>lock_guard b<span class="op">(*</span>p<span class="op">,</span> <span class="bu">std::</span>adopt_lock<span class="op">);</span></span></code></pre></div>
+<p><strong>谁获取 std::mutex，谁就必须负责解锁。</strong> A 加锁后把管理器移进线程 B 的 lambda，若 B 调用 unlock 或让仍持锁的管理器析构，都会触发未定义行为。跨线程移动未持锁的管理器则可以如此安排：</p>
+<div class="sourceCode" id="cb3"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock pending<span class="op">(</span>m<span class="op">,</span> <span class="bu">std::</span>defer_lock<span class="op">);</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>thread t<span class="op">([</span>lk <span class="op">=</span> <span class="bu">std::</span>move<span class="op">(</span>pending<span class="op">)]()</span> <span class="at">mutable</span> <span class="op">{</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    lk<span class="op">.</span>lock<span class="op">();</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    useData<span class="op">();</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    lk<span class="op">.</span>unlock<span class="op">();</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="op">});</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>t<span class="op">.</span>join<span class="op">();</span></span></code></pre></div>
+<h2 id="扩展--return-lock-到底有没有移动">扩展 · return lock 到底有没有移动？</h2>
+<p>以 C++17 及以后、调用方直接初始化结果为例，假设 T 有可用的移动构造函数。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>返回表达式</th>
+<th>机制</th>
+<th>移动构造次数</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>return T{}</td>
+<td>同类型 prvalue 直接构造结果</td>
+<td>0</td>
+</tr>
+<tr class="even">
+<td>return obj</td>
+<td>执行 NRVO</td>
+<td>0</td>
+</tr>
+<tr class="odd">
+<td>return obj</td>
+<td>未执行 NRVO，隐式移动</td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td>return std::move(obj)</td>
+<td>显式转成 xvalue 后移动构造</td>
+<td>1</td>
+</tr>
+</tbody>
+</table></div>
+<p>NRVO（Named Return Value Optimization）允许局部对象和返回对象成为同一个对象。可以想象调用方预留了存储空间，acquire 直接在其中构造管理器。没有独立的源对象，也没有一次额外移动。</p>
+<p>若编译器没有执行 NRVO，符合条件的局部对象可以隐式移动。源管理器析构时已不持锁，最终仍由 process 中的对象解锁。C++23 将符合隐式移动条件的表达式视为 xvalue。</p>
+<h2 id="为什么显式-move-会阻止-nrvo">为什么显式 move 会阻止 NRVO？</h2>
+<p>标准对 NRVO 允许的形式有明确限制。返回表达式要直接命名与返回类型相同（忽略顶层 cv）、非 volatile、自动存储期的局部对象，排除函数参数和异常处理器参数。</p>
+<p><code>std::move(obj)</code> 是函数调用表达式，作用近似于 <code>static_cast&lt;T&amp;&amp;&gt;(obj)</code>。即使仍指向同一个对象，表达式形式已不符合 NRVO。值类别本身不足以判断能否执行 NRVO。</p>
+<p>如果移动构造函数打印日志，NRVO 允许连这条日志一起省略。显式 move 后，普通 as-if 优化必须保留可观察行为。若没有可观察差异，优化器仍可能生成相同机器码。GCC 和 Clang 的 <code>-Wpessimizing-move</code> 可以帮助发现这类写法。</p>
+<h2 id="自测不能复制也不能移动怎么办">自测：不能复制也不能移动怎么办？</h2>
+<div class="sourceCode" id="cb4"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>mutex make1<span class="op">()</span> <span class="op">{</span> <span class="cf">return</span> <span class="bu">std::</span>mutex<span class="op">{};</span> <span class="op">}</span> <span class="co">// C++17 合法</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="co">// std::mutex make2() { std::mutex m; return m; } // 不合法</span></span></code></pre></div>
+<p>第一种直接构造结果。第二种依赖可选 NRVO，仍需要合法的备用构造方式。类似地，局部 unique_lock 若声明为 const，就不能绑定到普通移动构造函数的非 const 右值引用。</p>
+<p>返回局部变量时优先写 return obj。按值传递具名管理器、从成员变量取走所有权时，通常仍需显式 std::move。</p>
+<p>延伸阅读 · <a href="https://eel.is/c++draft/class.copy.elision">复制消除规则</a> · <a href="https://eel.is/c++draft/stmt.return">返回语句</a> · <a href="https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rf-return-move-local">F.48</a></p>
+<footer><a href="03.html">← 死锁与多锁算法</a><a href="05.html">线程安全的延迟初始化 →</a></footer></main></body></html>

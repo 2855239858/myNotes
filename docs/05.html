@@ -1,0 +1,100 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>线程安全的延迟初始化 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 03　/　05 OF 09</b><h1>线程安全的延迟初始化</h1><div>§3.3.1 · Thread-safe initialization</div></header><p>数据库连接第一次使用时才建立。如果三个线程同时到达，谁来构造？失败后谁来重试？初始化完成后，其他线程如何看到完整的数据？</p>
+<h2 id="方法一--mutex">方法一 · mutex</h2>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>mutex m<span class="op">;</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>shared_ptr<span class="op">&lt;</span>Resource<span class="op">&gt;</span> resource<span class="op">;</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> use<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>shared_ptr<span class="op">&lt;</span>Resource<span class="op">&gt;</span> local<span class="op">;</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>        <span class="bu">std::</span>lock_guard guard<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(!</span>resource<span class="op">)</span> resource <span class="op">=</span> <span class="bu">std::</span>make_shared<span class="op">&lt;</span>Resource<span class="op">&gt;();</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>        local <span class="op">=</span> resource<span class="op">;</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    local<span class="op">-&gt;</span>run<span class="op">();</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>每次都在锁内检查并复制指针，局部副本保住对象的生命周期。若构造抛异常，guard 解锁，下一次可重试。需要重置资源时可以在同一锁下替换指针。run 自身仍须允许并发调用。</p>
+<p><strong>双重检查锁定的陷阱</strong>：在锁外加一层 if (!resource) 看似减少了加锁次数，但它会与另一个线程在锁内对同一个 shared_ptr 变量的写入发生数据竞争。引用计数的同步不保护这个变量本身。正确的 DCLP 需要额外的原子操作和安全发布协议。</p>
+<h2 id="方法二--stdcall_once">方法二 · std::call_once</h2>
+<div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>once_flag flag<span class="op">;</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_ptr<span class="op">&lt;</span>Resource<span class="op">&gt;</span> resource<span class="op">;</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> use<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>call_once<span class="op">(</span>flag<span class="op">,</span> <span class="op">[]</span> <span class="op">{</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>        resource <span class="op">=</span> <span class="bu">std::</span>make_unique<span class="op">&lt;</span>Resource<span class="op">&gt;();</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">});</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    resource<span class="op">-&gt;</span>run<span class="op">();</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>同一个 flag 的主动执行串行发生。一次抛异常，异常传给那次执行的调用者，等待者或后来者可以再试。成功执行的结束与所有被动调用的返回同步，所以随后可见初始化写入。</p>
+<ul>
+<li><strong>最多成功一次</strong>。假设前两次抛出，第三次成功，之后再调用不执行初始化函数。</li>
+<li>捕获异常后正常返回会被当作成功，返回 false 也一样。需要重试就让异常传播出去。失败前已写入文件等外部副作用不会自动撤销。</li>
+<li>once_flag 不可复制或移动，也无 reset 或状态查询接口。不同实例可各自持有一个 flag。并发传入不同函数时，不应依赖某个函数一定被选中。</li>
+</ul>
+<h2 id="方法三--函数局部-static">方法三 · 函数局部 static</h2>
+<div class="sourceCode" id="cb3"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>Resource<span class="op">&amp;</span> instance<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">static</span> Resource r<span class="op">;</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> r<span class="op">;</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>局部变量名只在函数内可见，静态存储期让对象跨调用存在。自 C++11 起，若声明需要动态初始化，第一次执行到声明时开始初始化，并发到达的其他线程等待。能常量初始化的对象可能更早就完成初始化。</p>
+<p><strong>构造失败怎么办？</strong> 若异常从初始化表达式传播出来，本次初始化未完成，下次经过声明时重试。已构造的成员和基类按规则清理，未构造完成的完整对象不会执行自身析构函数。若异常逃出 noexcept 构造函数，会触发 terminate。</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> load<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">static</span> <span class="dt">int</span> attempts <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(++</span>attempts <span class="op">&lt;</span> <span class="dv">3</span><span class="op">)</span> <span class="cf">throw</span> <span class="bu">std::</span>runtime_error<span class="op">(</span><span class="st">&quot;retry&quot;</span><span class="op">);</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="dv">42</span><span class="op">;</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> value<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    <span class="at">static</span> <span class="dt">int</span> n <span class="op">=</span> load<span class="op">();</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> n<span class="op">;</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>假设 load 只在这里调用。连续调用 value 五次，调用方每次捕获异常，结果依次为「异常、异常、42、42、42」。load 总共执行三次。</p>
+<h2 id="扩展--编译器如何做到只初始化一次">扩展 · 编译器如何做到只初始化一次？</h2>
+<p>常见实现为每个需要动态初始化的局部 static 配置守卫变量（guard variable）。已完成时走快速检查路径。尚未完成时，由运行时协调执行权。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>状态变化</th>
+<th>Itanium C++ ABI 中的典型操作</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>未初始化 → 初始化中</td>
+<td>__cxa_guard_acquire 协调等待并决定是否执行构造</td>
+</tr>
+<tr class="even">
+<td>初始化中 → 已完成</td>
+<td>__cxa_guard_release 发布构造结果，允许等待者继续</td>
+</tr>
+<tr class="odd">
+<td>初始化中 → 未完成</td>
+<td>__cxa_guard_abort 允许之后重试</td>
+</tr>
+</tbody>
+</table></div>
+<p>编译器和运行时负责正确的内存同步，具体机制随平台而异。手写普通 bool 并不能替代它。</p>
+<p>同一线程在初始化期间递归进入同一声明是未定义行为。已构造的局部静态对象通常在程序正常终止时析构，退出前应停止使用它的后台线程。初始化安全也不保证后续的 ++counter 安全。</p>
+<h2 id="怎么选">怎么选？</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>需求</th>
+<th>选择</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>长期存在的单一对象，如 Meyers Singleton</td>
+<td>函数局部 static</td>
+</tr>
+<tr class="even">
+<td>每个实例一次的操作，或一次初始化多个资源</td>
+<td>once_flag + call_once</td>
+</tr>
+<tr class="odd">
+<td>需要刷新、销毁或重建</td>
+<td>mutex + 显式状态</td>
+</tr>
+</tbody>
+</table></div>
+<p>延伸阅读 · <a href="https://eel.is/c++draft/stmt.dcl">局部静态初始化</a> · <a href="https://eel.is/c++draft/thread.once">call_once</a> · <a href="https://itanium-cxx-abi.github.io/cxx-abi/abi.html#once-ctor">Itanium ABI</a></p>
+<footer><a href="04.html">← 跨作用域传锁与 NRVO</a><a href="06.html">读写锁与缓存更新 →</a></footer></main></body></html>

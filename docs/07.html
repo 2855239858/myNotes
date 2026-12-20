@@ -1,0 +1,66 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>不可变快照 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 03　/　07 OF 09</b><h1>不可变快照</h1><div>§3.3.2 工程扩展 · Immutable snapshot / C++20</div></header><p>配置只在部署时更新，请求却要频繁读取。若每次请求都在读锁下执行慢操作，更新可能长时间等待。换个做法，让每个请求持有自己的版本，写线程构造完整的新配置后再发布。</p>
+<h2 id="一次请求只加载一次">一次请求只加载一次</h2>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;atomic&gt;</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;memory&gt;</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;mutex&gt;</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;string&gt;</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;utility&gt;</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="kw">struct</span> Config <span class="op">{</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> timeout_ms <span class="op">=</span> <span class="dv">1000</span><span class="op">;</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>string endpoint <span class="op">=</span> <span class="st">&quot;localhost&quot;</span><span class="op">;</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> ConfigManager <span class="op">{</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>atomic<span class="op">&lt;</span><span class="bu">std::</span>shared_ptr<span class="op">&lt;</span><span class="at">const</span> Config<span class="op">&gt;&gt;</span> current<span class="op">{</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>        <span class="bu">std::</span>make_shared<span class="op">&lt;</span><span class="at">const</span> Config<span class="op">&gt;()</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>    <span class="op">};</span></span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>mutex writers<span class="op">;</span></span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span><span class="op">:</span></span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>shared_ptr<span class="op">&lt;</span><span class="at">const</span> Config<span class="op">&gt;</span> snapshot<span class="op">()</span> <span class="at">const</span> <span class="op">{</span></span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> current<span class="op">.</span>load<span class="op">(</span><span class="bu">std::</span>memory_order_acquire<span class="op">);</span></span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span> set_timeout<span class="op">(</span><span class="dt">int</span> ms<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a>        <span class="bu">std::</span>lock_guard guard<span class="op">(</span>writers<span class="op">);</span></span>
+<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a>        <span class="kw">auto</span> next <span class="op">=</span> <span class="bu">std::</span>make_shared<span class="op">&lt;</span>Config<span class="op">&gt;(*</span>snapshot<span class="op">());</span></span>
+<span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a>        next<span class="op">-&gt;</span>timeout_ms <span class="op">=</span> ms<span class="op">;</span></span>
+<span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a>        current<span class="op">.</span>store<span class="op">(</span><span class="bu">std::</span>move<span class="op">(</span>next<span class="op">),</span> <span class="bu">std::</span>memory_order_release<span class="op">);</span></span>
+<span id="cb1-27"><a href="#cb1-27" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-28"><a href="#cb1-28" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span></code></pre></div>
+<div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> config <span class="op">=</span> manager<span class="op">.</span>snapshot<span class="op">();</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="fu">connect</span><span class="op">(</span>config<span class="op">-&gt;</span>endpoint<span class="op">,</span> config<span class="op">-&gt;</span>timeout_ms<span class="op">);</span></span></code></pre></div>
+<p>若对两个字段各调一次 snapshot，更新恰好夹在中间，就可能把旧地址与新超时时间拼在一起。若只保留 <code>const auto&amp; c = *manager.snapshot();</code>，临时 shared_ptr 在分号处销毁，版本替换后引用可能悬空。</p>
+<h2 id="三种机制分别解决什么">三种机制分别解决什么？</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>机制</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>shared_ptr</td>
+<td>老读者持有 V1，发布 V2 后 V1 仍存活，直到最后一个所有者释放</td>
+</tr>
+<tr class="even">
+<td>const Config</td>
+<td>限制读者直接修改。发布者还要避免保留可写别名，并处理嵌套的可变指针</td>
+</tr>
+<tr class="odd">
+<td>release / acquire</td>
+<td>读操作取得写者发布的值时，可以观察到发布前完成的字段写入</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="指针替换是原子的为什么还要写锁">指针替换是原子的，为什么还要写锁？</h2>
+<p>A、B 同时读取 V1。A 修改超时并发布 V2，B 从 V1 修改地址并发布 V3。两次替换都成功，V3 却丢失了 A 的超时更新。这叫 <strong>Lost Update</strong>。</p>
+<p>上例用 writers 串行化完整的读取、复制、修改和发布过程。也可以限定单写者，或 CAS 失败后基于新版本重新计算。读者不需要持有 writers。</p>
+<h2 id="代价">代价</h2>
+<p>每次更新需要复制数据，慢读者还会延长旧版本寿命。构造新版本失败时旧版本仍可读。atomic&lt;shared_ptr&gt; 不保证 lock-free，可以用 current.is_lock_free() 查询。引用计数本身也可能产生缓存竞争。</p>
+<p>C++11–17 可用 shared_ptr 专用的 atomic_load 和 atomic_store 自由函数。这组接口在 C++20 弃用、C++26 移除。</p>
+<p>延伸阅读 · <a href="https://en.cppreference.com/w/cpp/memory/shared_ptr/atomic2">atomic 对 shared_ptr 的特化</a></p>
+<footer><a href="06.html">← 读写锁与缓存更新</a><a href="08.html">递归锁与不变量 →</a></footer></main></body></html>

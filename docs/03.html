@@ -1,0 +1,82 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>死锁与多锁算法 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 03　/　03 OF 09</b><h1>死锁与多锁算法</h1><div>§3.2.4–3.2.5 · Deadlock</div></header><p>线程 A 持有 m1，等待 m2。线程 B 持有 m2，等待 m1。两者都到不了 guard 的析构点。下面两个函数可能形成这个环，是否出现取决于执行交错。</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>mutex m1<span class="op">,</span> m2<span class="op">;</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> foo<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>lock_guard a<span class="op">(</span>m1<span class="op">);</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>lock_guard b<span class="op">(</span>m2<span class="op">);</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> bar<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>lock_guard b<span class="op">(</span>m2<span class="op">);</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>lock_guard a<span class="op">(</span>m1<span class="op">);</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<h2 id="coffman-四个必要条件">Coffman 四个必要条件</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>条件</th>
+<th>上例中的表现</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Mutual exclusion 互斥</td>
+<td>每把锁只能由一个线程独占</td>
+</tr>
+<tr class="even">
+<td>Hold and wait 持有并等待</td>
+<td>拿着第一把锁等第二把</td>
+</tr>
+<tr class="odd">
+<td>No preemption 不可抢占</td>
+<td>其他线程不能强制解锁</td>
+</tr>
+<tr class="even">
+<td>Circular wait 循环等待</td>
+<td>A → m2 → B → m1 → A</td>
+</tr>
+</tbody>
+</table></div>
+<p>在经典资源死锁模型中，破坏任一必要条件就能防止这类死锁。统一获取顺序能打破循环等待。</p>
+<h2 id="同时获取多把锁">同时获取多把锁</h2>
+<div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co">// C++11，以下两种写法独立使用</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>lock<span class="op">(</span>m1<span class="op">,</span> m2<span class="op">);</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>lock_guard<span class="op">&lt;</span><span class="bu">std::</span>mutex<span class="op">&gt;</span> a<span class="op">(</span>m1<span class="op">,</span> <span class="bu">std::</span>adopt_lock<span class="op">);</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>lock_guard<span class="op">&lt;</span><span class="bu">std::</span>mutex<span class="op">&gt;</span> b<span class="op">(</span>m2<span class="op">,</span> <span class="bu">std::</span>adopt_lock<span class="op">);</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>unique_lock<span class="op">&lt;</span><span class="bu">std::</span>mutex<span class="op">&gt;</span> a<span class="op">(</span>m1<span class="op">,</span> <span class="bu">std::</span>defer_lock<span class="op">);</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>unique_lock<span class="op">&lt;</span><span class="bu">std::</span>mutex<span class="op">&gt;</span> b<span class="op">(</span>m2<span class="op">,</span> <span class="bu">std::</span>defer_lock<span class="op">);</span></span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>lock<span class="op">(</span>a<span class="op">,</span> b<span class="op">);</span></span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>第一种先锁 mutex 再交给 guard，第二种先创建管理器，再让算法通过管理器加锁。std::lock 可以组合 lock、try_lock 和 unlock，顺序未指定。若获取过程中抛异常，它释放本次已取得的锁并继续抛出。成功后需要由调用者安排释放。</p>
+<p>C++17 可以在交换对象时直接使用 scoped_lock。先检查两个引用是否指向同一对象，避免重复传入同一把非递归锁。</p>
+<div class="sourceCode" id="cb3"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="kw">friend</span> <span class="dt">void</span> swap<span class="op">(</span>X<span class="op">&amp;</span> a<span class="op">,</span> X<span class="op">&amp;</span> b<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(&amp;</span>a <span class="op">==</span> <span class="op">&amp;</span>b<span class="op">)</span> <span class="cf">return</span><span class="op">;</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>scoped_lock guard<span class="op">(</span>a<span class="op">.</span>m<span class="op">,</span> b<span class="op">.</span>m<span class="op">);</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">using</span> <span class="bu">std::</span>swap<span class="op">;</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    swap<span class="op">(</span>a<span class="op">.</span>data<span class="op">,</span> b<span class="op">.</span>data<span class="op">);</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>若之前已成功调用 std::lock，可用 <code>std::scoped_lock guard(std::adopt_lock, m1, m2);</code> 接管。注意标签放在最前面。</p>
+<h2 id="不想等待时怎么做">不想等待时怎么做？</h2>
+<div class="sourceCode" id="cb4"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock a<span class="op">(</span>m1<span class="op">,</span> <span class="bu">std::</span>defer_lock<span class="op">);</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock b<span class="op">(</span>m2<span class="op">,</span> <span class="bu">std::</span>defer_lock<span class="op">);</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> failed <span class="op">=</span> <span class="bu">std::</span>try_lock<span class="op">(</span>a<span class="op">,</span> b<span class="op">);</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>failed <span class="op">==</span> <span class="op">-</span><span class="dv">1</span><span class="op">)</span> use_both<span class="op">();</span></span></code></pre></div>
+<p>std::try_lock 按参数顺序尝试，成功返回 <strong>−1</strong>，失败返回从 0 开始的失败索引。失败或异常时会释放本次先前取得的锁。不能直接写 if (failed)，因为 −1 和 1 都会转为 true。单个 mutex 的 try_lock 则返回 bool。</p>
+<h2 id="多锁算法的边界">多锁算法的边界</h2>
+<p>若 A 已持有 m1 再请求 (m2, m3)，B 已持有 m2 再请求 (m1, m3)，算法无法释放外层锁。还有一种只需要一把锁的死锁：</p>
+<div class="sourceCode" id="cb5"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>lock_guard guard<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>thread worker<span class="op">([&amp;]</span> <span class="op">{</span> <span class="bu">std::</span>lock_guard inner<span class="op">(</span>m<span class="op">);</span> <span class="op">});</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>worker<span class="op">.</span>join<span class="op">();</span> <span class="co">// 主线程等 worker，worker 等主线程释放 m</span></span></code></pre></div>
+<p>把 join 移到持锁作用域之外。同样检查 future.get、回调、虚函数和阻塞 I/O，尽量在解锁后调用未知代码。</p>
+<h2 id="锁层级和进展保证">锁层级和进展保证</h2>
+<p>书中的自定义 hierarchical_mutex 只允许按 10000 → 5000 → 100 这样的严格降序取锁。用 thread_local 保存线程当前层级，取锁前检查，成功后保存旧值并更新，逆序释放时恢复。锁层级只覆盖遵循规则的锁，仍要检查其他等待依赖。</p>
+<ul>
+<li><strong>死锁</strong>：循环等待，彼此无法继续。</li>
+<li><strong>活锁</strong>：双方不断让步、释放和重试，却始终没有进展。固定顺序或随机退避可以降低风险。</li>
+<li><strong>饥饿</strong>：其他线程持续推进，某个线程长期拿不到资源。避免死锁并不保证公平。</li>
+</ul>
+<p>延伸阅读 · <a href="https://eel.is/c++draft/thread.lock.algorithm">标准中的多锁算法</a></p>
+<footer><a href="02.html">← 选用锁管理器</a><a href="04.html">跨作用域传锁与 NRVO →</a></footer></main></body></html>

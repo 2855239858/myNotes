@@ -1,0 +1,35 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>一把锁保护什么？ · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 03　/　01 OF 09</b><h1>一把锁保护什么？</h1><div>§3.2.1–3.2.3 · Mutex、RAII 与接口设计</div></header><p>假设栈里只剩一个元素。A 和 B 都调用了加锁的 <code>empty()</code>，都得到 false。接着 A 弹出元素，B 再执行 <code>top()</code> 时栈已经空了。每个函数都可以没有数据竞争（data race），整个操作仍然存在竞态条件（race condition）。</p>
+<h2 id="把检查和修改放进同一个操作">把检查和修改放进同一个操作</h2>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> IntStack <span class="op">{</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>mutex m<span class="op">;</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>stack<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> data<span class="op">;</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span><span class="op">:</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>optional<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> try_pop<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>        <span class="bu">std::</span>lock_guard guard<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>data<span class="op">.</span>empty<span class="op">())</span> <span class="cf">return</span> <span class="bu">std::</span>nullopt<span class="op">;</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span> n <span class="op">=</span> data<span class="op">.</span>top<span class="op">();</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>        data<span class="op">.</span>pop<span class="op">();</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> n<span class="op">;</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span></code></pre></div>
+<p>把检查、读取、删除放进一个临界区，调用者只需处理有值和空栈两种结果。若改成泛型容器，还要考虑元素在移动或返回时抛出异常是否会丢失数据。</p>
+<h2 id="互斥和可见性">互斥和可见性</h2>
+<ul>
+<li>同一时刻只有一个线程能独占同一把 mutex。所有访问都要遵循同一同步协议。用两把互不相关的锁分别保护读和写，仍可能发生数据竞争。</li>
+<li>对同一 mutex 的解锁与随后成功取得所有权的加锁建立 synchronizes-with 关系。写线程先锁住并写入 42，解锁后读线程再锁住，在没有其他写入时就能读到 42。若读线程先拿到锁，仍可能读到初值。</li>
+<li>失败的 <code>try_lock()</code> 不建立这种同步关系，也允许虚假失败。失败无法证明另一个线程正持有锁。</li>
+</ul>
+<h2 id="让作用域负责解锁">让作用域负责解锁</h2>
+<p>RAII 把资源的释放绑定到析构。具名 guard 在正常返回、提前返回和异常展开时都会解锁。手写一对 lock/unlock 容易漏掉异常路径。</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>lock_guard<span class="op">&lt;</span><span class="bu">std::</span>mutex<span class="op">&gt;{</span>m<span class="op">};</span> <span class="co">// 错误示例：分号处已经析构</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="op">++</span>counter<span class="op">;</span>                      <span class="co">// 没有受到保护</span></span></code></pre></div>
+<p>将第一行改成 <code>std::lock_guard guard(m);</code>。这里用了 C++17 的类模板实参推导，C++11 可写成 <code>std::lock_guard&lt;std::mutex&gt; guard(m);</code>。</p>
+<blockquote>
+<p>自动解锁不会撤销半途完成的修改。离开临界区之前，包括抛出异常时，都要考虑数据是否仍满足不变量。</p>
+</blockquote>
+<h2 id="别把临界区里的引用带出去">别把临界区里的引用带出去</h2>
+<p>返回内部数据的引用、迭代器、指针或 string_view 后，调用者使用它时锁通常已经释放。优先返回独立副本。浅拷贝若仍指向同一个可变对象，也需要单独同步。类似地，向回调传递内部对象可能让对方保存引用。</p>
+<p>延伸阅读 · <a href="https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#S-concurrency">C++ Core Guidelines 并发规则 CP.20、CP.44、CP.50</a></p>
+<footer><a href="index.html">← 目录</a><a href="02.html">选用锁管理器 →</a></footer></main></body></html>
