@@ -1,0 +1,33 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>并发面试自测 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 03　/　22 OF 22</b><h1>并发面试自测</h1><div>复习 · 先回答，再展开核对</div></header><p>用一个计数服务串起第三章。第一轮解释结果为什么正确，第二轮预测增加线程的后果，第三轮设计验证方法。</p>
+<h2 id="正确性与生命周期">正确性与生命周期</h2>
+<details><summary>1　看到 ready 为真，为什么还可能读到旧数据？</summary>若两个原子都只用 relaxed，没有跨对象的发布保证。若 data 是普通整数，还可能产生数据竞争。用第 19 页的三条边证明单次发布。</details>
+
+<details><summary>2　TSan 没有报警，计数为什么仍然少了？</summary>两次原子 load/store 组合可能丢更新。试着写出两次递增都返回 1 的历史，再用 fetch_add 修复。见第 20、21 页。</details>
+
+<details><summary>3　刚替换掉的旧指针能立即 delete 吗？</summary>旧读者可能还在解引用。用 shared_ptr 保持版本存活，或通过 RCU 等待宽限期结束。见第 7、18 页。</details>
+
+<h2 id="硬件与调度">硬件与调度</h2>
+<details><summary>4　每线程独立计数，为什么仍会争用？</summary>不同字段落在同一缓存行，交替写导致写权限迁移。用 perf c2c 定位偏移，对比分离布局与局部累加。见第 10、11 页。</details>
+
+<details><summary>5　为什么不把所有 mutex 换成自旋锁？</summary>无竞争的 mutex 通常已经走用户态快速路径。持锁者被抢占或阻塞时，自旋只消耗 CPU。TTAS 减少 RMW，但不保证公平。见第 12、13 页。</details>
+
+<details><summary>6　高优先级任务为什么在等一个无关任务？</summary>中优先级线程可能抢占低优先级持锁者，间接延迟高优先级等待者。检查调度轨迹与优先级继承支持。见第 14 页。</details>
+
+<details><summary>7　慢 I/O 结束后为什么锁队列迟迟不消退？</summary>新到请求与锁交接、唤醒和调度持续占用容量。分别测量等待与持锁时间，尝试移出 I/O。</details>
+
+<h2 id="架构与性能">架构与性能</h2>
+<details><summary>8　串行比例 5%，64 核能到 32 倍吗？</summary>固定工作量的经典模型中上限为 20 倍，64 核约 15.42 倍。试试第 16 页的模拟器。</details>
+
+<details><summary>9　给一个 unordered_map 配 64 把锁，能并发插入吗？</summary>按键加锁无法隔离共享的桶和 rehash 元数据。分片应同时包含锁与容器。跨片操作先排除同片。见第 17 页。</details>
+
+<details><summary>10　单线程管理订单簿消除了哪些成本，又增加了什么？</summary>减少内部同步和缓存行转移，但需要消息队列、过载策略与跨分区协调。测试吞吐时也要看排队后的 P99 延迟。</details>
+
+<h2 id="复习路径">复习路径</h2>
+<ul>
+<li>程序偶尔出错：19 → 20 → 21，画同步边、写操作历史、跑工具。</li>
+<li>加线程反而更慢：15 → 16 → 11 → 14，从加速上限追到缓存与调度。</li>
+<li>需要重新设计共享状态：17 → 7 → 18，明确所有者、版本和回收时机。</li>
+</ul>
+<footer><a href="21.html">← 用 TSan 和 perf 排查问题</a><a href="index.html">回到目录 →</a></footer></main></body></html>

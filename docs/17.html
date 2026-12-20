@@ -1,0 +1,38 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>分片锁与线程封闭 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 03　/　17 OF 22</b><h1>分片锁与线程封闭</h1><div>架构设计 · Lock striping / Thread confinement</div></header><p>八个线程分别写八个账户，却在同一把锁前排队。可以按键分开保护数据，也可以让每份数据只由固定线程修改。</p>
+<h2 id="方案一--锁和容器一起分片">方案一 · 锁和容器一起分片</h2>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">template</span><span class="op">&lt;</span><span class="kw">class</span> K<span class="op">,</span> <span class="kw">class</span> V<span class="op">,</span> <span class="bu">std::</span>size_t N <span class="op">=</span> <span class="dv">64</span><span class="op">&gt;</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> StripedMap <span class="op">{</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">static_assert</span><span class="op">(</span>N <span class="op">&gt;</span> <span class="dv">0</span><span class="op">);</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">struct</span> Shard <span class="op">{</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>        <span class="at">mutable</span> <span class="bu">std::</span>mutex m<span class="op">;</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>        <span class="bu">std::</span>unordered_map<span class="op">&lt;</span>K<span class="op">,</span>V<span class="op">&gt;</span> data<span class="op">;</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">};</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>array<span class="op">&lt;</span>Shard<span class="op">,</span>N<span class="op">&gt;</span> shards<span class="op">;</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>size_t index<span class="op">(</span><span class="at">const</span> K<span class="op">&amp;</span> k<span class="op">)</span> <span class="at">const</span> <span class="op">{</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="bu">std::</span>hash<span class="op">&lt;</span>K<span class="op">&gt;{}(</span>k<span class="op">)</span> <span class="op">%</span> N<span class="op">;</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span><span class="op">:</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span> put<span class="op">(</span><span class="at">const</span> K<span class="op">&amp;</span> k<span class="op">,</span> <span class="at">const</span> V<span class="op">&amp;</span> v<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>        <span class="kw">auto</span><span class="op">&amp;</span> s <span class="op">=</span> shards<span class="op">[</span>index<span class="op">(</span>k<span class="op">)];</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>        <span class="bu">std::</span>lock_guard guard<span class="op">(</span>s<span class="op">.</span>m<span class="op">);</span></span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>        s<span class="op">.</span>data<span class="op">.</span>insert_or_assign<span class="op">(</span>k<span class="op">,</span> v<span class="op">);</span></span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>optional<span class="op">&lt;</span>V<span class="op">&gt;</span> get<span class="op">(</span><span class="at">const</span> K<span class="op">&amp;</span> k<span class="op">)</span> <span class="at">const</span> <span class="op">{</span></span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>        <span class="at">const</span> <span class="kw">auto</span><span class="op">&amp;</span> s <span class="op">=</span> shards<span class="op">[</span>index<span class="op">(</span>k<span class="op">)];</span></span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a>        <span class="bu">std::</span>lock_guard guard<span class="op">(</span>s<span class="op">.</span>m<span class="op">);</span></span>
+<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a>        <span class="kw">auto</span> it <span class="op">=</span> s<span class="op">.</span>data<span class="op">.</span>find<span class="op">(</span>k<span class="op">);</span></span>
+<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>it <span class="op">==</span> s<span class="op">.</span>data<span class="op">.</span>end<span class="op">())</span> <span class="cf">return</span> <span class="bu">std::</span>nullopt<span class="op">;</span></span>
+<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> it<span class="op">-&gt;</span>second<span class="op">;</span></span>
+<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span></code></pre></div>
+<p>只分锁却让所有线程向同一个 unordered_map 插入，仍可能并发修改桶、元素计数和 rehash 状态。上例中每片有独立容器，返回副本，避免把内部引用带出锁。</p>
+<p>跨账户转账时先比较分片索引。同片取一次锁，异片用 scoped_lock 同时获取。逐片求和得到的总数可能来自不同时刻。若需要一致快照，要额外协调。热点键偏斜和相邻锁的伪共享也会限制收益。</p>
+<h2 id="方案二--让数据归一个线程管理">方案二 · 让数据归一个线程管理</h2>
+<p>订单按品种路由到队列，每个订单簿只由对应消费者修改。生产者提交消息，消费者按队列顺序维护不变量。锁的压力转移到了消息传递，队列必须安全，还要决定积压时限流、拒绝还是等待。跨品种操作仍需协调。</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="at">thread_local</span> <span class="dt">unsigned</span> <span class="dt">long</span> <span class="dt">long</span> processed <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> on_request<span class="op">()</span> <span class="op">{</span> <span class="op">++</span>processed<span class="op">;</span> <span class="op">}</span></span></code></pre></div>
+<p>thread_local 让每个线程有独立实例，适合统计和临时缓冲。线程池会跨任务保留这些值，不能当成请求私有状态。线程退出前应安排汇总，不能随意把其地址交给别的线程。</p>
+<p>参考 · <a href="https://eel.is/c++draft/container.requirements.dataraces">容器的数据竞争规则</a></p>
+<footer><a href="16.html">← Amdahl 定律实验室</a><a href="18.html">RCU 与安全回收 →</a></footer></main></body></html>

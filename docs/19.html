@@ -1,0 +1,50 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>如何证明 happens-before · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 03　/　19 OF 22</b><h1>如何证明 happens-before</h1><div>并发正确性 · Sequenced-before / Synchronizes-with</div></header><p>问题：生产者写普通整数，消费者看到原子标记为真后读取整数。怎样证明读操作安全？</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> data <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic<span class="op">&lt;</span><span class="dt">bool</span><span class="op">&gt;</span> ready<span class="op">{</span><span class="kw">false</span><span class="op">};</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> produce<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    data <span class="op">=</span> <span class="dv">42</span><span class="op">;</span>                                  <span class="co">// A</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    ready<span class="op">.</span>store<span class="op">(</span><span class="kw">true</span><span class="op">,</span> <span class="bu">std::</span>memory_order_release<span class="op">);</span> <span class="co">// B</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> consume<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>ready<span class="op">.</span>load<span class="op">(</span><span class="bu">std::</span>memory_order_acquire<span class="op">))</span> <span class="op">{</span> <span class="co">// C</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>        <span class="ot">assert</span><span class="op">(</span>data <span class="op">==</span> <span class="dv">42</span><span class="op">);</span>                      <span class="co">// D</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<h2 id="画出三条边">画出三条边</h2>
+<ol type="1">
+<li>A → B 在同一线程内按语言规则先后求值，称为 sequenced-before。</li>
+<li>C 读到 B 发布的 true，B → C 建立 synchronizes-with。仅仅写了 acquire 和 release 还不够，必须说明读到了哪个值的来源。</li>
+<li>C → D 在消费者内按顺序求值。由传递性得到 A happens-before D。</li>
+</ol>
+<p>假设只有一次发布且之后不再写 data。消费者若读到 false，就不会访问 data。若生产者下一轮直接重写 data，上一轮消费者可能仍在读取，需要额外的完成确认。</p>
+<h2 id="三种改动三种结果">三种改动，三种结果</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>改动</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>ready 两端都用 relaxed，data 保持普通整数</td>
+<td>读写缺少同步，执行到冲突读时存在数据竞争，行为未定义</td>
+</tr>
+<tr class="even">
+<td>两个变量都改成原子，四次操作都 relaxed</td>
+<td>没有这处数据竞争，但看到 true 后仍允许读到 0</td>
+</tr>
+<tr class="odd">
+<td>主线程成功 join 生产者后再读取 data</td>
+<td>线程完成与 join 返回同步，此处可读到 42</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="时间先后能证明安全吗">时间先后能证明安全吗？</h2>
+<p>Happens-before 是偏序。不同线程的冲突访问若至少一个非原子、可能并发且两个方向都没有 happens-before，通常就构成 data race。冲突还包括重叠存储上的对象生命周期开始和结束。</p>
+<p>sleep_for、提高优先级、volatile 都不能补出所需的同步边。常用的边还有同一 mutex 的解锁与随后成功加锁，以及同一 once_flag 的成功执行与被动调用返回。</p>
+<p>参考 · <a href="https://eel.is/c++draft/intro.races">C++ 数据竞争与偏序</a></p>
+<footer><a href="18.html">← RCU 与安全回收</a><a href="20.html">线性一致性与接口设计 →</a></footer></main></body></html>

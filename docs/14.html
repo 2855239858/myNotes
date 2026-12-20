@@ -1,0 +1,37 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>优先级反转与锁队列 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 03　/　14 OF 22</b><h1>优先级反转与锁队列</h1><div>线程调度 · Priority inversion / Lock convoy</div></header><p>一次请求的耗时从 2 ms 涨到 80 ms。要区分锁内工作增加、持锁线程没得到调度，以及解锁后等待者迟迟没有运行。</p>
+<h2 id="三个线程就能造成优先级反转">三个线程就能造成优先级反转</h2>
+<p>假设单核上按固定优先级调度，H &gt; M &gt; L。L 先持锁，H 到达后因等待这把锁而阻塞。此时不使用锁的 M 也能抢占 L。结果 H 的等待时间取决于 M 运行多久。</p>
+<p><strong>优先级继承</strong>让 L 临时继承等待者 H 的优先级，先完成临界区。<strong>优先级上限</strong>则预先为资源设置上限，按协议提升持锁者。POSIX 可在支持的平台配置 PTHREAD_PRIO_INHERIT，std::mutex 本身没有这种保证。</p>
+<h2 id="慢请求离开后为什么还在排队">慢请求离开后为什么还在排队？</h2>
+<p>全局锁内的一次慢 I/O 让大量请求堆积。即使 I/O 已恢复，锁交接仍需要唤醒、调度和缓存行转移。如果新请求到达速度接近处理上限，队列就很难消退。这是 lock convoy 的典型情形。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>现象</th>
+<th>排查方向</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>高优先级线程等着低优先级持锁者，后者被抢占</td>
+<td>优先级反转</td>
+</tr>
+<tr class="even">
+<td>很多线程依次拿锁，仍有进展但吞吐下降</td>
+<td>锁队列效应</td>
+</tr>
+<tr class="odd">
+<td>一次通知唤醒大量线程，只有少数能工作</td>
+<td>惊群</td>
+</tr>
+<tr class="even">
+<td>依赖形成环，谁也无法推进</td>
+<td>死锁</td>
+</tr>
+</tbody>
+</table></div>
+<p>先分别记录请求锁、成功获取、解锁三个时间点。等待长而持锁短时结合调度轨迹检查。持锁长时优先移出 I/O、合并操作或分片。提高所有线程的优先级无法消除共享瓶颈。</p>
+<p>参考 · <a href="https://docs.kernel.org/locking/rt-mutex.html">Linux RT-mutex 与优先级继承</a></p>
+<footer><a href="13.html">← 自旋锁的成本</a><a href="15.html">线程安全与可扩展性 →</a></footer></main></body></html>

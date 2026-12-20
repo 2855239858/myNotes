@@ -1,0 +1,42 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Linux mutex 如何等待 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 03　/　12 OF 22</b><h1>Linux mutex 如何等待</h1><div>操作系统 · Futex / Fast path / Slow path</div></header><p>无竞争时每次 lock 都要进内核吗？Linux 上常见的 pthread mutex 可以在用户态通过原子操作完成快速路径。C++ 标准没有指定 std::mutex 的实现。</p>
+<h2 id="从一次-cas-到休眠">从一次 CAS 到休眠</h2>
+<ol type="1">
+<li>线程 A 用原子比较交换把空闲状态改成已持有，成功时取得 acquire 语义。</li>
+<li>B 竞争失败，可能短暂自旋，再按协议标记存在等待者。</li>
+<li>B 调用 FUTEX_WAIT，传入锁字地址和预期值。若值已改变，返回 EAGAIN，B 重新检查。</li>
+<li>A 以 release 语义解锁，必要时调用 FUTEX_WAKE。醒来的 B 还需按锁协议重试。</li>
+</ol>
+<h2 id="为什么等待前必须再比较">为什么等待前必须再比较？</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>时刻</th>
+<th>B</th>
+<th>A</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td>发现锁忙</td>
+<td>持锁</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td>尚未睡眠</td>
+<td>解锁并唤醒，队列为空</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td>准备睡眠</td>
+<td>已离开</td>
+</tr>
+</tbody>
+</table></div>
+<p>如果 B 无条件睡下去，下一次唤醒可能永远不来。Futex 将比较锁字与进入等待原子地协调起来。此处值已不同，B 就不会按旧状态入睡。</p>
+<h2 id="被唤醒就持锁了吗">被唤醒就持锁了吗？</h2>
+<p>普通 FUTEX_WAKE 只是让等待者重新有机会运行。另一个线程可能先取得锁。返回还可能与信号、超时或虚假唤醒有关。正确实现必须重新检查状态，并处理等待者标记和内存顺序。不能把一次 WAIT/WAKE 当作完整的 C++ mutex。</p>
+<p>参考 · <a href="https://man7.org/linux/man-pages/man2/futex.2.html">futex(2)</a> · <a href="https://man7.org/linux/man-pages/man2/FUTEX_WAIT.2const.html">FUTEX_WAIT</a></p>
+<footer><a href="11.html">← 缓存行争用与伪共享</a><a href="13.html">自旋锁的成本 →</a></footer></main></body></html>

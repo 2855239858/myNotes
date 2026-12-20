@@ -1,0 +1,44 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>缓存一致性与 MESI · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 03　/　10 OF 22</b><h1>缓存一致性与 MESI</h1><div>硬件原理 · Cache coherence</div></header><p>两个核心都读到 x = 42。核心 0 随后写入 100，核心 1 为什么不能继续使用旧副本？先看一条缓存行（cache line）的状态。</p>
+<div id="lab" data-page="10"><a href="https://notes.yunchuan.dev/10.html">启用 JavaScript 体验交互实验</a></div><script defer src="labs.js"></script>
+
+<h2 id="四种状态">四种状态</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>状态</th>
+<th>本地副本</th>
+<th>写入前需要做什么</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>M · Modified</td>
+<td>独占且脏，主存可能过期</td>
+<td>已有写权限</td>
+</tr>
+<tr class="even">
+<td>E · Exclusive</td>
+<td>独占且干净</td>
+<td>本地转为 M</td>
+</tr>
+<tr class="odd">
+<td>S · Shared</td>
+<td>干净，可能有其他副本</td>
+<td>取得独占权，让其他副本失效</td>
+</tr>
+<tr class="even">
+<td>I · Invalid</td>
+<td>不可用</td>
+<td>请求有效数据与写权限</td>
+</tr>
+</tbody>
+</table></div>
+<p>典型处理器有私有 L1、L2 和共享末级缓存，具体层级依微架构而异。核心 1 读取核心 0 修改过的行时，可以从其他缓存取得最新数据，无须每次绕道 DRAM。</p>
+<h2 id="手推一次状态转换">手推一次状态转换</h2>
+<p>从 I/I 出发，依次执行读 0、读 1、写 0、读 1、写 1，得到 E/I → S/S → M/I → S/S → I/M。这里假设没有驱逐、预取或第三个核心。现代处理器也可能使用 MESIF 或 MOESI。</p>
+<h2 id="为什么还需要内存模型">为什么还需要内存模型？</h2>
+<p>一致性协议协调同一地址的写入，内存模型还要说明不同地址的操作能以什么顺序被观察。假设两个原子变量初值均为 0，线程 A 先写 data=42，再写 ready=1。如果四次访问全是 relaxed，B 看到 ready=1 后仍可能读到 data=0。把 ready 用作发布信号，详见第 19 页。</p>
+<p>参考 · <a href="https://eel.is/c++draft/atomics.order">C++ 原子操作顺序</a></p>
+<footer><a href="09.html">← Mutex 与锁管理器速查</a><a href="11.html">缓存行争用与伪共享 →</a></footer></main></body></html>

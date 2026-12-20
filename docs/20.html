@@ -1,0 +1,49 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>线性一致性与接口设计 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 03　/　20 OF 22</b><h1>线性一致性与接口设计</h1><div>并发正确性 · Linearizability</div></header><p>调用者看到的行为，能否解释成每个操作都在调用和返回之间的某个瞬间完整生效？还必须满足对象的顺序规范，并保留互不重叠操作的真实先后顺序。</p>
+<h2 id="先看一段历史">先看一段历史</h2>
+<p>计数器初值 0，increment 返回递增后的值。A 在时刻 1 开始、4 返回，B 在 2 开始、3 返回。两次调用重叠，所以 B 可以返回 1、A 返回 2，反过来也可以。若 A 在 B 调用前已经返回，B 就不能排在 A 前面。</p>
+<h2 id="两次原子操作能组成一个原子递增吗">两次原子操作能组成一个原子递增吗？</h2>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> value<span class="op">{</span><span class="dv">0</span><span class="op">};</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> increment<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> old <span class="op">=</span> value<span class="op">.</span>load<span class="op">();</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    value<span class="op">.</span>store<span class="op">(</span>old <span class="op">+</span> <span class="dv">1</span><span class="op">);</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> old <span class="op">+</span> <span class="dv">1</span><span class="op">;</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>步骤</th>
+<th>A</th>
+<th>B</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td>读 0</td>
+<td></td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td></td>
+<td>读 0</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td>写 1，返回 1</td>
+<td></td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td></td>
+<td>写 1，返回 1</td>
+</tr>
+</tbody>
+</table></div>
+<p>所有访问都用了默认的顺序一致原子操作，仍然发生 lost update。无论把谁排在前面，第二次都应返回 2。改成 <code>return value.fetch_add(1) + 1;</code>，原子读改写就是自然的线性化点。这里假设数值不溢出。</p>
+<h2 id="回到第-1-页的栈">回到第 1 页的栈</h2>
+<p>即使 empty、top、pop 各自可线性化，也不能保证组合期间元素不变。把三步放进同一把锁下的 try_pop。成功路径取删除元素时作为线性化点，失败路径取锁内观察到空栈的时刻。</p>
+<p>检查一个并发接口时，先写顺序规范，再枚举重叠调用的返回值。Happens-before 帮助分析内存访问，线性一致性检验完整操作历史。两者都不能单独证明每个等待者最终能获得进展。</p>
+<p>参考 · <a href="https://doi.org/10.1145/78969.78972">Herlihy 与 Wing 的原始论文</a></p>
+<footer><a href="19.html">← 如何证明 happens-before</a><a href="21.html">用 TSan 和 perf 排查问题 →</a></footer></main></body></html>

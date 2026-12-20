@@ -1,0 +1,56 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RCU 与安全回收 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 03　/　18 OF 22</b><h1>RCU 与安全回收</h1><div>架构设计 · Read-Copy-Update</div></header><p>第 7 页用 shared_ptr 延长快照寿命。换成原子裸指针会怎样？试着在以下两行读者代码之间插入一次更新。</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co">// Reader</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span><span class="op">*</span> p <span class="op">=</span> current<span class="op">.</span>load<span class="op">(</span><span class="bu">std::</span>memory_order_acquire<span class="op">);</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>use<span class="op">(*</span>p<span class="op">);</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="co">// Writer，危险示例</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span><span class="op">*</span> old <span class="op">=</span> current<span class="op">.</span>exchange<span class="op">(</span>next<span class="op">,</span> <span class="bu">std::</span>memory_order_acq_rel<span class="op">);</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="kw">delete</span> old<span class="op">;</span></span></code></pre></div>
+<p>读者刚取得 V1，写者就发布 V2 并释放 V1。读者继续解引用 p 时发生 use-after-free。即使改成顺序一致的原子操作，旧对象的生命周期也没有延长。</p>
+<h2 id="把发布和回收分成两步">把发布和回收分成两步</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>时间</th>
+<th>旧读者 A</th>
+<th>写者</th>
+<th>新读者 B</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td>进入读临界区，读取 V1</td>
+<td>构造 V2</td>
+<td></td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td>使用 V1</td>
+<td>发布 V2，移除 V1</td>
+<td></td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td>仍在使用 V1</td>
+<td>等待宽限期</td>
+<td>读到 V2</td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td>离开读临界区</td>
+<td>宽限期结束后回收 V1</td>
+<td>可以继续使用 V2</td>
+</tr>
+</tbody>
+</table></div>
+<p>宽限期（grace period）保证相关的先前读临界区已经结束。写者无须等到某个瞬间全系统都没有读者。读者不能在退出后继续使用借来的指针，除非另有生命周期保护。</p>
+<h2 id="概念伪代码">概念伪代码</h2>
+<pre class="text"><code>读者：进入读临界区 → 通过 RCU 接口取得指针 → 使用 → 退出
+写者：协调其他写者 → 发布替代版本 → 等待宽限期 → 回收旧版本</code></pre>
+<p>也可把回收工作登记为回调，让写者继续执行。长时间不退出的读者会拖延回收，更新频繁时要监控待回收内存。RCU 可以只替换部分节点，写者之间的冲突仍需单独处理。</p>
+<p>shared_ptr 允许副本跨作用域长期保存，通常要更新引用计数。RCU 能降低特定场景的读侧成本，代价是更严格的借用和回收协议。选用具体库前检查读侧能否阻塞、线程注册和退出要求。</p>
+<p>参考 · <a href="https://docs.kernel.org/RCU/whatisRCU.html">Linux 内核 RCU 入门</a></p>
+<footer><a href="17.html">← 分片锁与线程封闭</a><a href="19.html">如何证明 happens-before →</a></footer></main></body></html>

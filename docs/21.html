@@ -1,0 +1,33 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>用 TSan 和 perf 排查问题 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 03　/　21 OF 22</b><h1>用 TSan 和 perf 排查问题</h1><div>诊断工具 · 从可复现的数据竞争到缓存热点</div></header><p>如果偶尔少计一次，先查正确性。如果结果正确但加线程变慢，再做性能分析。两类实验要用不同的构建。</p>
+<h2 id="一个最小的-tsan-实验">一个最小的 TSan 实验</h2>
+<p>将下面程序保存为 main.cpp。它故意让两个线程无同步地修改普通整数。即使偶尔打印出 200000，程序也有未定义行为。</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;iostream&gt;</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;thread&gt;</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> counter <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> increment<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> <span class="op">(</span><span class="dt">int</span> i <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> i <span class="op">&lt;</span> <span class="dv">100000</span><span class="op">;</span> <span class="op">++</span>i<span class="op">)</span> <span class="op">++</span>counter<span class="op">;</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> main<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>thread a<span class="op">(</span>increment<span class="op">),</span> b<span class="op">(</span>increment<span class="op">);</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    a<span class="op">.</span>join<span class="op">();</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    b<span class="op">.</span>join<span class="op">();</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>cout <span class="op">&lt;&lt;</span> counter <span class="op">&lt;&lt;</span> <span class="ch">&#39;</span><span class="sc">\n</span><span class="ch">&#39;</span><span class="op">;</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb2"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="fu">clang</span>++ <span class="at">-std</span><span class="op">=</span>c++20 <span class="at">-O1</span> <span class="at">-g</span> <span class="at">-fsanitize</span><span class="op">=</span>thread <span class="at">-fno-omit-frame-pointer</span> <span class="at">-pthread</span> main.cpp <span class="at">-o</span> race</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="ex">./race</span></span></code></pre></div>
+<p>支持 TSan 的 GCC 也可用同样参数。CMake 项目对相关目标添加插桩编译选项，最终可执行文件也要链接运行时。</p>
+<div class="sourceCode" id="cb3"><pre class="sourceCode cmake"><code class="sourceCode cmake"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="kw">target_compile_options</span>(<span class="bn">my_app</span> <span class="ot">PRIVATE</span> -g -O1 -fsanitize=thread -fno-omit-frame-pointer)</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="kw">target_link_options</span>(<span class="bn">my_app</span> <span class="ot">PRIVATE</span> -fsanitize=thread)</span></code></pre></div>
+<h2 id="如何读报告">如何读报告</h2>
+<p>先找到冲突地址和访问大小，再对照两条调用栈、线程创建位置和对象生命周期。这里 join 只让主线程等待，并没有给两个工作线程之间排序。给 counter 换成 atomic<int>，用 fetch_add(1, memory_order_relaxed) 统计，再运行并验证最终值。若多个字段要一起更新，考虑用同一把锁。</p>
+<p>TSan 动态检查执行到的行为。未覆盖路径、自定义同步和未插桩依赖都可能影响诊断。第 20 页的原子丢更新通常不会触发报告。怀疑释放后使用时另建 AddressSanitizer 版本。</p>
+<h2 id="怎样验证伪共享猜想">怎样验证伪共享猜想？</h2>
+<p>对已经修复且未启用 Sanitizer 的优化构建执行：</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">perf</span> stat <span class="at">-e</span> cycles,instructions,cache-misses,context-switches ./app</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="ex">perf</span> c2c record <span class="at">--</span> ./app</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="ex">perf</span> c2c report</span></code></pre></div>
+<p>先比较吞吐与上下文切换，再查看 HITM 等缓存行争用线索。定位同一行的字节偏移和源代码。不同字段被不同线程写时尝试分离，同一字段则优先减少更新次数。仅靠 cache-misses 总数不能断言伪共享。perf c2c 依赖硬件采样能力和系统权限。</p>
+<p>参考 · <a href="https://clang.llvm.org/docs/ThreadSanitizer.html">LLVM ThreadSanitizer</a> · <a href="https://man7.org/linux/man-pages/man1/perf-c2c.1.html">perf c2c</a></p>
+<footer><a href="20.html">← 线性一致性与接口设计</a><a href="22.html">并发面试自测 →</a></footer></main></body></html>

@@ -1,0 +1,47 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>线程安全与可扩展性 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 03　/　15 OF 22</b><h1>线程安全与可扩展性</h1><div>性能分析 · Throughput / Latency / Scalability</div></header><p>一个受全局锁保护的计数器可以完全正确。若每个请求都在同一临界区占用 10 微秒，单看这段串行服务，吞吐量上限就是每秒约 10 万次。增加工作线程不会增加这把锁的容量。</p>
+<h2 id="先确定要测什么">先确定要测什么</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>指标</th>
+<th>计算方式</th>
+<th>容易忽略的地方</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>吞吐量</td>
+<td>完成请求数 / 墙钟时间</td>
+<td>是否计入失败和重试</td>
+</tr>
+<tr class="even">
+<td>P99 延迟</td>
+<td>99% 请求不超过的耗时</td>
+<td>排队时间也要计入</td>
+</tr>
+<tr class="odd">
+<td>加速比</td>
+<td>T(1) / T(N)</td>
+<td>保持工作总量相同</td>
+</tr>
+<tr class="even">
+<td>并行效率</td>
+<td>加速比 / N</td>
+<td>自旋可把 CPU 占用拉满，效率仍然很低</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="设计一次对照实验">设计一次对照实验</h2>
+<p>固定 1600 万次更新，分别测全局 mutex、全局 relaxed 原子、分片计数和本地累加后汇总。每组从 1 个线程逐次翻倍。预热后重复运行，校验总数，记录中位时间、尾延迟及上下文切换。</p>
+<p>将线程固定到不同物理核，再比较同一 NUMA 节点和跨节点的结果。记录编译选项、核心拓扑与负载分布。若每个线程都做固定次数，工作总量随线程数变化，回答的就是另一类扩展问题。</p>
+<h2 id="读懂曲线">读懂曲线</h2>
+<ul>
+<li>吞吐趋平且锁等待上升，检查串行路径和热点键。</li>
+<li>CPU 很忙但有效工作减少，检查自旋、缓存行争用、内存带宽和负载不均。</li>
+<li>分片有效但最终汇总缓慢，检查汇总是否引入串行瓶颈。</li>
+</ul>
+<p>局部汇总改变了实时可见性。做性能对比前先说明业务能否接受这种差异。</p>
+<p>参考 · <a href="https://github.com/google/benchmark/blob/main/docs/user_guide.md">Google Benchmark 使用指南</a></p>
+<footer><a href="14.html">← 优先级反转与锁队列</a><a href="16.html">Amdahl 定律实验室 →</a></footer></main></body></html>
