@@ -11,7 +11,7 @@ def url(i):
     return f'{i:02}.html' if i else 'index.html'
 def a(i,label):
     return f'<a href="{url(i)}">{label}</a>'
-readme='# myNotes · 共享数据与同步\n\n[在线阅读](https://notes.yunchuan.dev/) · [第三章总览](chapter3.md) · [配套 C++17 示例](docs/chapter3-examples.cpp) · C++ Concurrency in Action 第二版，第三章。示例默认 C++17，片段省略部分头文件、业务类型和上下文。\n\n'
+readme='# myNotes · 共享数据与同步\n\n[线程 ID 与订单状态机](supplement.md) · [在线阅读](https://notes.yunchuan.dev/) · [第三章总览](chapter3.md) · [配套 C++17 示例](docs/chapter3-examples.cpp) · C++ Concurrency in Action 第二版，第三章。示例默认 C++17，片段省略部分头文件、业务类型和上下文。\n\n'
 for i,f in enumerate(files,1):
     title,sub,body=pages[i]
     readme+=f'{i}. [{title}]({f}) — {sub}\n'
@@ -21,6 +21,7 @@ for i,f in enumerate(files,1):
     f.write_text(f'# {title}\n{sub}\n\n{body}\n\n<!-- nav -->\n\n'+' · '.join(nav)+'\n')
 Path('README.md').write_text(readme+'\n## 更新网站\n\n修改 chapter3.md 或 notes 中的 Markdown 后，使用 Python 3 和 Pandoc 运行 `python3 build.py`，将原稿与 docs 一起提交。\n')
 def render(body, i):
+    body = body.replace('../supplement.md#','supplement.html#').replace('(supplement.md#','(supplement.html#')
     main=subprocess.check_output(['pandoc','-f','gfm','-t','html5','--wrap=none'],input=body,text=True)
     main=main.replace('<!-- lab -->', f'<div id="lab" data-page="{i}"><a href="https://notes.yunchuan.dev/{i}.html">启用 JavaScript 体验交互实验</a></div><script defer src="labs.js"></script>')
     main=re.sub('<table.*?>','<div class="scroll"><table>',main).replace('</table>','</table></div>')
@@ -41,6 +42,8 @@ for i,(title,sub,body) in enumerate(pages):
         for j,(t,s,_) in enumerate(pages[1:],1):
             if j in (1,5,9,10,12,15,17,19,21): main+='<h2>'+{1:'01　锁与接口设计',5:'02　共享数据的其他保护方式',9:'03　锁速查',10:'04　硬件与缓存',12:'05　锁实现与线程调度',15:'06　可扩展性实验',17:'07　并发架构',19:'08　正确性证明',21:'09　诊断与自测'}[j]+'</h2>'
             main+=a(j,f'<section><b>{j:02}</b><div>{t}<small>{s}</small></div>→</section>')
+    if i == 0:
+        main = '<p><a href="supplement.html">工程补充 · 线程 ID、并发栈与订单状态机 →</a></p>' + main
     if i in (0, 22):
         main = '<p><a href="chapter3-review.html">第三章自测 · 30 题与模拟面试 →</a></p>' + main
     if i == 0:
@@ -66,3 +69,14 @@ def overview():
     write_page('chapter3.html', title[2:], 'C++ Concurrency in Action · 第二版 / Sharing data between threads', 'CHAPTER 03　/　OVERVIEW', html)
 
 overview()
+
+def supplement():
+    title, body = Path('supplement.md').read_text().split('\n',1)
+    body = re.sub(r'\(notes/(\d+)\.md\)', r'(\1.html)', body)
+    body = body.replace('(chapter3.md)', '(chapter3.html)').replace('(docs/order-demo.cpp)', '(order-demo.cpp)')
+    html = render(body, 'supplement')
+    html = html.replace('<!-- stack-lab -->', Path('stack-lab.html').read_text())
+    html = html.replace('href="order-demo.cpp"', 'href="order-demo.cpp" download')
+    write_page('supplement.html', title[2:], '第二章衔接 · 第三章工程案例', 'C++ CONCURRENCY　/　实践补充', html)
+
+supplement()

@@ -31,5 +31,6 @@
 </blockquote>
 <h2 id="别把临界区里的引用带出去">别把临界区里的引用带出去</h2>
 <p>返回内部数据的引用、迭代器、指针或 string_view 后，调用者使用它时锁通常已经释放。优先返回独立副本。浅拷贝若仍指向同一个可变对象，也需要单独同步。类似地，向回调传递内部对象可能让对方保存引用。</p>
+<p><a href="supplement.html#stack">演示 · 双元素栈的交错</a> · <a href="supplement.html#cancel">从栈到订单撤单</a></p>
 <p>延伸阅读 · <a href="https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#S-concurrency">C++ Core Guidelines 并发规则 CP.20、CP.44、CP.50</a></p>
 <footer><a href="index.html">← 目录</a><a href="02.html">选用锁管理器 →</a></footer></main></body></html>

@@ -34,5 +34,6 @@
 <div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="at">thread_local</span> <span class="dt">unsigned</span> <span class="dt">long</span> <span class="dt">long</span> processed <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> on_request<span class="op">()</span> <span class="op">{</span> <span class="op">++</span>processed<span class="op">;</span> <span class="op">}</span></span></code></pre></div>
 <p>thread_local 让每个线程有独立实例，适合统计和临时缓冲。线程池会跨任务保留这些值，不能当成请求私有状态。线程退出前应安排汇总，不能随意把其地址交给别的线程。</p>
+<p>延伸案例 · <a href="supplement.html#identity">线程 ID 能证明什么？</a> · <a href="supplement.html#route">按订单还是按品种分派？</a></p>
 <p>参考 · <a href="https://eel.is/c++draft/container.requirements.dataraces">容器的数据竞争规则</a></p>
 <footer><a href="16.html">← Amdahl 定律实验室</a><a href="18.html">RCU 与安全回收 →</a></footer></main></body></html>

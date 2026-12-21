@@ -1,0 +1,40 @@
+<div id="lab" aria-label="任务栈演示">
+<b>逐步执行 · 两个消费者</b>
+<div class="pair"><strong id="items"></strong><strong id="taken"></strong></div>
+<p id="action" aria-live="polite"></p>
+<button id="back">上一步</button><button id="forward">下一步</button><button id="switch">改用 try_pop</button>
+</div>
+<script>
+(()=>{
+ const sequences=[
+  [
+   ['10, 20','—','栈顶为 20。预测一下两人最终会处理什么。'],
+   ['10, 20','—','A 和 B 分别检查，都看到非空。'],
+   ['10, 20','—','A 调用 top，把 20 复制到局部变量。'],
+   ['10, 20','—','B 也调用 top，复制到同一个值 20。'],
+   ['10','B → 20','B 调用 pop 删除 20，处理自己的副本。'],
+   ['空','B → 20，A → 20','A 删除了 10，却处理旧副本 20。任务 10 丢失。']
+  ],
+  [
+   ['10, 20','—','现在把检查、读取和删除放进同一个临界区。'],
+   ['10','A → 20','A 在一次 try_pop 中取得并删除 20。'],
+   ['空','A → 20，B → 10','B 随后取得并删除 10。两人拿到了不同的任务。']
+  ]
+ ];
+ let mode=0,step=0;
+ const id=name=>document.getElementById(name);
+ function paint(){
+  const seq=sequences[mode], [stack,done,label]=seq[step];
+  id('items').textContent='栈 · '+stack;
+  id('taken').textContent='处理 · '+done;
+  id('action').textContent=step+' / '+(seq.length-1)+'　'+label;
+  id('back').disabled=step===0;
+  id('forward').disabled=step===seq.length-1;
+  id('switch').textContent=mode?'回到分步调用':'改用 try_pop';
+ }
+ id('back').onclick=()=>{step--;paint()};
+ id('forward').onclick=()=>{step++;paint()};
+ id('switch').onclick=()=>{mode=1-mode;step=0;paint()};
+ paint();
+})();
+</script>
