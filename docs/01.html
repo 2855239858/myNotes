@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>一把锁保护什么？ · myNotes</title><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">总览</a>　<a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
 <main><header><b>CHAPTER 03　/　01 OF 22</b><h1>一把锁保护什么？</h1><div>§3.2.1–3.2.3 · Mutex、RAII 与接口设计</div></header><p>假设栈里只剩一个元素。A 和 B 都调用了加锁的 <code>empty()</code>，都得到 false。接着 A 弹出元素，B 再执行 <code>top()</code> 时栈已经空了。每个函数都可以没有数据竞争（data race），整个操作仍然存在竞态条件（race condition）。</p>
 <h2 id="把检查和修改放进同一个操作">把检查和修改放进同一个操作</h2>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> IntStack <span class="op">{</span></span>

@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>并发面试自测 · myNotes</title><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">总览</a>　<a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
 <main><header><b>CHAPTER 03　/　22 OF 22</b><h1>并发面试自测</h1><div>复习 · 先回答，再展开核对</div></header><p><a href="chapter3-review.html">第三章自测 · 30 题与模拟面试 →</a></p><p>用一个计数服务串起第三章。第一轮解释结果为什么正确，第二轮预测增加线程的后果，第三轮设计验证方法。</p>
 <h2 id="正确性与生命周期">正确性与生命周期</h2>
 <details><summary>1　看到 ready 为真，为什么还可能读到旧数据？</summary>若两个原子都只用 relaxed，没有跨对象的发布保证。若 data 是普通整数，还可能产生数据竞争。用第 19 页的三条边证明单次发布。</details>

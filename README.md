@@ -1,6 +1,6 @@
 # myNotes · 共享数据与同步
 
-[在线阅读](https://notes.yunchuan.dev/) · C++ Concurrency in Action 第二版，第三章。示例默认 C++17，片段省略部分头文件、业务类型和上下文。
+[在线阅读](https://notes.yunchuan.dev/) · [第三章总览](chapter3.md) · [配套 C++17 示例](docs/chapter3-examples.cpp) · C++ Concurrency in Action 第二版，第三章。示例默认 C++17，片段省略部分头文件、业务类型和上下文。
 
 1. [一把锁保护什么？](notes/01.md) — §3.2.1–3.2.3 · Mutex、RAII 与接口设计
 2. [选用锁管理器](notes/02.md) — §3.2.1、3.2.6、3.2.8 · RAII 与临界区
@@ -27,4 +27,4 @@
 
 ## 更新网站
 
-修改 notes 中的 Markdown 后，使用 Python 3 和 Pandoc 运行 `python3 build.py`，将原稿与 docs 一起提交。
+修改 chapter3.md 或 notes 中的 Markdown 后，使用 Python 3 和 Pandoc 运行 `python3 build.py`，将原稿与 docs 一起提交。

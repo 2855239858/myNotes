@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>自旋锁的成本 · myNotes</title><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">总览</a>　<a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
 <main><header><b>CHAPTER 03　/　13 OF 22</b><h1>自旋锁的成本</h1><div>操作系统 · Spinlock / TAS / TTAS</div></header><p>持锁者再执行几十条指令就会解锁，睡眠再唤醒可能更慢。若持锁者刚被抢占，等待线程却可能空转整个时间片。选择自旋前，先判断持锁者能否继续运行。</p>
 <h2 id="tas-与-ttas">TAS 与 TTAS</h2>
 <p>TAS 在循环里反复 test_and_set。它返回旧值，同时把标记设为 true。读到 false 的线程获得锁，失败者也执行了原子读改写。TTAS 失败后先只读轮询，看到机会才再次争抢。</p>

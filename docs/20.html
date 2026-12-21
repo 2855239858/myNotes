@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>线性一致性与接口设计 · myNotes</title><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">总览</a>　<a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
 <main><header><b>CHAPTER 03　/　20 OF 22</b><h1>线性一致性与接口设计</h1><div>并发正确性 · Linearizability</div></header><p>调用者看到的行为，能否解释成每个操作都在调用和返回之间的某个瞬间完整生效？还必须满足对象的顺序规范，并保留互不重叠操作的真实先后顺序。</p>
 <h2 id="先看一段历史">先看一段历史</h2>
 <p>计数器初值 0，increment 返回递增后的值。A 在时刻 1 开始、4 返回，B 在 2 开始、3 返回。两次调用重叠，所以 B 可以返回 1、A 返回 2，反过来也可以。若 A 在 B 调用前已经返回，B 就不能排在 A 前面。</p>

@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>线程安全与可扩展性 · myNotes</title><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">总览</a>　<a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
 <main><header><b>CHAPTER 03　/　15 OF 22</b><h1>线程安全与可扩展性</h1><div>性能分析 · Throughput / Latency / Scalability</div></header><p>一个受全局锁保护的计数器可以完全正确。若每个请求都在同一临界区占用 10 微秒，单看这段串行服务，吞吐量上限就是每秒约 10 万次。增加工作线程不会增加这把锁的容量。</p>
 <h2 id="先确定要测什么">先确定要测什么</h2>
 <div class="scroll"><table>

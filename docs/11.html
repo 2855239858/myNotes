@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>缓存行争用与伪共享 · myNotes</title><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">总览</a>　<a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
 <main><header><b>CHAPTER 03　/　11 OF 22</b><h1>缓存行争用与伪共享</h1><div>硬件原理 · Cache line bouncing / False sharing</div></header><p>两个线程各写自己的计数器，吞吐量却比单线程低。先检查地址布局。写权限通常按整条缓存行协调，两个变量即使没有数据竞争，也可能反复让对方的副本失效。</p>
 <div id="lab" data-page="11"><a href="https://notes.yunchuan.dev/11.html">启用 JavaScript 体验交互实验</a></div><script defer src="labs.js"></script>
 

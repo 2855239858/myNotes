@@ -8,3 +8,17 @@ button:hover,button:focus-visible{background:#00675d;color:white}
 .pair strong,#stats{display:block;text-align:center;padding:12px;border-radius:7px;background:#153747;color:white;font-variant-numeric:tabular-nums}
 #lab input,#lab svg{width:100%;accent-color:#00675d;display:block;margin:8px 0 16px}
 #lab label{display:block;margin-top:12px}output{float:right;font-weight:bold}#lab small{margin-bottom:8px}
+
+/* Chapter overview */
+.feature{display:block;text-decoration:none;padding:20px 24px;border:1px solid #abcfc6;border-radius:12px;background:#edf4ee;color:#264d49}
+.feature strong{display:block;font-size:1.3em;line-height:1.5;margin:6px 0}
+.jump{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;gap:6px 14px;flex-wrap:wrap;background:#faf9f5;border-block:1px solid #ced8d4;padding:10px 0}
+.jump a{font-size:15px;font-weight:600;text-decoration:none}
+.jump a:hover{text-decoration:underline}
+.chapter h2{scroll-margin-top:110px;border-top:1px solid #ced8d4;padding-top:24px}
+.chapter h2:target{color:#006c62}
+.chapter h3{font-size:1.17em;line-height:1.5;margin-top:2em}
+.chapter h4{color:#006c62}
+.chapter td code{overflow-wrap:anywhere}
+@media(max-width:640px){.jump{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}.jump a{font-size:14px;text-align:center}.chapter h2{font-size:21px}}
+@media print{.jump{position:static}pre{white-space:pre-wrap}.scroll{overflow:visible}}

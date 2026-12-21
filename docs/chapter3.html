@@ -1,0 +1,468 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>第三章 · 在线程间共享数据 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">总览</a>　<a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 03　/　OVERVIEW</b><h1>第三章 · 在线程间共享数据</h1><div>C++ Concurrency in Action · 第二版 / Sharing data between threads</div></header><div class="jump" role="navigation" aria-label="本页目录"><a href="#sharing">共享风险</a><a href="#api">栈与接口</a><a href="#deadlock">死锁</a><a href="#scope">锁粒度</a><a href="#alternatives">特殊场景</a><a href="#practice">实验</a><a href="#check">复习</a></div><div class="chapter"><p>两个人同时从只剩一个元素的栈里取数据。<code>empty()</code>、<code>top()</code> 和 <code>pop()</code> 每个函数都上了锁，为什么程序还是可能崩溃？</p>
+<p>第三章的主线就在这里。<strong>先说清楚调用者必须一次完成什么，再决定哪些状态要一起保护、锁要持有多久，以及失败后还剩下什么。</strong> 读完本章，应该能给一个接口写下这四项约定。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>原书位置</th>
+<th>要解决的问题</th>
+<th>用来检查理解的例子</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>§3.1 共享数据的问题</td>
+<td>哪些中间状态不该被观察到？</td>
+<td>双向链表删除节点</td>
+</tr>
+<tr class="even">
+<td>§3.2.1–3.2.3 保护数据与设计接口</td>
+<td>临界区覆盖了完整操作吗？</td>
+<td>两个消费者争抢最后一个元素</td>
+</tr>
+<tr class="odd">
+<td>§3.2.4–3.2.5 死锁</td>
+<td>谁持有什么，又在等谁？</td>
+<td>相反方向的交换和转账</td>
+</tr>
+<tr class="even">
+<td>§3.2.6–3.2.8 锁的所有权与粒度</td>
+<td>什么时候能安全地解锁？</td>
+<td>两次读取能否组成一致快照</td>
+</tr>
+<tr class="odd">
+<td>§3.3.1–3.3.3 特定场景</td>
+<td>初始化、读多写少、重入各需要什么？</td>
+<td>连接、DNS 缓存与库存</td>
+</tr>
+</tbody>
+</table></div>
+<p>按 Anthony Williams《C++ Concurrency in Action》第二版整理。小节标题用中文概括，示例重新编写，默认 C++17。标为“工程延伸”的内容用于把书中的原则应用到实际项目。文末有<a href="chapter3-examples.cpp" download>完整示例源码</a>和<a href="https://notes.yunchuan.dev/chapter3-review.html">30 题自测</a>。</p>
+<h2 id="sharing">§3.1　共享数据为什么容易出错？</h2>
+<p>考虑双向链表 <code>A ⇄ B ⇄ C</code>。只要相邻节点存在，就应满足 <code>p-&gt;next-&gt;prev == p</code>。这条约束叫<strong>不变量（invariant）</strong>。删除 B 时，先写 <code>A.next = C</code>，再写 <code>C.prev = A</code>。第一步结束时，向前遍历看不到 B，向后遍历却还看得到它。若 B 已被释放，另一个线程还可能访问悬空指针。</p>
+<p>单线程中，函数内部可以短暂打破不变量，只要没有代码在中途观察它。并发程序要额外保证：其他线程要么看到删除前的完整结构，要么看到删除后的完整结构。即使把两个指针分别改成原子指针，仍需解决<strong>多步更新的可见性和节点的生命周期</strong>。</p>
+<h3 id="311-race-condition-与-data-race">§3.1.1　Race condition 与 data race</h3>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>概念</th>
+<th>如何识别</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>竞态条件 race condition</td>
+<td>换一种合法的线程交错，业务结果就出错</td>
+<td>例如同一张票被卖两次</td>
+</tr>
+<tr class="even">
+<td>数据竞争 data race</td>
+<td>不同线程可能并发地冲突访问同一内存位置，至少一次非原子，且两个方向都没有 happens-before</td>
+<td>在普通 C++ 线程程序中属于未定义行为</td>
+</tr>
+</tbody>
+</table></div>
+<p>读和读通常不冲突。写和读、写和写会冲突，开始或结束重叠对象的生命周期也可能冲突。线程谁先被调度只能描述这一次运行，不能代替同步保证。</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> count<span class="op">{</span><span class="dv">0</span><span class="op">};</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> increment<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> n <span class="op">=</span> count<span class="op">.</span>load<span class="op">();</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    count<span class="op">.</span>store<span class="op">(</span>n <span class="op">+</span> <span class="dv">1</span><span class="op">);</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>两个线程都读到 0，再都写入 1。每次访问都是原子的，默认还是顺序一致的，但完成两次递增后结果可能只有 1。独立计数改用 <code>count.fetch_add(1)</code>。若一条规则涉及多个字段，就要考虑一次保护整组状态。</p>
+<h3 id="312-避免有害竞态的三条思路">§3.1.2　避免有害竞态的三条思路</h3>
+<ol type="1">
+<li><strong>让访问互斥。</strong> 所有访问路径遵守同一保护规则，在同一临界区完成检查与修改。对关系复杂、更新频繁的数据，先从这个方案开始。</li>
+<li><strong>改变数据结构或所有权。</strong> 可减少共享、发布不可变版本，或使用有正确性证明的无锁算法。无锁结构还需处理内存顺序、对象回收和进展保证。</li>
+<li><strong>让冲突操作以事务方式提交。</strong> 读写集合发生冲突时中止并重试。标准 C++17 没有通用的可移植事务内存接口。重试还要求谨慎处理已经发出的邮件、网络请求等外部副作用。</li>
+</ol>
+<p>工程延伸：先问能否让数据完全归一个线程。只读数据也要先安全发布，读者使用期间对象必须存活。几个线程都拿着 const 引用，不能阻止另一个可写别名修改对象。</p>
+<p>延伸阅读 · <a href="17.html">线程封闭与分片</a> · <a href="18.html">RCU 与回收</a> · <a href="20.html">线性一致性</a></p>
+<h2 id="api">§3.2.1–3.2.3　从互斥量到线程安全接口</h2>
+<h3 id="321-锁究竟保护了什么">§3.2.1　锁究竟保护了什么？</h3>
+<p>假设一个容器同时提供添加和查找。两个操作必须就使用哪一把锁达成一致，查找也不能跳过保护。最直接的写法是让数据和 mutex 同属一个类，并在成员函数里创建具名 guard。</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> Registry <span class="op">{</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">mutable</span> <span class="bu">std::</span>mutex m<span class="op">;</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>set<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> ids<span class="op">;</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span><span class="op">:</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">bool</span> add_if_absent<span class="op">(</span><span class="dt">int</span> id<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>        <span class="bu">std::</span>lock_guard guard<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> ids<span class="op">.</span>insert<span class="op">(</span>id<span class="op">).</span>second<span class="op">;</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    <span class="dt">bool</span> contains<span class="op">(</span><span class="dt">int</span> id<span class="op">)</span> <span class="at">const</span> <span class="op">{</span></span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>        <span class="bu">std::</span>lock_guard guard<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> ids<span class="op">.</span>find<span class="op">(</span>id<span class="op">)</span> <span class="op">!=</span> ids<span class="op">.</span>end<span class="op">();</span></span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span></code></pre></div>
+<p><code>add_if_absent</code> 一次完成“没有才插入”，返回值直接告诉调用者是否成功。<code>contains</code> 只描述检查当时的状态。<code>mutable</code> 允许 const 成员函数调整锁状态，不改变集合的逻辑内容。</p>
+<p><strong>互斥和可见性要一起理解。</strong> 在同一把 mutex 上，解锁与随后成功取得该锁的操作建立 synchronizes-with。将它和线程内的顺序串起来，就能证明先前写入对后续读者可见。</p>
+<pre class="text"><code>线程 A   写入数据 → unlock(m)
+                       ↓ synchronizes-with
+线程 B              lock(m) → 读取数据</code></pre>
+<p>这条链没有规定哪个线程一定先获得锁。失败的 <code>try_lock()</code> 也不能拿来证明可见性，它甚至允许虚假失败。</p>
+<p><strong>C++ 细节</strong></p>
+<ul>
+<li>RAII 让 guard 在正常返回、提前退出和异常展开时解锁。<code>std::lock_guard&lt;std::mutex&gt;{m};</code> 是临时对象，分号处就已解锁。用 <code>std::lock_guard guard(m);</code>。</li>
+<li>mutex 需比所有使用它的管理器和线程活得久。销毁仍被持有的 mutex，或让非持有线程解锁普通 mutex，都会导致未定义行为。</li>
+<li>含 mutex 的类通常不能依赖默认复制或移动。确需复制内容时，锁住源对象后复制数据，目标对象拥有自己的 mutex。赋值还涉及两个已存在对象和自赋值。</li>
+</ul>
+<h3 id="322-封装不能只做到-private">§3.2.2　封装不能只做到 private</h3>
+<p>假设 <code>get()</code> 加锁后返回内部对象的引用。函数返回时 guard 已析构，调用者以后再通过这个引用访问，锁已不再保护它。裸指针、迭代器、<code>string_view</code> 和浅拷贝中的可变指针都有类似问题。</p>
+<p>还有一种更隐蔽的泄露：持锁执行 <code>callback(data)</code>。回调可以保存地址、重入当前对象、请求其他锁，甚至无限期阻塞。虚函数、比较器、元素拷贝和自定义析构也可能执行外部代码。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>调用者需要什么</th>
+<th>接口选择</th>
+<th>需要接受的代价</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>一个查询结果</td>
+<td>锁内计算并按值返回</td>
+<td>返回后可能过时</td>
+</tr>
+<tr class="even">
+<td>一份稳定的大对象</td>
+<td>返回带生命周期保护的只读快照</td>
+<td>旧版本占用内存，必须限制可写别名</td>
+</tr>
+<tr class="odd">
+<td>一次条件更新</td>
+<td>提供有业务语义的成员函数</td>
+<td>接口需要明确成功、失败及异常语义</td>
+</tr>
+<tr class="even">
+<td>事件通知</td>
+<td>锁内复制事件，解锁后通知</td>
+<td>处理通知时状态可能已改变，可附版本号</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="323-为什么栈的每个函数都加锁仍然不够">§3.2.3　为什么栈的每个函数都加锁仍然不够？</h3>
+<p>假设栈里只有 42，<code>top()</code> 已经改成按值返回。每次成员调用都独立加锁。下面的执行仍然可能发生。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>时刻</th>
+<th>消费者 A</th>
+<th>消费者 B</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td>empty() 返回 false</td>
+<td></td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td></td>
+<td>empty() 返回 false</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td>top() 得到 42</td>
+<td>top() 也得到 42</td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td>pop() 删除 42</td>
+<td></td>
+</tr>
+<tr class="odd">
+<td>5</td>
+<td></td>
+<td>再 pop 时栈已经空了</td>
+</tr>
+</tbody>
+</table></div>
+<p>给 <code>pop()</code> 补空栈检查，只能解决最后一步的越界风险。两人都已经拿到了同一任务。真正要表达的动作是“<strong>若有任务，独占地取走一个并返回</strong>”。</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="co">// SafeStack&lt;T&gt; 的成员函数，items 为 std::stack&lt;T&gt;</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>shared_ptr<span class="op">&lt;</span>T<span class="op">&gt;</span> try_pop<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>lock_guard guard<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>items<span class="op">.</span>empty<span class="op">())</span> <span class="cf">return</span> <span class="op">{};</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">auto</span> result <span class="op">=</span> <span class="bu">std::</span>make_shared<span class="op">&lt;</span>T<span class="op">&gt;(</span><span class="bu">std::</span>as_const<span class="op">(</span>items<span class="op">.</span>top<span class="op">()));</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    items<span class="op">.</span>pop<span class="op">();</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> result<span class="op">;</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>成功操作可以在线性化分析中视为发生在删除栈顶的那一刻。失败操作对应锁内观察到空栈的时刻。<code>empty()</code> 仍然可以用于监控，但不能作为下一步一定成功的凭据。</p>
+<h4 id="为什么先构造结果再删除元素">为什么先构造结果，再删除元素？</h4>
+<p>若先删除再返回，返回时一次抛异常的复制就可能让任务永久丢失。上例中分配或复制失败时还没有执行 <code>pop()</code>。假设复制失败不改变源对象、元素析构与删除不抛、复制过程不会重入当前栈，栈内容保持不变。返回智能指针不再需要搬运 T。这里的 shared_ptr 管理结果的寿命，<strong>栈的同步仍由 mutex 负责</strong>。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>返回方案</th>
+<th>合适的条件</th>
+<th>容易漏掉的细节</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>bool try_pop(T&amp; out)</code></td>
+<td>调用者已有可写对象</td>
+<td>先成功赋值再删除。赋值抛异常时 out 自身可能部分改变</td>
+</tr>
+<tr class="even">
+<td><code>std::optional&lt;T&gt;</code></td>
+<td>int 或可安全、无异常移动的 T</td>
+<td>检查从栈顶取值及返回结果的完整路径，不能依赖可选 NRVO</td>
+</tr>
+<tr class="odd">
+<td>返回智能指针</td>
+<td>复制昂贵或返回阶段需要不抛</td>
+<td>可以在入栈时就存 unique_ptr，出栈仅移动指针，代价是分配和间接访问</td>
+</tr>
+</tbody>
+</table></div>
+<p>若 T 只能做可能抛出且已经改变源值的移动，简单地调换语句顺序无法普遍提供强异常保证。可以调整存储表示，限制允许的 T，或明确较弱的失败语义。空栈也要约定清楚：立即返回空值、抛异常和等待新元素是三种不同的接口。</p>
+<p>延伸阅读 · <a href="01.html">互斥、RAII 与安全接口</a> · <a href="19.html">如何证明 happens-before</a></p>
+<h2 id="deadlock">§3.2.4–3.2.5　拿到了正确的锁，为什么仍然会卡住？</h2>
+<h3 id="324-同时操作两个对象">§3.2.4　同时操作两个对象</h3>
+<p>线程 A 执行 <code>swap(x, y)</code>，线程 B 执行 <code>swap(y, x)</code>。若两者都先锁第一个参数，再锁第二个，就可能各持一把锁互等。RAII 可以保证离开作用域时解锁，但此时两个线程都到不了作用域末尾。</p>
+<div class="sourceCode" id="cb5"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="kw">friend</span> <span class="dt">void</span> swap<span class="op">(</span>X<span class="op">&amp;</span> a<span class="op">,</span> X<span class="op">&amp;</span> b<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(&amp;</span>a <span class="op">==</span> <span class="op">&amp;</span>b<span class="op">)</span> <span class="cf">return</span><span class="op">;</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>scoped_lock both<span class="op">(</span>a<span class="op">.</span>m<span class="op">,</span> b<span class="op">.</span>m<span class="op">);</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">using</span> <span class="bu">std::</span>swap<span class="op">;</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>    swap<span class="op">(</span>a<span class="op">.</span>data<span class="op">,</span> b<span class="op">.</span>data<span class="op">);</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>自交换检查避免同一非递归 mutex 被传入两次。交换的是数据，各对象保留自己的锁。若内部 swap 会抛异常或再拿别的锁，仍要检查状态保证和等待关系。</p>
+<p><strong>C++11 的两种等价管理思路</strong>，每个作用域独立使用。</p>
+<div class="sourceCode" id="cb6"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>lock<span class="op">(</span>a<span class="op">.</span>m<span class="op">,</span> b<span class="op">.</span>m<span class="op">);</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>lock_guard<span class="op">&lt;</span><span class="bu">std::</span>mutex<span class="op">&gt;</span> x<span class="op">(</span>a<span class="op">.</span>m<span class="op">,</span> <span class="bu">std::</span>adopt_lock<span class="op">);</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>lock_guard<span class="op">&lt;</span><span class="bu">std::</span>mutex<span class="op">&gt;</span> y<span class="op">(</span>b<span class="op">.</span>m<span class="op">,</span> <span class="bu">std::</span>adopt_lock<span class="op">);</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>unique_lock<span class="op">&lt;</span><span class="bu">std::</span>mutex<span class="op">&gt;</span> x<span class="op">(</span>a<span class="op">.</span>m<span class="op">,</span> <span class="bu">std::</span>defer_lock<span class="op">);</span></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>unique_lock<span class="op">&lt;</span><span class="bu">std::</span>mutex<span class="op">&gt;</span> y<span class="op">(</span>b<span class="op">.</span>m<span class="op">,</span> <span class="bu">std::</span>defer_lock<span class="op">);</span></span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>lock<span class="op">(</span>x<span class="op">,</span> y<span class="op">);</span></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>第一种先取得锁，再由管理器接管。第二种先建立关联，让算法通过管理器加锁。C++17 的 <code>scoped_lock</code> 适合一起取得、一起释放的场景。</p>
+<ul>
+<li><code>std::lock</code> 协调至少两把锁，在本次获取中避免死锁。具体顺序未指定。发生异常时释放本次已取得的锁。成功后仍要安排释放。</li>
+<li><code>std::try_lock</code> 按参数顺序尝试，成功返回 <strong>−1</strong>，失败返回从 0 开始的索引，并回退本次已取得的锁。单个 mutex 的 <code>try_lock()</code> 则返回 bool。</li>
+<li>外层已持有的锁、调用的未知代码和线程之间的等待，不在多锁算法能协调的范围内。</li>
+</ul>
+<h3 id="325-如何系统地预防死锁">§3.2.5　如何系统地预防死锁？</h3>
+<p>经典资源死锁需要互斥、持有并等待、不可抢占和循环等待。工程上最容易检查的是最后一项。画出“谁依赖谁”，看看是否能回到起点。</p>
+<ol type="1">
+<li><strong>减少嵌套。</strong> 两段操作可以独立完成时，先释放第一把锁。若必须保持跨对象不变量，就在同一临界区获取完整锁组。</li>
+<li><strong>避免持锁调用未知代码。</strong> 通知、日志、回调、虚函数和外部 I/O 都可能引入看不见的依赖。</li>
+<li><strong>统一顺序。</strong> 双向转账可按稳定、唯一的账号排序获取锁。所有路径，包括查询和异常清理，都要遵守同一规则。</li>
+<li><strong>需要时强制锁层级。</strong> 书中的 hierarchical_mutex 是自定义类型。线程用 thread_local 记录当前层级，只允许从高到低获取。成功后保存旧层级，逆序解锁时恢复。try_lock 失败不能改变层级。相同层级需要另设顺序或禁止嵌套。</li>
+<li><strong>把等待任务也画进去。</strong> 主线程持锁 join 子线程，子线程又等该锁，只有一把锁也能死锁。单线程执行器里的任务提交子任务后同步等待，甚至没有显式 mutex 也会卡住。</li>
+</ol>
+<p>没有死锁仍可能活锁或饥饿。前者表现为反复退让再重试，后者表现为其他任务不断完成、某个任务长期等不到。不要把超时重试当成公平性保证。</p>
+<p><strong>工程延伸 · 转账时，谁来保护查询？</strong> 写者同时锁住两账户后，读者若先读 A、解锁，再读 B，仍可能跨越一次转账。要承诺“总额一致”，读者也得同时获取这一组锁，或读取同一版本的快照。完整示例同时实现了转账与成对查询，还在写入前检查余额和整数溢出。它只处理进程内存中的一致性，不提供数据库持久性或跨服务原子提交。</p>
+<p>延伸阅读 · <a href="03.html">多锁算法与死锁</a> · <a href="14.html">优先级反转与锁队列</a></p>
+<h2 id="scope">§3.2.6–3.2.8　锁的生命周期该有多长？</h2>
+<h3 id="326-unique_lock-的灵活性从哪里来">§3.2.6　unique_lock 的灵活性从哪里来？</h3>
+<p><code>lock_guard</code> 的生命周期通常就是持锁区间。<code>unique_lock</code> 则需要分别表示“关联了哪把锁”和“当前是否负责解锁”。实现通常会为此保存额外状态，具体对象布局由标准库决定。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>操作</th>
+<th>关联 mutex</th>
+<th>当前负责解锁</th>
+<th>使用条件</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>默认构造空管理器</td>
+<td>否</td>
+<td>否</td>
+<td>可稍后移动赋值</td>
+</tr>
+<tr class="even">
+<td>用 defer_lock 构造</td>
+<td>是</td>
+<td>否</td>
+<td>稍后调用 lock 或交给多锁算法</td>
+</tr>
+<tr class="odd">
+<td>用 try_to_lock 构造</td>
+<td>是</td>
+<td>取决于结果</td>
+<td>通过 owns_lock() 或 bool 检查</td>
+</tr>
+<tr class="even">
+<td>用 adopt_lock 构造</td>
+<td>是</td>
+<td>是</td>
+<td>当前线程已按相应模式持锁，不能重复托管</td>
+</tr>
+<tr class="odd">
+<td>成功调用 unlock()</td>
+<td>是</td>
+<td>否</td>
+<td>可以再次加锁</td>
+</tr>
+<tr class="even">
+<td>调用 release()</td>
+<td>否</td>
+<td>否</td>
+<td>返回指针，底层锁状态保持不变</td>
+</tr>
+</tbody>
+</table></div>
+<p>需要提前释放、重新加锁、限时等待或配合 <code>std::condition_variable</code> 时，选 unique_lock。普通作用域优先用简单 guard。限时接口要求底层 mutex 支持，对超时的观察还受调度影响。</p>
+<h3 id="327-跨作用域移动到底转移了什么">§3.2.7　跨作用域移动到底转移了什么？</h3>
+<div class="sourceCode" id="cb7"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock<span class="op">&lt;</span><span class="bu">std::</span>mutex<span class="op">&gt;</span> acquire<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>unique_lock lock<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>    prepare_data<span class="op">();</span></span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> lock<span class="op">;</span></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> process<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">auto</span> lock <span class="op">=</span> acquire<span class="op">();</span></span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a>    use_data<span class="op">();</span></span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><code>prepare_data()</code> 若抛异常，本地管理器会在栈展开时释放锁。正常返回则由调用者继续管理。若执行 NRVO，两个名字指向同一个结果对象；否则这里可以隐式移动，源管理器析构时不解锁。<code>return std::move(lock);</code> 的表达式不再直接命名局部对象，会阻止 NRVO。</p>
+<p><strong>跨作用域可以，跨线程代为解锁不可以。</strong> A 获取普通 mutex 后，即使把 unique_lock 移进线程 B 的 lambda，B 也不能调用 unlock，不能让仍持锁的管理器在 B 析构。若只把关联但未持锁的管理器交给 B，B 可自行加锁并释放。被关联的 mutex 在此期间必须一直存活。</p>
+<h3 id="328-什么时候可以缩小临界区">§3.2.8　什么时候可以缩小临界区？</h3>
+<p>设一次请求包含“读取输入、计算报价、写回结果”。只要中间计算很慢，就值得问能否解锁。但先要决定：若输入已经改变，旧报价还有效吗？</p>
+<div class="sourceCode" id="cb8"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock guard<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> input <span class="op">=</span> data<span class="op">;</span>               <span class="co">// 需要独立且稳定的副本</span></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> observed <span class="op">=</span> revision<span class="op">;</span></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>guard<span class="op">.</span>unlock<span class="op">();</span></span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> quote <span class="op">=</span> calculate<span class="op">(</span>input<span class="op">);</span>   <span class="co">// 长计算不接触共享可变数据</span></span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>guard<span class="op">.</span>lock<span class="op">();</span></span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>revision <span class="op">!=</span> observed<span class="op">)</span> <span class="cf">return</span> <span class="kw">false</span><span class="op">;</span></span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a>publish_without_throwing<span class="op">(</span>quote<span class="op">);</span> <span class="co">// 只更新受保护的内存状态</span></span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a><span class="op">++</span>revision<span class="op">;</span></span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a><span class="cf">return</span> <span class="kw">true</span><span class="op">;</span></span></code></pre></div>
+<p>假设所有会影响报价的更新都在同一锁内改变版本，且观察期间版本不会回绕。若检查失败，可丢弃、重新计算，或把冲突交给调用者。若计算有外部副作用，重试前要考虑幂等性。</p>
+<h4 id="两次正确的读取能得到错误的相等判断吗">两次正确的读取，能得到错误的相等判断吗？</h4>
+<p>能。设 A、B 的值依次为 <code>(1,2) → (3,2) → (3,1)</code>。先锁 A 读到 1，释放；完成两次更新后再锁 B 也读到 1。两次读取都受保护，但从来没有一个时刻 A 与 B 相等。</p>
+<p>若接口只承诺比较两个采样值，可以分别加锁。若接口承诺某一时刻的相等性，就要一起取得两把锁，或采用能验证同一时刻状态的协议。这正是锁粒度会改变接口语义的地方。</p>
+<p>延伸阅读 · <a href="02.html">锁管理器与临界区</a> · <a href="04.html">移动语义与 NRVO</a> · <a href="09.html">Mutex 与 Wrapper 速查</a></p>
+<h2 id="alternatives">§3.3　针对访问模式选择同步工具</h2>
+<h3 id="331-线程安全的延迟初始化">§3.3.1　线程安全的延迟初始化</h3>
+<p>连接对象创建很贵，希望第一次真正发送或接收时才创建。这里有三个独立问题：谁负责构造、谁能看见完整构造结果、构造成功后谁可以并发使用它。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>方案</th>
+<th>生命周期与失败语义</th>
+<th>典型用途</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>mutex 下检查和构造</td>
+<td>所有读写都遵循同一协议，可自行设计重置和重试</td>
+<td>可关闭、可重连的资源</td>
+</tr>
+<tr class="even">
+<td>std::call_once 与 once_flag</td>
+<td>同一个 flag 至多一次正常完成。异常向本次调用者传播，其他调用有机会重试</td>
+<td>每个实例各自懒初始化</td>
+</tr>
+<tr class="odd">
+<td>函数局部 static</td>
+<td>C++11 起保证并发动态初始化安全，初始化抛异常后下次执行到声明时重试</td>
+<td>共享一个长期存在的对象</td>
+</tr>
+</tbody>
+</table></div>
+<div class="sourceCode" id="cb9"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> Client <span class="op">{</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>once_flag opened<span class="op">;</span></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>unique_ptr<span class="op">&lt;</span>Connection<span class="op">&gt;</span> conn<span class="op">;</span></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span> ensure_open<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>        <span class="bu">std::</span>call_once<span class="op">(</span>opened<span class="op">,</span> <span class="op">[</span><span class="kw">this</span><span class="op">]</span> <span class="op">{</span></span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>            conn <span class="op">=</span> <span class="bu">std::</span>make_unique<span class="op">&lt;</span>Connection<span class="op">&gt;();</span></span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>        <span class="op">});</span></span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span><span class="op">:</span></span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span> send<span class="op">(</span>Message msg<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a>        ensure_open<span class="op">();</span></span>
+<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a>        conn<span class="op">-&gt;</span>send<span class="op">(</span><span class="bu">std::</span>move<span class="op">(</span>msg<span class="op">));</span></span>
+<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb9-14"><a href="#cb9-14" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span></code></pre></div>
+<p>所有入口，包括接收路径，都要经过同一 flag。成功初始化的结果对正常返回的其他调用可见。上例还要求 Connection 本身能处理并发 send；否则得另行同步。once_flag 不支持 reset，也不能随意复制或移动，设计 Client 的重连和复制语义时要提前考虑。</p>
+<p><strong>失败的定义很重要。</strong> 如果初始化函数吞掉异常或只返回 false，call_once 仍会把这次正常返回视为成功。需要重试就让异常传播，失败前产生的外部副作用仍需自己清理。</p>
+<div class="sourceCode" id="cb10"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="at">const</span> Config<span class="op">&amp;</span> config<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">static</span> <span class="at">const</span> Config instance <span class="op">=</span> load_config<span class="op">();</span></span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> instance<span class="op">;</span></span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>需要动态初始化时，先到的线程负责构造，并发到达的线程等待。常见 ABI 用守卫变量记录未完成、初始化中和已完成状态。完成后通常只走快速检查。递归重入正在初始化的同一声明是未定义行为。退出时还要确保后台线程已经停止使用这个对象。</p>
+<p><strong>双重检查的陷阱。</strong> 在锁外先读普通指针，非空就跳过锁，可能和锁内的指针写入发生数据竞争。即使 shared_ptr 的控制块支持并发计数，也不代表可以无同步读写同一个指针变量。自己实现安全发布还需处理 acquire/release、锁内复查和回收。只有一次初始化需求时，标准设施更容易审查。</p>
+<h3 id="332-读多写少的-dns-缓存">§3.3.2　读多写少的 DNS 缓存</h3>
+<p>读者只查询，写者需要改变表结构。C++17 的 shared_mutex 允许多个共享持有者共存，独占持有者则与其他读写者互斥。C++14 可以使用 shared_timed_mutex。选择共享模式的是管理器调用的接口。</p>
+<div class="sourceCode" id="cb11"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>optional<span class="op">&lt;</span>Entry<span class="op">&gt;</span> lookup<span class="op">(</span><span class="at">const</span> <span class="bu">std::</span>string<span class="op">&amp;</span> key<span class="op">)</span> <span class="at">const</span> <span class="op">{</span></span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>shared_lock read<span class="op">(</span>m<span class="op">);</span>  <span class="co">// m 是 mutable std::shared_mutex</span></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">auto</span> it <span class="op">=</span> cache<span class="op">.</span>find<span class="op">(</span>key<span class="op">);</span></span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>it <span class="op">==</span> cache<span class="op">.</span>end<span class="op">())</span> <span class="cf">return</span> <span class="bu">std::</span>nullopt<span class="op">;</span></span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> it<span class="op">-&gt;</span>second<span class="op">;</span></span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> update<span class="op">(</span><span class="at">const</span> <span class="bu">std::</span>string<span class="op">&amp;</span> key<span class="op">,</span> Entry entry<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>unique_lock write<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb11-10"><a href="#cb11-10" aria-hidden="true" tabindex="-1"></a>    cache<span class="op">.</span>insert_or_assign<span class="op">(</span>key<span class="op">,</span> <span class="bu">std::</span>move<span class="op">(</span>entry<span class="op">));</span></span>
+<span id="cb11-11"><a href="#cb11-11" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>查询返回副本。用 <code>map::operator[]</code> 查询缺失键会尝试插入，不能把它当作纯读。即使名叫 lookup，若它还调整 LRU 链表或修改非原子命中计数，也要重新审查读锁是否足够。</p>
+<p><strong>缓存未命中怎么办？</strong> 先释放共享锁，在锁外解析，再取独占锁，用 <code>try_emplace</code> 重新判断。若其他线程已填入，就保留先到的结果。标准 shared_mutex 没有原子升级接口，持共享锁再获取同一把独占锁违反前置条件。这个做法容许重复解析；若每个键只能有一次在途请求，还需要按键协调。</p>
+<p><strong>工程延伸。</strong> 读锁也可能更新同一读者计数，短临界区的缓存行竞争可能抵消收益。标准不保证读写公平性。对比实际吞吐、写者等待 P99 和核心数量。配置很少更新且允许读旧版本时，可考虑不可变快照，注意多写者丢更新与旧版本占用内存。</p>
+<h3 id="333-递归锁解决了什么又留下什么">§3.3.3　递归锁解决了什么，又留下什么？</h3>
+<p><code>recursive_mutex</code> 允许同一线程多次获取，每次成功获取都要配对释放，计数回到零后其他线程才能进入。递归深度有未指定的上限，到达上限后 lock 抛 system_error，try_lock 返回 false。对普通 mutex，同线程重复获取违反前置条件，不能假定它只会阻塞。</p>
+<p>设不变量为 <code>available + reserved == total</code>。预留操作先从 available 扣 10，再给 reserved 加 10。两步之间若调用一个也会加锁的公开校验函数，递归锁允许它进入，它却读到少了 10 的库存。</p>
+<p>通常让公开入口只加一次锁，私有辅助函数注明“调用方必须持锁”，恢复不变量后再校验或通知。确实要允许重入时，明确哪些状态允许被重入代码看到。递归锁也无法消除跨对象的锁顺序环。</p>
+<p>延伸阅读 · <a href="05.html">初始化与失败重试</a> · <a href="06.html">读写锁</a> · <a href="07.html">不可变快照</a> · <a href="08.html">递归锁与库存示例</a></p>
+<h2 id="practice">工程实践　运行三个实验</h2>
+<p><a href="chapter3-examples.cpp" download>下载 C++17 示例源码</a>。文件只依赖标准库。下面的命令适用于装有 GCC 和线程支持的 Linux 环境。保留断言，不加 <code>-DNDEBUG</code>。</p>
+<div class="sourceCode" id="cb12"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="ex">g++</span> <span class="at">-std</span><span class="op">=</span>c++17 <span class="at">-O2</span> <span class="at">-Wall</span> <span class="at">-Wextra</span> <span class="at">-pthread</span> chapter3-examples.cpp <span class="at">-o</span> chapter3</span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="ex">./chapter3</span></span></code></pre></div>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>实验</th>
+<th>主动制造的情况</th>
+<th>断言检查</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>栈</td>
+<td>首次复制故意抛异常，然后重试；再由两个消费者取走 1 到 10000</td>
+<td>失败后还能取到 42；消费总和为 50005000，栈为空</td>
+</tr>
+<tr class="even">
+<td>账户</td>
+<td>两个线程反向各转 10000 次，每次 1 分，同时成对查询</td>
+<td>每次采样总额都是 20000 分，最终各有 10000 分</td>
+</tr>
+<tr class="odd">
+<td>一次性初始化</td>
+<td>8 个线程共享 flag，第一次主动调用抛异常</td>
+<td>共有两次尝试，正常返回的线程都读到 42</td>
+</tr>
+</tbody>
+</table></div>
+<p>这些断言检查了具体运行里的可观察结果。总和正确不能单独证明每个元素恰好消费一次。可以再给每个消费者分配私有记录表，join 后合并，逐项核对出现次数。想排查数据竞争，可参考 <a href="21.html">TSan 与 perf</a>。即使工具不报警，也要独立推演接口的合法操作顺序。</p>
+<h2 id="check">复习　拿到一个并发类，按什么顺序审查？</h2>
+<ol type="1">
+<li><strong>所有权。</strong> 谁能读、谁能写、谁销毁？能否去掉共享，或只共享不可变版本？</li>
+<li><strong>不变量。</strong> 哪几个字段必须一起变化？每条访问路径是否遵守同一保护规则？</li>
+<li><strong>接口。</strong> 调用者想一次完成什么？检查和执行之间有无空隙？多个结果是否必须来自同一个时刻？</li>
+<li><strong>返回与异常。</strong> 返回值是否仍借用内部对象？分配、复制、移动抛异常时，任务是否丢失？退出时锁和对象由谁释放？</li>
+<li><strong>进展。</strong> 持锁期间还会拿哪些锁、等待哪些线程、进入哪些回调？是否可能形成环？</li>
+<li><strong>性能。</strong> 先量持锁时间与等待时间，再决定是否拆锁。解锁期间失效的假设要重新验证。</li>
+</ol>
+<blockquote>
+<p>一分钟复述：先找共享可变状态和不变量，用封装与 RAII 保证临界区覆盖完整操作，再检查异常和等待依赖。一次初始化、并发只读、受控重入各有对应工具。每次缩短持锁时间，都要说明接口原先的承诺为何仍然成立。</p>
+</blockquote>
+<p><a href="https://notes.yunchuan.dev/chapter3-review.html">开始第三章 30 题自测</a> · <a href="09.html">查六种 mutex 与四种管理器</a> · <a href="16.html">用 Amdahl 模拟器观察串行成本</a></p>
+<h3 id="来源与延伸">来源与延伸</h3>
+<ul>
+<li><a href="https://livebook.manning.com/book/c-plus-plus-concurrency-in-action-second-edition/chapter-3">Manning · Chapter 3, Sharing data between threads</a> — 原书章节与主题。</li>
+<li><a href="https://eel.is/c++draft/intro.races">C++ 工作草案 · 数据竞争</a> · <a href="https://eel.is/c++draft/thread.mutex.requirements">Mutex 要求</a> · <a href="https://eel.is/c++draft/thread.lock.algorithm">多锁算法</a>。</li>
+<li><a href="https://eel.is/c++draft/thread.once">C++ 工作草案 · call_once</a> · <a href="https://eel.is/c++draft/stmt.dcl">局部静态初始化</a> · <a href="https://eel.is/c++draft/class.copy.elision">复制消除</a>。</li>
+<li><a href="https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#S-concurrency">C++ Core Guidelines · Concurrency</a> — CP.20、21、22、43、44、50。</li>
+</ul>
+</div><footer><a href="01.html">继续阅读 · 一把锁保护什么？ →</a><a href="chapter3-review.html">30 题自测 →</a></footer></main></body></html>
