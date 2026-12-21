@@ -1,0 +1,96 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>第三章自测 · C++ 并发编程</title>
+<style>
+*{box-sizing:border-box}body{max-width:900px;margin:auto;padding:32px 5% 80px;background:#15191c;color:#edf0ec;font:16px/1.75 system-ui,sans-serif;overflow-wrap:anywhere}small,a,output{color:#81dbc1}small{letter-spacing:2px}header,article,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}h1{font-size:clamp(24px,5vw,34px);margin:16px 0}h2{font-size:20px;margin:36px 0 8px}h2 span{float:right;font:15px monospace;color:#9eb4b1;padding-top:10px}p{color:#c7d0d2;margin:8px 0 14px}progress{width:100%;accent-color:#81dbc1;height:12px}nav{justify-content:flex-start;flex-wrap:wrap;gap:8px}button{cursor:pointer;font:inherit;font-size:14px;border-radius:28px;color:inherit;background:#242b30;border:1px solid #40484f;padding:8px 14px}button:hover,button[aria-pressed=true],#interview{background:#92e2ca;color:#102823}article{border-bottom:1px solid #34393d;align-items:flex-start;gap:4px}details{flex:1;min-width:0}summary{display:flex;cursor:pointer;align-items:baseline;padding:17px 0;gap:10px;list-style:none}summary::-webkit-details-marker{display:none}summary:after{content:'＋';margin-left:auto;color:#81dbc1}details[open] summary:after{content:'−'}summary:hover{color:#92e2ca}i{font:13px monospace;color:#98acae}label{padding:19px 9px 12px 0;cursor:pointer;display:flex}input{margin:0;appearance:none;border:1px solid #819397;width:22px;height:22px;border-radius:50%;cursor:pointer}input:checked{background:#81dbc1;border-color:#81dbc1}input:checked:after{content:'✓';color:#14221f;display:block;text-align:center;font-weight:bold}aside{background:#20292c;padding:18px;border-radius:10px;margin-bottom:18px;border-left:3px solid #81dbc1}aside a{font-size:14px}b{color:#efbb87}output{white-space:nowrap;font-variant-numeric:tabular-nums}footer{margin-top:30px}textarea{width:100%;height:220px} [hidden]{display:none!important}@media(max-width:520px){body{padding-top:18px}summary{gap:6px}nav{gap:6px}button{padding:7px 10px}aside{margin-left:-34px}}
+</style><body>
+<header><small>C++ CONCURRENCY IN ACTION</small><a href="https://notes.yunchuan.dev/">笔记 ↗</a></header>
+<div class="line"><h1>第三章 · 掌握进度</h1><output id="score" aria-live="polite">0 / 30</output></div>
+<progress max="30" value="0" aria-label="掌握进度"></progress>
+<p>点击题目查看或隐藏答案。能独立讲清原理并举出实例后，再勾选左侧圆圈。</p>
+<nav><button id="interview">开始模拟面试</button><button id="filter" aria-pressed="false">只看未掌握</button><button id="expand">全部展开</button><button id="copy">复制复习清单</button></nav>
+<p id="notice" role="status"></p><textarea hidden aria-label="复习清单"></textarea>
+<nav id="controls" hidden><button id="prev">上一题</button><output id="position"></output><button id="next">下一题</button></nav>
+<main>
+<section><h2><span></span>基础正确性</h2>
+<article><label><input type="checkbox" aria-label="掌握第 1 题"></label><details><summary><i>01</i>什么是 Invariant？Mutex 保护的到底是什么？</summary><aside>不变量是对象在对外可观察的稳定状态下必须满足的约束。Mutex 让遵守同一协议的线程互斥访问，允许持锁者在中途短暂打破约束，并在对外可见之前恢复它。<p><b>举例　</b>预留库存时，可用量减 10、已预留量加 10。两步一起保护，才能让读者始终看到两者之和等于总量。</p><a href="https://notes.yunchuan.dev/01.html" target="_blank" rel="noopener">回看笔记 01 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 2 题"></label><details><summary><i>02</i>Race Condition 和 Data Race 有什么区别？</summary><aside>竞态条件指正确性依赖于线程交错。数据竞争有精确定义，可能并发的冲突访问中至少一个非原子，且两个方向都没有 happens-before。普通读写中，冲突意味着至少一方写。<p><b>举例　</b>两个线程分别用原子 load 和 store 完成加一，都读到 0 再写 1。丢失更新属于逻辑竞态，没有数据竞争。</p><a href="https://notes.yunchuan.dev/20.html" target="_blank" rel="noopener">回看笔记 20 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 3 题"></label><details><summary><i>03</i>为什么 Data Race 会导致 Undefined Behavior？</summary><aside>C++ 标准直接规定数据竞争导致未定义行为。编译器可以在程序没有数据竞争的前提下优化普通访问，无须保留你想象中每一步机器读写。<p><b>举例　</b>一个线程轮询普通 bool，另一个无同步地修改它。编译器可能复用旧值，硬件支持单次原子读写也救不了这段代码。用 atomic 或锁建立正确协议。</p><a href="https://notes.yunchuan.dev/19.html" target="_blank" rel="noopener">回看笔记 19 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 4 题"></label><details><summary><i>04</i>为什么所有成员变量都使用 atomic 仍然可能不安全？</summary><aside>原子性只覆盖各次原子操作。多个字段的不变量和检查后执行的整体语义需要单独保证，即使用默认的顺序一致内存序也一样。<p><b>举例　</b>转账先扣 A 再加 B。并发查询可能在两步之间读到错误总额。用同一临界区保护转账与查询，或原子发布完整快照。</p><a href="https://notes.yunchuan.dev/20.html" target="_blank" rel="noopener">回看笔记 20 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 5 题"></label><details><summary><i>05</i>Mutex 如何建立 happens-before 关系？</summary><aside>同一 mutex 的 unlock 与随后成功取得它的 lock 建立 synchronizes-with。结合线程内 sequenced-before 的传递性，解锁前的写入 happens-before 加锁后的读取。<p><b>举例　</b>A 写 x=42 后解锁，B 随后加锁再读，期间没有其他写入时读到 42。若 B 先拿锁，则不能承诺这个结果。</p><a href="https://notes.yunchuan.dev/19.html" target="_blank" rel="noopener">回看笔记 19 ↗</a></aside></details></article>
+</section>
+<section><h2><span></span>接口设计</h2>
+<article><label><input type="checkbox" aria-label="掌握第 6 题"></label><details><summary><i>06</i>为什么每个函数都是 thread-safe，组合调用却不一定安全？</summary><aside>每次调用结束后锁就可能释放，下一次调用依赖的条件可能已经改变。把业务上不可分割的动作放到同一个接口里。<p><b>举例　</b>A 检查栈非空，B 弹走最后一项，A 再 top 就违反前置条件。给每个函数单独加锁仍有空隙。</p><a href="https://notes.yunchuan.dev/01.html" target="_blank" rel="noopener">回看笔记 01 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 7 题"></label><details><summary><i>07</i>如何设计一个 thread-safe stack 的 pop 接口？</summary><aside>提供 try_pop()，在同一临界区检查空栈、取得值并删除栈顶。明确空栈行为，按值返回以避免内部引用逃逸。<p><b>举例　</b>对 int 栈可用 std::optional&lt;int&gt;。锁内空栈返回 nullopt，否则执行 int v = s.top(); s.pop(); return v;。需要阻塞时另设 wait_and_pop，用带谓词的条件变量等待。</p><a href="https://notes.yunchuan.dev/01.html" target="_blank" rel="noopener">回看笔记 01 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 8 题"></label><details><summary><i>08</i>为什么不能直接返回被 mutex 保护的数据的 reference？</summary><aside>函数返回时局部 guard 已经释放锁，引用却仍指向共享对象。调用者读写时别的线程可能修改甚至销毁它。<p><b>举例　</b>缓存查询返回条目引用后，另一个线程 erase 该条目就会留下悬空引用。可返回独立副本，或持有对象生命周期的不可变快照。</p><a href="https://notes.yunchuan.dev/01.html" target="_blank" rel="noopener">回看笔记 01 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 9 题"></label><details><summary><i>09</i>如何保证并发 stack 的 Exception Safety？</summary><aside>RAII 保证异常展开时解锁。要让失败后栈内容不变，还需在删除前完成可能抛出的步骤，并保证提交和返回路径不抛异常。<p><b>举例　</b>对可安全复制的 T，可先在锁内用 make_shared&lt;T&gt;(s.top()) 构造结果，成功后再 pop 并返回 shared_ptr。假设删除不抛且复制失败不改变源。若 T 只能做可能破坏源的抛异常移动，应调整存储方式或降低保证。</p><a href="https://notes.yunchuan.dev/01.html" target="_blank" rel="noopener">回看笔记 01 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 10 题"></label><details><summary><i>10</i>为什么不应该持有 mutex 调用 callback？</summary><aside>未知代码可能重入、以相反顺序取锁、阻塞或保存内部引用。此时对象也可能尚未恢复不变量。<p><b>举例　</b>通知订阅者时，锁内复制事件和订阅列表，解锁后调用。若回调需要最新状态，可携带版本号并重新核验。</p><a href="https://notes.yunchuan.dev/03.html" target="_blank" rel="noopener">回看笔记 03 ↗</a></aside></details></article>
+</section>
+<section><h2><span></span>锁与死锁</h2>
+<article><label><input type="checkbox" aria-label="掌握第 11 题"></label><details><summary><i>11</i>Deadlock 的四个必要条件是什么？</summary><aside>经典资源死锁的 Coffman 条件是互斥、持有并等待、不可抢占、循环等待。破坏任一必要条件即可排除这类死锁。<p><b>举例　</b>A 持有第一把锁等第二把，B 反过来。规定所有线程按同一严格顺序取锁，就能排除这个等待环。</p><a href="https://notes.yunchuan.dev/03.html" target="_blank" rel="noopener">回看笔记 03 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 12 题"></label><details><summary><i>12</i>std::lock 如何帮助避免死锁？</summary><aside>它协调两个以上 Lockable 的获取，可组合 lock、try_lock 和 unlock，具体算法未指定。异常时回退本次已取得的锁。成功后要安排 RAII 释放。<p><b>举例　</b>可将两个 defer_lock 构造的 unique_lock 交给 std::lock。若调用前已持有外部锁并形成环，算法无法替你释放它。</p><a href="https://notes.yunchuan.dev/03.html" target="_blank" rel="noopener">回看笔记 03 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 13 题"></label><details><summary><i>13</i>std::scoped_lock 和 lock_guard 有什么区别？</summary><aside>两者都按作用域管理锁。C++11 lock_guard 管理一把，C++17 scoped_lock 可管理零把、一把或多把。多锁时采用 std::lock 的避死锁机制。<p><b>举例　</b>交换对象先排除自交换，再写 std::scoped_lock guard(a.m, b.m);。不要重复传入同一非递归 mutex。</p><a href="https://notes.yunchuan.dev/03.html" target="_blank" rel="noopener">回看笔记 03 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 14 题"></label><details><summary><i>14</i>如何设计 Lock Hierarchy？</summary><aside>给锁分配层级，要求嵌套时严格降序获取。线程局部状态记录当前层级，取锁前检查，成功后保存旧层级，逆序释放时恢复。<p><b>举例　</b>允许 10000 → 5000 → 100，拒绝从 5000 获取 10000。同层多对象需要稳定的次级顺序。所有加锁路径都要遵守规则。</p><a href="https://notes.yunchuan.dev/03.html" target="_blank" rel="noopener">回看笔记 03 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 15 题"></label><details><summary><i>15</i>没有 mutex 的程序可能发生 deadlock 吗？</summary><aside>可以。只要存在无法自行解除的循环等待，资源就可以是事件、任务完成信号或执行线程。<p><b>举例　</b>单工作线程的线程池中，父任务提交子任务后同步等它完成，唯一的工作线程却被父任务占住。可改为异步续接。</p><a href="https://notes.yunchuan.dev/03.html" target="_blank" rel="noopener">回看笔记 03 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 16 题"></label><details><summary><i>16</i>unique_lock 和 lock_guard 在实现上有什么区别？</summary><aside>lock_guard 通常只需保存锁的引用，析构时解锁。unique_lock 通常保存指针和持有状态，可为空、延迟取得、提前释放、重锁或移动。标准不规定具体布局。<p><b>举例　</b>条件变量等待需要释放再重新获取锁，std::condition_variable 使用 unique_lock&lt;mutex&gt;。简单临界区用具名 lock_guard 即可。</p><a href="https://notes.yunchuan.dev/02.html" target="_blank" rel="noopener">回看笔记 02 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 17 题"></label><details><summary><i>17</i>unique_lock 可以 move 到另一个线程并在那里 unlock 吗？</summary><aside>若 A 已获取 std::mutex，B 不能替 A 解锁。移动管理器不会改变 mutex 的线程所有权。B 析构仍持锁的管理器也会触发未定义行为。<p><b>举例　</b>可以把 defer_lock 构造且未持锁的管理器移到 B，由 B 自己加锁和解锁。同一线程跨函数返回管理器也合法。</p><a href="https://notes.yunchuan.dev/04.html" target="_blank" rel="noopener">回看笔记 04 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 18 题"></label><details><summary><i>18</i>adopt_lock、defer_lock、try_to_lock 有什么区别？</summary><aside>adopt_lock 接管当前线程已持有的锁，defer_lock 先关联但不取锁，try_to_lock 立即尝试一次，失败则保持未持锁。<p><b>举例　</b>std::lock 成功后可用 adopt_lock 交给 guard。延迟取得用 lock()，尝试取得后先检查 owns_lock()。未持锁时使用 adopt_lock 违反前置条件。</p><a href="https://notes.yunchuan.dev/02.html" target="_blank" rel="noopener">回看笔记 02 ↗</a></aside></details></article>
+</section>
+<section><h2><span></span>性能与底层机制</h2>
+<article><label><input type="checkbox" aria-label="掌握第 19 题"></label><details><summary><i>19</i>Coarse-grained 和 Fine-grained Locking 有什么区别？</summary><aside>粗粒度用较少的锁覆盖更大范围，跨数据约束容易维护。细粒度让独立操作并行，但要处理跨锁顺序、额外开销和一致性。<p><b>举例　</b>把全局哈希表改成各自拥有锁与容器的分片。不能只分锁却并发修改同一 unordered_map 的桶和 rehash 状态。</p><a href="https://notes.yunchuan.dev/17.html" target="_blank" rel="noopener">回看笔记 17 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 20 题"></label><details><summary><i>20</i>为什么 mutex 在没有竞争时可能很快？</summary><aside>常见 Linux 实现能在用户态用原子比较交换等指令完成快速路径，无须每次都陷入内核。标准没有规定具体机制。<p><b>举例　</b>锁字已在本核缓存中，CAS 成功即可进入临界区。仍有原子指令与内存顺序成本。</p><a href="https://notes.yunchuan.dev/12.html" target="_blank" rel="noopener">回看笔记 12 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 21 题"></label><details><summary><i>21</i>Mutex 在发生 contention 时可能涉及哪些硬件和 OS 操作？</summary><aside>核心争夺锁字的写权限，产生缓存一致性流量、原子重试和短暂自旋。持续竞争可能使线程进入内核等待，涉及调度、上下文切换和唤醒。<p><b>举例　</b>Linux 上可通过 FUTEX_WAIT 比较预期值后等待，解锁方必要时 FUTEX_WAKE。醒来后通常还得重新竞争。</p><a href="https://notes.yunchuan.dev/12.html" target="_blank" rel="noopener">回看笔记 12 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 22 题"></label><details><summary><i>22</i>什么是 cache line bouncing 和 false sharing？</summary><aside>多个核心轮流获取同一缓存行的写权限，称为缓存行来回迁移。独立字段恰好同处一行而引发无谓竞争，称为伪共享。<p><b>举例　</b>相邻的每线程计数器可分别按 hardware_destructive_interference_size 对齐。若都写同一计数器，则是真共享，可改为局部累加再合并。</p><a href="https://notes.yunchuan.dev/11.html" target="_blank" rel="noopener">回看笔记 11 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 23 题"></label><details><summary><i>23</i>Spinlock 和 mutex 应该分别在什么时候使用？</summary><aside>持锁时间极短、持锁者能运行且核心充足时，可以实测有限自旋。等待可能较长、线程多于核心或涉及阻塞时，优先用普通 mutex。<p><b>举例　</b>持锁者被抢占后，其他线程空转无法使它更快释放。比较吞吐量、CPU 用量和尾延迟，许多 mutex 自身也会短暂自旋。</p><a href="https://notes.yunchuan.dev/13.html" target="_blank" rel="noopener">回看笔记 13 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 24 题"></label><details><summary><i>24</i>为什么 shared_mutex 不一定比 mutex 快？</summary><aside>读者进入和退出时也可能更新共享计数，造成缓存行竞争。管理读写状态和唤醒策略也有成本。<p><b>举例　</b>只读一个整数时同步成本可能占主导。耗时查询才更可能受益。固定读写比例，比较吞吐量和写线程 P99 等待时间。</p><a href="https://notes.yunchuan.dev/06.html" target="_blank" rel="noopener">回看笔记 06 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 25 题"></label><details><summary><i>25</i>什么是 Writer Starvation？</summary><aside>系统持续有读者取得进展，某个写者却一直拿不到独占权。标准没有要求 shared_mutex 遵守固定的公平策略。<p><b>举例　</b>读者优先时，新读者在旧读者离开前陆续进入。若写延迟有上限要求，应评估公平调度的锁或不可变快照方案。</p><a href="https://notes.yunchuan.dev/06.html" target="_blank" rel="noopener">回看笔记 06 ↗</a></aside></details></article>
+</section>
+<section><h2><span></span>其他同步与系统设计</h2>
+<article><label><input type="checkbox" aria-label="掌握第 26 题"></label><details><summary><i>26</i>如何实现 thread-safe lazy initialization？</summary><aside>C++11 起，函数局部 static 适合长期共享对象。每实例的一次性操作可用 once_flag 与 call_once。需要重置时用 mutex 保护显式状态。<p><b>举例　</b>static Config cfg = load(); 若 load 抛异常，后续进入可重试。call_once 也允许异常后重试，吞掉异常并正常返回则算成功。初始化后的修改仍需同步。</p><a href="https://notes.yunchuan.dev/05.html" target="_blank" rel="noopener">回看笔记 05 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 27 题"></label><details><summary><i>27</i>Double-Checked Locking 为什么可能不安全？</summary><aside>外层无锁读取普通指针，可能与锁内写入形成数据竞争。即使用原子指针，单纯 relaxed 读写也未必能安全发布对象内容。<p><b>举例　</b>优先用局部 static。自行实现时可用 acquire 读取、锁内复查、构造完成后 release 发布，同时保证读者使用期间对象存活。</p><a href="https://notes.yunchuan.dev/05.html" target="_blank" rel="noopener">回看笔记 05 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 28 题"></label><details><summary><i>28</i>为什么通常不推荐 recursive_mutex？</summary><aside>它允许同一线程多次取得锁，也允许重入代码看到暂时失效的不变量。每次获取都要配对释放，多锁之间仍可能死锁。<p><b>举例　</b>库存扣减可用量后、增加预留量前重入校验，会看到错误总数。让公开接口统一加锁，内部辅助函数在约定的持锁状态下工作。</p><a href="https://notes.yunchuan.dev/08.html" target="_blank" rel="noopener">回看笔记 08 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 29 题"></label><details><summary><i>29</i>如何使用 immutable snapshot 实现读多写少的数据结构？</summary><aside>写者复制旧数据、修改副本并原子发布新版本。读者只加载一次，在整个操作中持有不可变版本。旧版本由最后一个所有者释放。<p><b>举例　</b>C++20 可用 atomic&lt;shared_ptr&lt;const Config&gt;&gt;，以 release 发布、acquire 获取。多写者用写锁或 CAS 重试避免丢更新。原子智能指针不保证无锁。</p><a href="https://notes.yunchuan.dev/07.html" target="_blank" rel="noopener">回看笔记 07 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 30 题"></label><details><summary><i>30</i>如何设计一个不需要为每个 Order 加锁的 Trading System？</summary><aside>按品种或订单簿分区，把下单、改单、撤单路由给同一所有者线程。只有它修改所属订单，其他线程通过同步队列传递消息、读取快照。<p><b>举例　</b>同一品种按确定序号处理，撤单按订单 ID 找到所属分区。跨品种风险额度需要独立协调。还要处理重复消息、队列背压、热点分区与日志回放。</p><a href="https://notes.yunchuan.dev/17.html" target="_blank" rel="noopener">回看笔记 17 ↗</a></aside></details></article>
+</section></main><footer><p id="save">进度仅保存在当前浏览器。模拟面试会打乱全部 30 题，每次显示一题。</p><button id="reset">重置掌握进度</button></footer>
+<script>
+const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)],rows=all('article'),checks=all('input'),key='yunchuan.cxx.ch3.v1';
+let order=[],pos=0,pending=false;
+function store(read=false){
+ try{if(read){const saved=JSON.parse(localStorage.getItem(key)||'[]');checks.forEach((c,i)=>c.checked=saved[i]===true)}
+ else localStorage.setItem(key,JSON.stringify(checks.map(c=>c.checked)))}
+ catch{$('#save').textContent='浏览器存储不可用，进度仅本次有效。'}
+}
+const visible=()=>all('article:not([hidden]) details');
+function caption(){$('#expand').textContent=visible().every(d=>d.open)?'全部收起':'全部展开'}
+function closeAll(){all('details').forEach(d=>d.open=false)}
+function draw(){
+ const mode=order.length>0,n=checks.filter(c=>c.checked).length;
+ $('progress').value=n;$('#score').textContent=n+' / 30 · '+Math.round(n/30*100)+'%';
+ rows.forEach((r,i)=>r.hidden=mode?order[pos]!==i:pending&&checks[i].checked);
+ all('section').forEach(s=>{
+ const a=[...s.querySelectorAll('input')];s.querySelector('span').textContent=a.filter(c=>c.checked).length+' / '+a.length;
+ s.hidden=!s.querySelector('article:not([hidden])')});
+ $('#notice').textContent=!mode&&pending&&n===30?'已完成全部 30 题。再次点击「只看未掌握」可查看全部题目。':'';
+ $('#interview').textContent=mode?'退出模拟面试':'开始模拟面试';
+ $('#filter').hidden=mode;$('#filter').setAttribute('aria-pressed',String(pending));
+ $('#expand').hidden=mode||!visible().length;$('#controls').hidden=!mode;
+ $('#prev').disabled=pos===0;$('#next').textContent=pos===29?'结束面试':'下一题';
+ $('#position').textContent=(pos+1)+' / 30';caption()
+}
+store(true);draw();
+checks.forEach(c=>c.onchange=()=>{store();draw()});
+all('details').forEach(d=>d.ontoggle=caption);
+$('#filter').onclick=()=>{pending=!pending;closeAll();draw()};
+$('#expand').onclick=()=>{const v=visible(),open=v.some(d=>!d.open);v.forEach(d=>d.open=open);caption()};
+$('#interview').onclick=()=>{
+ if(order.length)order=[];
+ else{order=rows.map((_,i)=>i);for(let i=29;i>0;i--){const j=Math.floor(Math.random()*(i+1));[order[i],order[j]]=[order[j],order[i]]}}
+ pos=0;closeAll();draw()
+};
+$('#prev').onclick=()=>{pos--;closeAll();draw()};
+$('#next').onclick=()=>{if(pos===29)return $('#interview').click();pos++;closeAll();draw()};
+$('#reset').onclick=()=>{if(confirm('清除全部 30 题的掌握记录？')){checks.forEach(c=>c.checked=false);store();closeAll();draw()}};
+$('#copy').onclick=async()=>{
+ const text=rows.map((r,i)=>'- ['+(checks[i].checked?'x':' ')+'] '+r.querySelector('summary').textContent.slice(2)).join('\n');
+ try{await navigator.clipboard.writeText(text);$('#notice').textContent='已复制 30 题及勾选状态。'}
+ catch{const box=$('textarea');box.hidden=false;box.value=text;box.select();$('#notice').textContent='请手动复制已选中的清单。'}
+};
+</script></body></html>

@@ -32,6 +32,8 @@ for i,(title,sub,body) in enumerate(pages):
         for j,(t,s,_) in enumerate(pages[1:],1):
             if j in (1,5,9,10,12,15,17,19,21): main+='<h2>'+{1:'01　锁与接口设计',5:'02　共享数据的其他保护方式',9:'03　锁速查',10:'04　硬件与缓存',12:'05　锁实现与线程调度',15:'06　可扩展性实验',17:'07　并发架构',19:'08　正确性证明',21:'09　诊断与自测'}[j]+'</h2>'
             main+=a(j,f'<section><b>{j:02}</b><div>{t}<small>{s}</small></div>→</section>')
+    if i in (0, 22):
+        main = '<p><a href="chapter3-review.html">第三章自测 · 30 题与模拟面试 →</a></p>' + main
     label=f'CHAPTER 03　/　{i:02} OF {len(files):02}' if i else 'READING NOTES　/　CHAPTER 03'
     (out/url(i)).write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{title} · myNotes</title><link rel="stylesheet" href="style.css"><body>
 <nav>{a(0,'myNotes　/　C++ 并发')}<span>{a(0,'目录')}　{a(9,'速查')}　{a(22,'自测')}　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
