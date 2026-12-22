@@ -40,3 +40,12 @@ button:hover,button:focus-visible{background:#00675d;color:white}
 .duration+.duration .track div{background:#ad502b}
 .track i{position:absolute;top:0;height:100%;width:2px;background:#fff}
 @media(max-width:460px){.lab4 button{padding:7px 8px;font-size:14px}.states>div{padding:9px}.states strong{font-size:15px}}
+
+/* Chapter catalogs */
+.shortcuts{display:flex;gap:4px 1.2em;flex-wrap:wrap}
+.catalog+.feature{margin-top:2.4em}
+.catalog h2{font-size:1em;margin:1.6em 0 .25em;padding-left:.65em;border-left:3px solid #aa4825;scroll-margin-top:20px}
+.catalog section{padding:13px 0;line-height:1.55}
+.catalog a:last-child section{border-bottom:0;padding-bottom:0}
+.lab-tag{font-size:.76em;color:#335a56;background:#dbeae2;border-radius:5px;padding:2px 7px;white-space:nowrap}
+@media(max-width:560px){.catalog section{gap:9px}.shortcuts{gap:4px 14px;font-size:15px}header b a{display:inline-block}}

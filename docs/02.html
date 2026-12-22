@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>选用锁管理器 · myNotes</title><link rel="stylesheet" href="style.css"><body>
 <nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">第三章</a>　<a href="chapter4.html">第四章</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
-<main><header><b>CHAPTER 03　/　02 OF 22</b><h1>选用锁管理器</h1><div>§3.2.1、3.2.6、3.2.8 · RAII 与临界区</div></header><p>只在一个作用域持有一把锁，用 <code>lock_guard</code>。同时获取多把锁，用 <code>scoped_lock</code>。需要等待条件、提前释放或转移管理责任，用 <code>unique_lock</code>。读写锁的共享访问使用 <code>shared_lock</code>。</p>
+<main><header><b>CHAPTER 03　/　<a href="chapter3.html#group-01">锁与接口设计</a>　/　02 OF 22</b><h1>选用锁管理器</h1><div>§3.2.1、3.2.6、3.2.8 · RAII 与临界区</div></header><p>只在一个作用域持有一把锁，用 <code>lock_guard</code>。同时获取多把锁，用 <code>scoped_lock</code>。需要等待条件、提前释放或转移管理责任，用 <code>unique_lock</code>。读写锁的共享访问使用 <code>shared_lock</code>。</p>
 <h2 id="加锁时机由构造方式决定">加锁时机由构造方式决定</h2>
 <p>下列各行是独立示例，假设 m 是普通 mutex。</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock a<span class="op">(</span>m<span class="op">);</span>                    <span class="co">// 阻塞获取</span></span>

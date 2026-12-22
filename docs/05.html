@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>线程安全的延迟初始化 · myNotes</title><link rel="stylesheet" href="style.css"><body>
 <nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">第三章</a>　<a href="chapter4.html">第四章</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
-<main><header><b>CHAPTER 03　/　05 OF 22</b><h1>线程安全的延迟初始化</h1><div>§3.3.1 · Thread-safe initialization</div></header><p>数据库连接第一次使用时才建立。如果三个线程同时到达，谁来构造？失败后谁来重试？初始化完成后，其他线程如何看到完整的数据？</p>
+<main><header><b>CHAPTER 03　/　<a href="chapter3.html#group-05">初始化、读写锁与锁选型</a>　/　05 OF 22</b><h1>线程安全的延迟初始化</h1><div>§3.3.1 · Thread-safe initialization</div></header><p>数据库连接第一次使用时才建立。如果三个线程同时到达，谁来构造？失败后谁来重试？初始化完成后，其他线程如何看到完整的数据？</p>
 <h2 id="方法一--mutex">方法一 · mutex</h2>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>mutex m<span class="op">;</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>shared_ptr<span class="op">&lt;</span>Resource<span class="op">&gt;</span> resource<span class="op">;</span></span>

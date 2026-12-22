@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Linux mutex 如何等待 · myNotes</title><link rel="stylesheet" href="style.css"><body>
 <nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">第三章</a>　<a href="chapter4.html">第四章</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
-<main><header><b>CHAPTER 03　/　12 OF 22</b><h1>Linux mutex 如何等待</h1><div>操作系统 · Futex / Fast path / Slow path</div></header><p>无竞争时每次 lock 都要进内核吗？Linux 上常见的 pthread mutex 可以在用户态通过原子操作完成快速路径。C++ 标准没有指定 std::mutex 的实现。</p>
+<main><header><b>CHAPTER 03　/　<a href="chapter3.html#group-10">缓存、锁竞争与线程调度</a>　/　12 OF 22</b><h1>Linux mutex 如何等待</h1><div>操作系统 · Futex / Fast path / Slow path</div></header><p>无竞争时每次 lock 都要进内核吗？Linux 上常见的 pthread mutex 可以在用户态通过原子操作完成快速路径。C++ 标准没有指定 std::mutex 的实现。</p>
 <h2 id="从一次-cas-到休眠">从一次 CAS 到休眠</h2>
 <ol type="1">
 <li>线程 A 用原子比较交换把空闲状态改成已持有，成功时取得 acquire 语义。</li>
