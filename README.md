@@ -1,5 +1,13 @@
 # myNotes · C++ Concurrency in Action 第二版
 
+## [第六章 · 用锁设计并发数据结构](chapter6/README.md)
+
+[在线精读](https://notes.yunchuan.dev/chapter6.html) · [30 题自测](https://notes.yunchuan.dev/chapter6-review.html)
+
+## [第五章 · C++ 内存模型与原子操作](chapter5/README.md)
+
+[在线精读](https://notes.yunchuan.dev/chapter5.html) · [30 题自测](https://notes.yunchuan.dev/chapter5-review.html)
+
 ## [第四章 · 并发操作的同步](chapter4/README.md)
 
 [在线精读](https://notes.yunchuan.dev/chapter4.html) · [30 题自测](https://notes.yunchuan.dev/chapter4-review.html)
@@ -54,4 +62,4 @@
 
 ## 更新网站
 
-修改 chapter3.md、notes 或 chapter4 中的笔记后，使用 Python 3 和 Pandoc 运行 `python3 build.py`，将原稿与 docs 一起提交。
+修改 chapter3.md、notes、chapter4、chapter5 或 chapter6 中的笔记后，使用 Python 3 和 Pandoc 运行 `python3 build.py`，将原稿与 docs 一起提交。

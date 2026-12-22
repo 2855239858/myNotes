@@ -1,0 +1,48 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>每个桶都加锁，快照为何还会少钱？ · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter6.html">本章目录</a>　<a href="chapter6-review.html">自测</a>　<a href="chapter5.html">第五章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 06　/　<a href="chapter6.html#group-06">查找表、链表与工程验收</a>　/　07 OF 09</b><h1>每个桶都加锁，快照为何还会少钱？</h1><div>§6.3.1 · 全表快照、跨桶转账与锁顺序</div></header><p>A 账户有 100，B 账户有 0。转账线程持有两个桶的写锁，完整转走 100。对账线程每次只拿一把读锁，读取 A，释放，再读取 B。它可能报告总额 200。反过来先读 B，则可能报 0。两次访问各自安全，拼出的快照却从未存在。</p>
+<div class="lab4 lab56" id="snapshot" data-experiment="snapshot"><noscript>启用 JavaScript 进行转账快照，下文有完整推导。</noscript></div><script defer src="ch56.js"></script>
+
+<h2 id="把一致性的代价写进-api">把一致性的代价写进 API</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>接口</th>
+<th>承诺</th>
+<th>可以接受的成本</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>查询单键</td>
+<td>此键在某一瞬间的值</td>
+<td>一把桶锁</td>
+</tr>
+<tr class="even">
+<td>巡检统计</td>
+<td>各桶都曾读到这些值，可能混合版本</td>
+<td>一桶一桶读取</td>
+</tr>
+<tr class="odd">
+<td>对账快照</td>
+<td>所有桶来自同一瞬间</td>
+<td>同时持有全部桶的读锁，或使用版本化快照</td>
+</tr>
+</tbody>
+</table></div>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>vector<span class="op">&lt;</span><span class="bu">std::</span>shared_lock<span class="op">&lt;</span><span class="bu">std::</span>shared_mutex<span class="op">&gt;&gt;</span> guards<span class="op">;</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>guards<span class="op">.</span>reserve<span class="op">(</span>buckets<span class="op">.</span>size<span class="op">());</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> <span class="op">(</span><span class="kw">auto</span> <span class="at">const</span><span class="op">&amp;</span> b <span class="op">:</span> buckets<span class="op">)</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    guards<span class="op">.</span>emplace_back<span class="op">(</span>b<span class="op">.</span>m<span class="op">);</span>  <span class="co">// 按编号递增，保留前面所有锁</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="co">// 取得最后一把锁后再复制。直到复制完成，guards 都要存活。</span></span></code></pre></div>
+<p>若所有修改都要对应桶的独占锁，那么取得最后一把读锁时所有桶同时被冻结，可选择这一刻作为线性化点。复制发生异常时 RAII 释放已有锁。若桶内存的是可变对象指针，只复制指针不能冻结对象内部，还需要版本或对象自己的保护。</p>
+<h2 id="跨桶写者遵守同一套顺序">跨桶写者遵守同一套顺序</h2>
+<ol type="1">
+<li>先计算源、目标桶索引。处理同一账户，以及不同账户却在同一桶的情况。相同非递归 mutex 只能获取一次。</li>
+<li>不同桶按较小编号再较大编号取得独占锁。快照按同一顺序遍历，避免环路。</li>
+<li>两边都找到、余额足够、目标不会溢出之后，再执行两次不会抛出的数值修改。若要插入新键，提前处理分配失败和 rehash 引起的迭代器失效。</li>
+<li>解锁后再格式化、写文件或上报。把输出网络延迟放进全表临界区会阻塞写者。</li>
+</ol>
+<p><strong>常见陷阱</strong>　每次循环里单独声明一个局部 guard，在迭代结束就释放了锁。即使把快照结果放在同一个 vector 中，也只保留了值，没有保留锁。</p>
+<p><a href="ch6-table.cpp" download>运行转账实验</a>　同时检查每次快照总额和最终各账户余额。前者检查一致性，后者还可帮助发现两笔方向相反的操作是否按预期完成。</p>
+<footer><a href="ch6-06.html">← 上一篇</a><a href="chapter6.html">本章目录</a><a href="ch6-08.html">下一篇 →</a></footer></main></body></html>

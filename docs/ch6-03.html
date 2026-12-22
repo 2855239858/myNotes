@@ -1,0 +1,58 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>单锁队列如何等待、限流和关停？ · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter6.html">本章目录</a>　<a href="chapter6-review.html">自测</a>　<a href="chapter5.html">第五章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 06　/　<a href="chapter6.html#group-03">队列、拆锁与等待</a>　/　03 OF 09</b><h1>单锁队列如何等待、限流和关停？</h1><div>§6.2.2 · A thread-safe queue using locks and condition variables</div></header><p>第四章解释了<a href="ch4-01.html">等待谓词</a>。这里把它放进有界 FIFO，要求容量大于零、队满时生产者等待、关闭后拒收并排空。先只处理 int，隔离掉用户类型的异常路径。</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="dt">bool</span> push<span class="op">(</span><span class="dt">int</span> x<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>unique_lock lock<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    space<span class="op">.</span>wait<span class="op">(</span>lock<span class="op">,</span> <span class="op">[&amp;]{</span> <span class="cf">return</span> closed <span class="op">||</span> q<span class="op">.</span>size<span class="op">()</span> <span class="op">&lt;</span> cap<span class="op">;</span> <span class="op">});</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>closed<span class="op">)</span> <span class="cf">return</span> <span class="kw">false</span><span class="op">;</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    q<span class="op">.</span>push_back<span class="op">(</span>x<span class="op">);</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    lock<span class="op">.</span>unlock<span class="op">();</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    items<span class="op">.</span>notify_one<span class="op">();</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="kw">true</span><span class="op">;</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>optional<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> pop<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>unique_lock lock<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>    items<span class="op">.</span>wait<span class="op">(</span>lock<span class="op">,</span> <span class="op">[&amp;]{</span> <span class="cf">return</span> closed <span class="op">||</span> <span class="op">!</span>q<span class="op">.</span>empty<span class="op">();</span> <span class="op">});</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>q<span class="op">.</span>empty<span class="op">())</span> <span class="cf">return</span> <span class="bu">std::</span>nullopt<span class="op">;</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> x <span class="op">=</span> q<span class="op">.</span>front<span class="op">();</span></span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>    q<span class="op">.</span>pop_front<span class="op">();</span></span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>    lock<span class="op">.</span>unlock<span class="op">();</span></span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>    space<span class="op">.</span>notify_one<span class="op">();</span></span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> x<span class="op">;</span></span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>队列、closed 和容量判断属于同一个协议。消费者醒来时先看是否还有数据，才能排空。生产者醒来先看 closed，避免队列刚腾出位置又接收新任务。成功操作可以在底层插入或删除处线性化。</p>
+<h2 id="两组等待者需要不同通知">两组等待者需要不同通知</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>状态变化</th>
+<th>可能继续的人</th>
+<th>通知</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>成功放入一项</td>
+<td>一个消费者</td>
+<td>items.notify_one</td>
+</tr>
+<tr class="even">
+<td>成功取出一项</td>
+<td>一个生产者</td>
+<td>space.notify_one</td>
+</tr>
+<tr class="odd">
+<td>closed 首次为真</td>
+<td>两类等待者都要检查退出</td>
+<td>两个条件变量分别 notify_all</td>
+</tr>
+</tbody>
+</table></div>
+<p>在同一条件变量上混合两类等待者并只用 notify_one，可能唤醒条件不成立的一类。分开后还能明确识别谁需要通知。解锁后再通知可减少醒来马上争锁的情况，前提是队列及条件变量在通知期间依然存活。</p>
+<h2 id="一条罕见的异常路径">一条罕见的异常路径</h2>
+<p>队列原来满了，两个生产者都在睡。消费者取出一项唤醒 A，A 在 <code>push_back</code> 分配内存时抛出，空位还在，B 却可能继续睡。完整示例对插入失败补发一次 space 通知。消费者提取 T 失败而元素仍在时也要考虑将机会传给另一位等待者，或让队列只存可无异常移动的句柄。</p>
+<h2 id="关停顺序决定能否退出">关停顺序决定能否退出</h2>
+<p>正常收尾可以等待生产者结束，close 后消费者排空，再 join 消费者。提前停止时，生产者可能正堵在满队列上，应先 close 并唤醒双方再 join。销毁队列前必须确认没有人在执行成员函数。用特殊任务作停止标志还要处理消费者数量、容量和普通任务混排。</p>
+<p><a href="ch6-bounded.cpp" download>完整有界队列</a>　把容量从 1 改成 32。若吞吐提高，分别观察等待次数和队列积压，吞吐上升不一定改善排队延迟。</p>
+<footer><a href="ch6-02.html">← 上一篇</a><a href="chapter6.html">本章目录</a><a href="ch6-04.html">下一篇 →</a></footer></main></body></html>

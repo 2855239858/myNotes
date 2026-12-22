@@ -1,0 +1,56 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>从一次发布到可复用的行情槽 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter5.html">本章目录</a>　<a href="chapter5-review.html">自测</a>　<a href="chapter6.html">第六章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 05　/　<a href="chapter5.html#group-07">释放序列、栅栏与槽位复用</a>　/　09 OF 09</b><h1>从一次发布到可复用的行情槽</h1><div>§5.4 · 章节总结与工程练习 / SPSC</div></header><p>一名生产者连续写入报价，一名消费者逐笔计算。只能容纳一笔，不能跳过中间值。用一个原子布尔量表示槽位所有权。<strong>空时生产者可以写，满时消费者可以读。</strong></p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">struct</span> Quote <span class="op">{</span> <span class="dt">int</span> seq<span class="op">;</span> <span class="dt">int</span> price<span class="op">;</span> <span class="op">};</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>Quote slot<span class="op">{};</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic<span class="op">&lt;</span><span class="dt">bool</span><span class="op">&gt;</span> full<span class="op">{</span><span class="kw">false</span><span class="op">};</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> put<span class="op">(</span>Quote q<span class="op">)</span> <span class="op">{</span>                       <span class="co">// 只有一个生产者</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    <span class="cf">while</span> <span class="op">(</span>full<span class="op">.</span>load<span class="op">(</span><span class="bu">std::</span>memory_order_acquire<span class="op">))</span> <span class="op">{}</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    slot <span class="op">=</span> q<span class="op">;</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    full<span class="op">.</span>store<span class="op">(</span><span class="kw">true</span><span class="op">,</span> <span class="bu">std::</span>memory_order_release<span class="op">);</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>Quote take<span class="op">()</span> <span class="op">{</span>                           <span class="co">// 只有一个消费者</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    <span class="cf">while</span> <span class="op">(!</span>full<span class="op">.</span>load<span class="op">(</span><span class="bu">std::</span>memory_order_acquire<span class="op">))</span> <span class="op">{}</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    <span class="kw">auto</span> copy <span class="op">=</span> slot<span class="op">;</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>    full<span class="op">.</span>store<span class="op">(</span><span class="kw">false</span><span class="op">,</span> <span class="bu">std::</span>memory_order_release<span class="op">);</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> copy<span class="op">;</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<h2 id="需要证明两个方向">需要证明两个方向</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>方向</th>
+<th>起点</th>
+<th>release → acquire</th>
+<th>终点</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>写完交给读者</td>
+<td>第 k 次写 slot</td>
+<td>true → true</td>
+<td>第 k 次复制</td>
+</tr>
+<tr class="even">
+<td>读完归还写者</td>
+<td>第 k 次复制</td>
+<td>false → false</td>
+<td>第 k+1 次覆盖</td>
+</tr>
+</tbody>
+</table></div>
+<p>第一轮空槽来自线程启动前的初始化。之后，每方自己上一次写 full 都先于它下一次检查。依靠同一原子对象的一致性，检查不能退回该写之前的旧值。加上只有对方能写出期待的状态，每次成功交接都能定位到对应轮次。</p>
+<p>不要返回 <code>const Quote&amp;</code> 再清空 full。清空后的第一次覆盖就可能与调用方读引用冲突。这里提前复制，且 Quote 只含两个整数。若复制的是指向可变缓冲区的裸指针，还要交代缓冲区的所有权。</p>
+<h2 id="把忙等换成阻塞">把忙等换成阻塞</h2>
+<p>C++20 可把生产者等待写成 <code>full.wait(true, std::memory_order_acquire)</code>，消费者用 <code>full.wait(false, std::memory_order_acquire)</code>。每次 store 改值后调用 <code>full.notify_one()</code>。wait 在值与旧值相同时等待，通知本身不保存事件。一般协议里 A→B→A 的短暂变化可能被漏掉，本例每次反向翻转必须由正在等待的一方完成。</p>
+<p>若消费者异常退出，生产者可能永久等待。只调用 notify 而不改被等待的值并不能可靠关闭它。实际系统可采用带关闭状态的队列，明确停止接收、排空和 join 顺序。</p>
+<h2 id="改一个条件再选一次结构">改一个条件，再选一次结构</h2>
+<ul>
+<li>新增第二个生产者时，二者都可能见到空。load 没有预留写入权，普通写会竞争。考虑<a href="ch6-03.html">第六章的阻塞队列</a>。</li>
+<li>只要最新报价时，逐笔交付会使慢读者拖住写者。可换<a href="ch5-04.html">不可变快照</a>，接受看不到中间版本。</li>
+<li>性能不足时测量吞吐、空转占用和 p99 延迟。原子状态在核心间迁移，relaxed 无法消除缓存行争用。</li>
+</ul>
+<p><a href="ch5-slot.cpp" download>下载可运行的单槽实验</a>　程序约定双方次数相同，属于教学模型。运行后尝试解释为什么只有主线程在 join 之后汇总结果。</p>
+<footer><a href="ch5-08.html">← 上一篇</a><a href="chapter5.html">本章目录</a><a href="chapter5-review.html">30 题自测 →</a></footer></main></body></html>

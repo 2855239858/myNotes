@@ -1,0 +1,37 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>分桶查找表，让不同订单并发更新 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter6.html">本章目录</a>　<a href="chapter6-review.html">自测</a>　<a href="chapter5.html">第五章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 06　/　<a href="chapter6.html#group-06">查找表、链表与工程验收</a>　/　06 OF 09</b><h1>分桶查找表，让不同订单并发更新</h1><div>§6.3.1 · Thread-safe lookup table</div></header><p>订单表要支持查询、插入或更新、删除。全表一把 shared_mutex 允许多个读者并行，但一次更新会挡住其他所有键。若独立键的写入占主要时间，可以先按键选桶，再在桶内同步。</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">struct</span> Bucket <span class="op">{</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">mutable</span> <span class="bu">std::</span>shared_mutex m<span class="op">;</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>unordered_map<span class="op">&lt;</span><span class="dt">int</span><span class="op">,</span> <span class="dt">int</span><span class="op">&gt;</span> entries<span class="op">;</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>array<span class="op">&lt;</span>Bucket<span class="op">,</span> <span class="dv">31</span><span class="op">&gt;</span> buckets<span class="op">;</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>optional<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> find<span class="op">(</span><span class="dt">int</span> id<span class="op">)</span> <span class="at">const</span> <span class="op">{</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">auto</span> <span class="at">const</span><span class="op">&amp;</span> b <span class="op">=</span> buckets<span class="op">[</span><span class="bu">std::</span>hash<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;{}(</span>id<span class="op">)</span> <span class="op">%</span> buckets<span class="op">.</span>size<span class="op">()];</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>shared_lock guard<span class="op">(</span>b<span class="op">.</span>m<span class="op">);</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">auto</span> it <span class="op">=</span> b<span class="op">.</span>entries<span class="op">.</span>find<span class="op">(</span>id<span class="op">);</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>it <span class="op">==</span> b<span class="op">.</span>entries<span class="op">.</span>end<span class="op">())</span> <span class="cf">return</span> <span class="bu">std::</span>nullopt<span class="op">;</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> it<span class="op">-&gt;</span>second<span class="op">;</span>  <span class="co">// 在锁内复制</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<h2 id="哪些内容由哪把锁保护">哪些内容由哪把锁保护？</h2>
+<ul>
+<li>外层桶数组在构造完成后数量固定且不搬迁，读者选择桶时不用锁住整张表。桶数量必须非零。自定义哈希器要能安全并发调用，相等的键必须得到相同的哈希结果。</li>
+<li>每个桶是一份独立容器。查询拿共享锁，更新与删除拿独占锁。桶内可用链表线性查找，也可以像上例用独立哈希表，后者的 rehash 受桶锁保护。</li>
+<li>在同一张普通 unordered_map 外仅按键放多把锁，容器内部仍有共享尺寸、节点结构和重排工作，不能据此允许并发插入。扩展外层桶数组还涉及路由规则改变，需全局迁移协议。</li>
+</ul>
+<h2 id="接口要把判断后更新包在一起">接口要把“判断后更新”包在一起</h2>
+<div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="dt">bool</span> reserve<span class="op">(</span><span class="dt">int</span> id<span class="op">,</span> <span class="dt">int</span> qty<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>qty <span class="op">&lt;=</span> <span class="dv">0</span><span class="op">)</span> <span class="cf">return</span> <span class="kw">false</span><span class="op">;</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">auto</span><span class="op">&amp;</span> b <span class="op">=</span> buckets<span class="op">[</span><span class="bu">std::</span>hash<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;{}(</span>id<span class="op">)</span> <span class="op">%</span> buckets<span class="op">.</span>size<span class="op">()];</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>unique_lock lock<span class="op">(</span>b<span class="op">.</span>m<span class="op">);</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">auto</span> it <span class="op">=</span> b<span class="op">.</span>entries<span class="op">.</span>find<span class="op">(</span>id<span class="op">);</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>it <span class="op">==</span> b<span class="op">.</span>entries<span class="op">.</span>end<span class="op">()</span> <span class="op">||</span> it<span class="op">-&gt;</span>second <span class="op">&lt;</span> qty<span class="op">)</span> <span class="cf">return</span> <span class="kw">false</span><span class="op">;</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    it<span class="op">-&gt;</span>second <span class="op">-=</span> qty<span class="op">;</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="kw">true</span><span class="op">;</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>只读查询使用 find，避免 <code>operator[]</code> 在键缺失时创建默认值。返回 optional 区分“缺失”和“余额为零”。若值很大，可存 <code>shared_ptr&lt;const Value&gt;</code> 并在锁内复制句柄。回收旧值时要注意最后一份引用可能触发昂贵析构。</p>
+<h2 id="分布比桶数更重要">分布比桶数更重要</h2>
+<p>在独立均匀假设下，两个键落进同一桶的概率是 1/B。若 80% 的请求访问同一订单，两个请求都命中该订单的概率已达 64%。读读可以共享，带写操作仍要排队。按桶记录请求量、锁等待、持锁时间和高分位延迟。大量空桶救不了一个热点键。</p>
+<p><a href="17.html">分片锁与线程封闭</a>提供另一种选择。把同一品种的操作路由到固定线程，以消息排队换取单线程内的状态更新。</p>
+<footer><a href="ch6-05.html">← 上一篇</a><a href="chapter6.html">本章目录</a><a href="ch6-07.html">下一篇 →</a></footer></main></body></html>

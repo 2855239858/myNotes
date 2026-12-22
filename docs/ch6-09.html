@@ -1,0 +1,40 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>如何验收一个并发容器？ · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter6.html">本章目录</a>　<a href="chapter6-review.html">自测</a>　<a href="chapter5.html">第五章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 06　/　<a href="chapter6.html#group-06">查找表、链表与工程验收</a>　/　09 OF 09</b><h1>如何验收一个并发容器？</h1><div>§6.4 · 章节总结与工程练习 / 测试和性能</div></header><p>把订单队列从单锁改成双锁后，吞吐提高 15% 就能上线吗？先问两个版本是否提供相同的顺序、容量、退出和失败语义。如果一个队列有界、另一个允许无限积压，仅比较 push 速度就会奖励积压更多的版本。</p>
+<h2 id="先写一个能证伪的顺序模型">先写一个能证伪的顺序模型</h2>
+<p>对每次操作记录线程、操作 ID、调用区间、参数、结果和异常。小规模测试从空队列开始枚举串行顺序。若一次调用返回早于另一次开始，候选顺序必须保留先后。重叠的调用可以交换，逐步在普通 FIFO 上回放并核对返回值。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>观察到的历史</th>
+<th>FIFO 能解释吗？</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>push(A) 返回后 push(B) 才开始，两者完成后首次 pop 得到 B</td>
+<td>不能，A 在先且未被拿走</td>
+</tr>
+<tr class="even">
+<td>两次 push 重叠，完成后先取 B 再取 A</td>
+<td>可能，可把 B 排在前面</td>
+</tr>
+<tr class="odd">
+<td>两个 pop 重叠，拿到 A 的线程较晚打印日志</td>
+<td>可能，打印顺序不决定摘取顺序</td>
+</tr>
+</tbody>
+</table></div>
+<p>枚举成本随操作数迅速膨胀。大批量测试给每个任务唯一 ID，检查无重复、无丢失、无凭空产生。再用单消费者检查各生产者内部 FIFO。只比较数量和总和会漏掉“丢了一个、重复了另一个”的组合。</p>
+<h2 id="单列一张活性和失败清单">单列一张活性和失败清单</h2>
+<ul>
+<li>在空队列堵住消费者，在满队列堵住生产者，分别触发 close，确认所有线程可 join。重复关闭也应有定义。</li>
+<li>用测试钩子或屏障控制“检查为空”和“进入等待”的窗口。超时时保留线程栈，区分死锁、漏通知、饥饿与单纯调度慢。sleep 无法稳定复现指定交错。</li>
+<li>让第 k 次复制或分配抛异常。检查元素是否仍在、锁是否释放、其他可继续的等待者有没有机会醒来。</li>
+<li>单独构建检测版本。例如 <code>clang++ -std=c++17 -O1 -g -fsanitize=thread -pthread ch6-split.cpp -o check</code>。TSan 发现执行路径上的数据竞争，不能证明线性一致性或没有漏通知。不要用插桩结果直接做性能比较。</li>
+</ul>
+<h2 id="最后测吞吐和尾延迟">最后测吞吐和尾延迟</h2>
+<p>固定每项业务工作量，分别测 1 对 1、多对 1、多对多，报每秒完成数、p50/p99 端到端延迟、峰值队列深度和 CPU 时间。查找表还要改变读写比例、热点键分布与快照频率。保持预热、绑核和分配器设置一致，多次重复。</p>
+<p>若时间花在堆分配，先尝试批量处理或预分配。若热点集中在单键，考虑按品种<a href="17.html">线程封闭</a>。若锁竞争仍是瓶颈，再评估非阻塞结构所需的内存序、ABA 和安全回收。这也是下一章的起点。</p>
+<p><a href="16.html">回看 Amdahl 实验</a> · <a href="21.html">诊断工具</a> · <a href="chapter6-review.html">本章自测</a></p>
+<footer><a href="ch6-08.html">← 上一篇</a><a href="chapter6.html">本章目录</a><a href="chapter6-review.html">30 题自测 →</a></footer></main></body></html>

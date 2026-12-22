@@ -1,0 +1,33 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>链表逐节点加锁，什么时候能销毁节点？ · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter6.html">本章目录</a>　<a href="chapter6-review.html">自测</a>　<a href="chapter5.html">第五章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 06　/　<a href="chapter6.html#group-06">查找表、链表与工程验收</a>　/　08 OF 09</b><h1>链表逐节点加锁，什么时候能销毁节点？</h1><div>§6.3.2 · Lock coupling / Hand-over-hand locking</div></header><p>链表支持头插、查找、遍历和条件删除。若一把锁覆盖整次遍历，慢回调会让所有插入都等待。逐节点加锁把保护范围缩到相邻位置，代价是每走一步就有锁操作。</p>
+<h2 id="先定义节点所有权">先定义节点所有权</h2>
+<p>固定一个不存数据的头哨兵。每个节点的 <code>unique_ptr&lt;Node&gt; next</code> 由该节点自己的锁保护。数据可用 <code>shared_ptr&lt;const T&gt;</code> 保存，让查找结果在节点删除后仍可存活。插入时先在锁外构造节点，再锁住头哨兵改两条链接。</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co">// 片段假设 pred 不阻塞、不重入，Node 有 m、next、data</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>Node<span class="op">*</span> prev <span class="op">=</span> <span class="op">&amp;</span>head<span class="op">;</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock first<span class="op">(</span>prev<span class="op">-&gt;</span>m<span class="op">);</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="cf">while</span> <span class="op">(</span>Node<span class="op">*</span> cur <span class="op">=</span> prev<span class="op">-&gt;</span>next<span class="op">.</span>get<span class="op">())</span> <span class="op">{</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>unique_lock second<span class="op">(</span>cur<span class="op">-&gt;</span>m<span class="op">);</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>pred<span class="op">(*</span>cur<span class="op">-&gt;</span>data<span class="op">))</span> <span class="op">{</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>        <span class="kw">auto</span> removed <span class="op">=</span> <span class="bu">std::</span>move<span class="op">(</span>prev<span class="op">-&gt;</span>next<span class="op">);</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>        prev<span class="op">-&gt;</span>next <span class="op">=</span> <span class="bu">std::</span>move<span class="op">(</span>removed<span class="op">-&gt;</span>next<span class="op">);</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>        second<span class="op">.</span>unlock<span class="op">();</span>       <span class="co">// 先解开即将被销毁的 mutex</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>        <span class="co">// removed 析构。保留 first，在同一前驱后继续找</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span> <span class="cf">else</span> <span class="op">{</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>        first<span class="op">.</span>unlock<span class="op">();</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>        prev <span class="op">=</span> cur<span class="op">;</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>        first <span class="op">=</span> <span class="bu">std::</span>move<span class="op">(</span>second<span class="op">);</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<h2 id="为什么必须先拿下一把锁">为什么必须先拿下一把锁？</h2>
+<p>读到 cur 时 first 保证链接仍在。若先放掉 first，别人可以摘掉 cur 并销毁其 mutex，随后连尝试加锁都不安全。拿到 second 再放 first，就算别的线程要删除 cur，也必须先取得 cur 的锁。所有人只沿链表向前，不能倒回去获取前驱。</p>
+<p>删除需要同时保护前驱链接与被移除节点。摘链后不再有新遍历能从前驱进入该节点。此前进入的人要么还持有它的锁而阻止删除，要么已移交到后继，不再使用旧地址。这个证明依赖于禁止内部 Node 指针逃逸。</p>
+<h2 id="哪些语义仍然没有得到">哪些语义仍然没有得到？</h2>
+<ul>
+<li><strong>遍历</strong> 逐段前进不保证全表快照。刚扫过头部后插入的节点可能不在本次结果里。</li>
+<li><strong>批量删除</strong> 谓词中途抛异常，之前成功摘掉的节点仍然已删除。RAII 释放锁，不自动回滚。</li>
+<li><strong>回调和析构</strong> 在节点锁内调用未知函数可能阻塞或重入。上例 removed 析构时还持有前驱锁。若析构可能执行外部逻辑，先把摘除节点移入待回收链，退出锁区后再逐个销毁。只读回调可复制句柄后再执行，注明数据可能已经过期。</li>
+<li><strong>整体析构</strong> 必须先让所有使用者退出。很长的 unique_ptr 链可迭代拆除，避免递归析构耗尽栈。</li>
+</ul>
+<p>读者从头走到底需要多次锁交接。短链、低竞争或以扫描为主时，应实测它和一把共享锁、连续存储快照之间的差异。</p>
+<footer><a href="ch6-07.html">← 上一篇</a><a href="chapter6.html">本章目录</a><a href="ch6-09.html">下一篇 →</a></footer></main></body></html>

@@ -1,0 +1,58 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>六种内存序与两次都读到零的实验 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter5.html">本章目录</a>　<a href="chapter5-review.html">自测</a>　<a href="chapter6.html">第六章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 05　/　<a href="chapter5.html#group-05">同步关系与内存序</a>　/　06 OF 09</b><h1>六种内存序与两次都读到零的实验</h1><div>§5.3.3 · Memory ordering / Store buffering</div></header><p>两个线程各自表示“我准备好了”，随后检查对方。初始 <code>x = y = 0</code>，两者均为原子整数，r1 和 r2 分别由一个线程写，主线程 join 后检查。</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co">// A                              // B</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>x<span class="op">.</span>store<span class="op">(</span><span class="dv">1</span><span class="op">,</span> store_order<span class="op">);</span>          y<span class="op">.</span>store<span class="op">(</span><span class="dv">1</span><span class="op">,</span> store_order<span class="op">);</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>r1 <span class="op">=</span> y<span class="op">.</span>load<span class="op">(</span>load_order<span class="op">);</span>          r2 <span class="op">=</span> x<span class="op">.</span>load<span class="op">(</span>load_order<span class="op">);</span></span></code></pre></div>
+<div class="lab4 lab56" id="buffer" data-experiment="buffer"><noscript>启用 JavaScript 进行双零实验，下文有完整推导。</noscript></div><script defer src="ch56.js"></script>
+
+<h2 id="为什么-acquirerelease-也可能得到-0-0">为什么 acquire/release 也可能得到 (0, 0)？</h2>
+<p>若两次都读到初始值，就都没有从对方的 release 取值。没有跨线程同步边要求读取对方的新值。两份对象各自的修改顺序都可以满足。这个例子全用原子，不涉及普通数据竞争。</p>
+<p>全部使用 seq_cst 时，这四步必须能放入一个符合线程内顺序的 SC 总序。若 r1 为 0，A 的读要排在 B 的写前面。若 r2 为 0，B 的读也要排在 A 的写前面。合并得到 <strong>写 x → 读 y → 写 y → 读 x → 写 x</strong>，形成环，故不可能。混用更弱顺序时，不能把所有操作一律塞进这个总序。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>顺序</th>
+<th>用在哪</th>
+<th>可以依赖什么</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>relaxed</td>
+<td>读、写、RMW</td>
+<td>单对象原子性和一致性，适合独立统计</td>
+</tr>
+<tr class="even">
+<td>consume</td>
+<td>读或 RMW 的读侧</td>
+<td>历史上的依赖链语义，不宜用于新代码</td>
+</tr>
+<tr class="odd">
+<td>acquire</td>
+<td>读、RMW</td>
+<td>读自匹配发布后，可接上后续访问</td>
+</tr>
+<tr class="even">
+<td>release</td>
+<td>写、RMW</td>
+<td>将之前的访问交给匹配的获取者</td>
+</tr>
+<tr class="odd">
+<td>acq_rel</td>
+<td>RMW</td>
+<td>同一次更新接收上游，也发布自己的工作</td>
+</tr>
+<tr class="even">
+<td>seq_cst</td>
+<td>读、写、RMW</td>
+<td>相应获取或释放语义，加 SC 操作的单一总序</td>
+</tr>
+</tbody>
+</table></div>
+<p>单独 store 不能传 acquire、consume、acq_rel。单独 load 不能传 release、acq_rel。普通 load/store 默认 seq_cst。表中不包括栅栏的参数规则。</p>
+<h2 id="consume-和依赖">consume 和依赖</h2>
+<p>在书中讨论的 C++17 语义里，读到指针再沿指针读字段，可能形成数据依赖。碰巧在同一分支读取无关统计量不能据此保证可见。<code>std::kill_dependency</code> 用于切断这种依赖传播。主流实现通常将 consume 加强到 acquire，C++26 已弃用 consume。工程代码直接用 acquire，证明更清楚。</p>
+<p><strong>迁移练习</strong>　两位写者各把一个标志设真，两位读者分别等到自己的标志后检查另一个。若全部 SC，两个检查不能同时为假，理由仍是总序成环。若各自只 acquire 到不同写者的 release，就缺少比较两次独立发布的统一顺序。</p>
+<p>实验显示标准允许的结果集合，不预测某台 CPU 的输出频率。无论使用哪种内存序，<code>if (stock.load() &gt; 0) --stock;</code> 仍由两个独立步骤组成。</p>
+<footer><a href="ch5-05.html">← 上一篇</a><a href="chapter5.html">本章目录</a><a href="ch5-07.html">下一篇 →</a></footer></main></body></html>

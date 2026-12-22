@@ -1,0 +1,58 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>先定义一次操作，再决定锁放在哪里 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter6.html">本章目录</a>　<a href="chapter6-review.html">自测</a>　<a href="chapter5.html">第五章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 06　/　<a href="chapter6.html#group-01">接口与异常安全</a>　/　01 OF 09</b><h1>先定义一次操作，再决定锁放在哪里</h1><div>§6.1–6.1.1 · Guidelines for concurrent data structures</div></header><p>业务要求“订单只允许从 Open 撤销一次”。如果订单表提供的接口是单独的 <code>contains</code>、<code>get</code> 和 <code>erase</code>，每个方法都持有互斥量，两名撤单线程仍可能同时读到 Open，各发出一次退款。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>步骤</th>
+<th>撤单 A</th>
+<th>撤单 B</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td>查到 Open，释放锁</td>
+<td></td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td></td>
+<td>查到 Open，释放锁</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td>删除成功并发起退款</td>
+<td></td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td></td>
+<td>忽略删除失败，重复退款</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="把调用方的判断装进接口">把调用方的判断装进接口</h2>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>optional<span class="op">&lt;</span>Refund<span class="op">&gt;</span> cancel_if_open<span class="op">(</span>Id id<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>lock_guard guard<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">auto</span> it <span class="op">=</span> orders<span class="op">.</span>find<span class="op">(</span>id<span class="op">);</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>it <span class="op">==</span> orders<span class="op">.</span>end<span class="op">()</span> <span class="op">||</span> it<span class="op">-&gt;</span>second<span class="op">.</span>state <span class="op">!=</span> State<span class="op">::</span>Open<span class="op">)</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="bu">std::</span>nullopt<span class="op">;</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    Refund r<span class="op">{</span>id<span class="op">,</span> it<span class="op">-&gt;</span>second<span class="op">.</span>amount<span class="op">};</span>  <span class="co">// 先准备返回值</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    it<span class="op">-&gt;</span>second<span class="op">.</span>state <span class="op">=</span> State<span class="op">::</span>Cancelled<span class="op">;</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> r<span class="op">;</span>                          <span class="co">// 假设结果传递不抛异常</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>成功操作的线性化点可以选在更新状态处，失败操作则是持锁观察到不满足条件的时刻。调用者只在拿到 Refund 时发送。若外部支付成功后进程崩溃，重放还需要幂等键和持久化记录，内存锁解决不了这段故障窗口。</p>
+<h2 id="每设计一个容器先写五行协议">每设计一个容器，先写五行协议</h2>
+<ol type="1">
+<li><strong>状态与不变量</strong>　哪些字段必须一起变化？例如撤单状态与剩余可成交量，是否需要同一事务？</li>
+<li><strong>原子边界</strong>　查询是瞬间快照、保留名额还是获得所有权？<code>empty()</code> 返回的只是过去某一刻的答案。</li>
+<li><strong>生存期</strong>　迭代器、引用、回调参数能否在解锁后继续用？优先按值返回或转移独立所有权。</li>
+<li><strong>异常与等待</strong>　构造、复制、哈希或回调抛出时留下什么？等待者遇到关闭如何退出？</li>
+<li><strong>并行机会</strong>　同一个键的更新可能必须串行，不同键是否能分片？先保留单锁版本做对照。</li>
+</ol>
+<h2 id="一项操作可以有两种不同承诺">一项操作可以有两种不同承诺</h2>
+<p><code>try_pop</code> 通常只表示队列为空时不等待数据，内部拿锁仍可能阻塞。若调用者要求“拿不到锁立刻返回”，还要区分忙和空，考虑 <code>try_lock</code> 的伪失败。即使使用细粒度锁，被暂停的持锁者仍可能妨碍其他人。</p>
+<p>再看开头的队列和表。如果承诺“任何时候都能查到已接收订单”，可以用一张权威状态表记录 Pending、Working 和 Done，队列只传 ID，并明确入队失败的补偿。查询就不用在两个独立容器之间猜测。</p>
+<p><a href="20.html">复习线性一致性</a> · <a href="supplement.html">第三章的工程案例</a></p>
+<footer><a href="chapter6.html">← 第六章总览</a><a href="chapter6.html">本章目录</a><a href="ch6-02.html">下一篇 →</a></footer></main></body></html>

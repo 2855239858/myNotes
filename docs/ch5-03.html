@@ -1,0 +1,60 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CAS 失败后，谁更新了 expected？ · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter5.html">本章目录</a>　<a href="chapter5-review.html">自测</a>　<a href="chapter6.html">第六章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 05　/　<a href="chapter5.html#group-01">内存位置与原子类型</a>　/　03 OF 09</b><h1>CAS 失败后，谁更新了 expected？</h1><div>§5.2.3、§5.2.5 · Compare and exchange</div></header><p>行情源 A 报价 103，B 报价 108。两者都从最高价 100 开始计算。若各自 load、取最大值再 store，A 可能最后写回 103，使最高价倒退。我们需要的条件是“仅当我依据的旧值还在时才更新”。</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> high<span class="op">{</span><span class="dv">0</span><span class="op">};</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> observe<span class="op">(</span><span class="dt">int</span> price<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> seen <span class="op">=</span> high<span class="op">.</span>load<span class="op">(</span><span class="bu">std::</span>memory_order_relaxed<span class="op">);</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    <span class="cf">while</span> <span class="op">(</span>seen <span class="op">&lt;</span> price <span class="op">&amp;&amp;</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>           <span class="op">!</span>high<span class="op">.</span>compare_exchange_weak<span class="op">(</span>seen<span class="op">,</span> price<span class="op">,</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>                <span class="bu">std::</span>memory_order_relaxed<span class="op">,</span> <span class="bu">std::</span>memory_order_relaxed<span class="op">))</span> <span class="op">{</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>        <span class="co">// seen 已被操作回填，重新判断是否还需要写</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>步骤</th>
+<th>原子 high</th>
+<th>A 的 seen</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A 读取</td>
+<td>100</td>
+<td>100</td>
+<td>准备写 103</td>
+</tr>
+<tr class="even">
+<td>B 成功</td>
+<td>108</td>
+<td>100</td>
+<td>B 已提交</td>
+</tr>
+<tr class="odd">
+<td>A 尝试</td>
+<td>108</td>
+<td>108</td>
+<td>比较失败，回填当前观测值</td>
+</tr>
+<tr class="even">
+<td>A 再判断</td>
+<td>108</td>
+<td>108</td>
+<td>退出，保留 108</td>
+</tr>
+</tbody>
+</table></div>
+<p>成功是原子读改写，失败是原子读。<code>seen</code> 是调用线程的普通局部变量，不能让多个线程无保护地共用它。若目标值是 <code>seen + delta</code>，也要在每次尝试时重新计算，并检查普通算术的范围。</p>
+<h2 id="weakstrong-和两个顺序参数">weak、strong 和两个顺序参数</h2>
+<ul>
+<li>weak 即使表示相同也可能伪失败。已有循环时常选 weak。一次失败就要拒绝订单时，strong 可以排除这种伪失败。strong 仍会因实际竞争而失败。</li>
+<li>成功顺序描述一次 RMW。失败顺序描述一次 load，不能用 release 或 acq_rel。只有一个顺序参数时，release 的失败顺序降为 relaxed，acq_rel 降为 acquire，其他顺序沿用。</li>
+<li>只比较最高价，无其他数据需要交接，relaxed 足够。若失败后要解引用别人发布的指针，失败路径也可能需要 acquire 及独立的生命周期保护。</li>
+</ul>
+<h2 id="cas-没有记忆">CAS 没有记忆</h2>
+<p>若值从 A 变 B 又回到 A，比较可以成功。这就是 ABA。对这里只增不减且不重置的价格，旧价格不会回来。对可撤销订单、可复用节点，则要考虑版本标签、回绕和回收策略。地址比较成功无法证明旧对象仍在。</p>
+<p>重试循环中不要发网络请求或扣款。把可重复计算放在循环内，把一次性副作用留到提交成功之后，并另行处理提交后发送失败的问题。竞争激烈时记录每次更新的尝试次数，看尾部重试是否值得改用锁或分片。</p>
+<p><a href="ch5-high.cpp" download>运行最高价实验</a> · <a href="ch5-04.html">下一步看指针的生命周期</a></p>
+<footer><a href="ch5-02.html">← 上一篇</a><a href="chapter5.html">本章目录</a><a href="ch5-04.html">下一篇 →</a></footer></main></body></html>

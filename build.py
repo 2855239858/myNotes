@@ -22,6 +22,14 @@ groups = {
 
 readme=f"""# myNotes · C++ Concurrency in Action 第二版
 
+## [第六章 · 用锁设计并发数据结构](chapter6/README.md)
+
+[在线精读](https://notes.yunchuan.dev/chapter6.html) · [30 题自测](https://notes.yunchuan.dev/chapter6-review.html)
+
+## [第五章 · C++ 内存模型与原子操作](chapter5/README.md)
+
+[在线精读](https://notes.yunchuan.dev/chapter5.html) · [30 题自测](https://notes.yunchuan.dev/chapter5-review.html)
+
 ## [第四章 · 并发操作的同步](chapter4/README.md)
 
 [在线精读](https://notes.yunchuan.dev/chapter4.html) · [30 题自测](https://notes.yunchuan.dev/chapter4-review.html)
@@ -44,7 +52,7 @@ for i,f in enumerate(files,1):
     if i>1: nav.insert(0,f'[← 上一篇]({files[i-2].name})')
     if i<len(files): nav.append(f'[下一篇 →]({files[i].name})')
     f.write_text(f'# {title}\n{sub}\n\n{body}\n\n<!-- nav -->\n\n'+' · '.join(nav)+'\n')
-Path('README.md').write_text(readme+'\n</details>\n\n## 更新网站\n\n修改 chapter3.md、notes 或 chapter4 中的笔记后，使用 Python 3 和 Pandoc 运行 `python3 build.py`，将原稿与 docs 一起提交。\n')
+Path('README.md').write_text(readme+'\n</details>\n\n## 更新网站\n\n修改 chapter3.md、notes、chapter4、chapter5 或 chapter6 中的笔记后，使用 Python 3 和 Pandoc 运行 `python3 build.py`，将原稿与 docs 一起提交。\n')
 def render(body, i):
     body = body.replace('../supplement.md#','supplement.html#').replace('(supplement.md#','(supplement.html#')
     main=subprocess.check_output(['pandoc','-f','gfm','-t','html5','--wrap=none'],input=body,text=True)
@@ -56,6 +64,11 @@ def render(body, i):
 def write_page(path, title, sub, label, main):
     if path == 'index.html':
         links = '<a href="chapter3.html">第三章</a>　<a href="chapter4.html">第四章</a>'
+        links += '　<a href="chapter5.html">第五章</a>　<a href="chapter6.html">第六章</a>'
+    elif label.startswith(('CHAPTER 05', 'CHAPTER 06')):
+        n = int(label.split()[1])
+        other = '<a href="chapter6.html">第六章</a>' if n==5 else '<a href="chapter5.html">第五章</a>'
+        links = f'<a href="chapter{n}.html">本章目录</a>　<a href="chapter{n}-review.html">自测</a>　'+other
     elif label.startswith('CHAPTER 04'):
         links = '<a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>'
     else:
@@ -96,8 +109,10 @@ home = ('<a class="feature four" href="chapter4.html"><b>CHAPTER 04　/　精读
         '<a class="feature" href="chapter3.html"><b>CHAPTER 03　/　精读</b>'
         '<strong>在线程间共享数据 →</strong>从两个线程争抢栈中最后一个元素讲起，梳理接口设计、死锁与锁粒度，附 3 个 C++17 实验。</a>'
         + three_shortcuts + three_catalog())
+from chapters import generate as generate_chapters
+home = generate_chapters(render, write_page, topic_row, chapter_catalog) + home
 write_page('index.html', 'C++ 并发编程笔记', 'C++ Concurrency in Action · 第二版',
-           'READING NOTES　/　CHAPTERS 03–04', home)
+           'READING NOTES　/　CHAPTERS 03–06', home)
 
 for i,(title,sub,body) in enumerate(pages[1:],1):
     main=render(body, i)

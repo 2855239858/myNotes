@@ -1,0 +1,64 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>原子类型、操作和返回值速查 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter5.html">本章目录</a>　<a href="chapter5-review.html">自测</a>　<a href="chapter6.html">第六章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 05　/　<a href="chapter5.html#group-01">内存位置与原子类型</a>　/　02 OF 09</b><h1>原子类型、操作和返回值速查</h1><div>§5.2.1–5.2.3、§5.2.5、§5.2.7 · flag / bool / 整数 / 自由函数</div></header><p>收到一笔请求时要分配一个编号。以下两个实现只差一行，前者可能让两位调用者得到相同编号。</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic<span class="op">&lt;</span><span class="dt">unsigned</span><span class="op">&gt;</span> next_id<span class="op">{</span><span class="dv">0</span><span class="op">};</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> id <span class="op">=</span> next_id<span class="op">.</span>load<span class="op">();</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>next_id<span class="op">.</span>store<span class="op">(</span>id <span class="op">+</span> <span class="dv">1</span><span class="op">);</span>       <span class="co">// 两次操作，中间可以插入另一次读取</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="co">// 独立的替代方案</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> unique <span class="op">=</span> next_id<span class="op">.</span>fetch_add<span class="op">(</span><span class="dv">1</span><span class="op">,</span> <span class="bu">std::</span>memory_order_relaxed<span class="op">);</span></span></code></pre></div>
+<p>第二种方案把读取旧值和加一做成一次 RMW（read-modify-write）。在计数器回绕或被重置前，每次拿到不同旧值。编号与请求完成顺序仍可能相反。若编号还负责发布订单内容，需要另做同步。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>调用</th>
+<th>效果</th>
+<th>返回值</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>a.load()</code> / <code>a.store(v)</code></td>
+<td>读取 / 覆盖</td>
+<td>值 / void</td>
+</tr>
+<tr class="even">
+<td><code>a.exchange(v)</code></td>
+<td>无条件替换</td>
+<td>原值</td>
+</tr>
+<tr class="odd">
+<td><code>a.compare_exchange_strong(e,v)</code></td>
+<td>匹配才替换</td>
+<td>成功与否，失败回填 e</td>
+</tr>
+<tr class="even">
+<td><code>a.fetch_add(n)</code>、<code>fetch_sub</code></td>
+<td>原子算术</td>
+<td>原值</td>
+</tr>
+<tr class="odd">
+<td><code>fetch_and</code>、<code>fetch_or</code>、<code>fetch_xor</code></td>
+<td>整数位操作</td>
+<td>原值</td>
+</tr>
+<tr class="even">
+<td><code>a++</code> / <code>++a</code> / <code>a += n</code></td>
+<td>整数等支持的 RMW</td>
+<td>旧值 / 新值 / 新值</td>
+</tr>
+</tbody>
+</table></div>
+<p>整数特化（不含 bool）的有符号原子加减有定义的环绕语义。把运算拆到普通 <code>int</code> 上再存回去，普通有符号溢出依旧是未定义行为。<code>a = v</code> 返回存入的值，<code>a = b</code> 若两边同为原子对象会选中已删除的复制赋值。显式写 <code>a.store(b.load())</code> 也无法让两个对象一起变化。</p>
+<h2 id="flag-与-bool">flag 与 bool</h2>
+<div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic_flag busy <span class="op">=</span> ATOMIC_FLAG_INIT<span class="op">;</span>   <span class="co">// C++17，初始清除</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="cf">while</span> <span class="op">(</span>busy<span class="op">.</span>test_and_set<span class="op">(</span><span class="bu">std::</span>memory_order_acquire<span class="op">))</span> <span class="op">{</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="co">// 教学用忙等</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="co">// 操作受保护的状态</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>busy<span class="op">.</span>clear<span class="op">(</span><span class="bu">std::</span>memory_order_release<span class="op">);</span></span></code></pre></div>
+<p><code>test_and_set</code> 置位并返回旧状态，返回 false 的线程获得进入权。<code>atomic_flag</code> 保证无锁，C++20 增加只读的 <code>test</code>，并使默认构造得到清除态。<code>atomic&lt;bool&gt;</code> 支持 load、store、exchange 和 CAS，标准没有保证它无锁。单次置位无锁也不保证这个自旋锁无锁，持有者被暂停会拖住所有等待者。实际代码还要保证异常路径释放锁。</p>
+<h2 id="自由函数与平台差异">自由函数与平台差异</h2>
+<p><code>std::atomic_fetch_add_explicit(&amp;next_id, 1u, std::memory_order_relaxed)</code> 与前面的成员形式等价。还有 <code>atomic_load</code>、<code>atomic_store</code>、<code>atomic_exchange</code>、<code>atomic_compare_exchange_weak</code> 等，CAS 的 expected 也按指针传递。省掉 <code>_explicit</code> 的这些基本操作默认 seq_cst。</p>
+<p>C++17 可用 <code>decltype(next_id)::is_always_lock_free</code> 查看编译期保证，用 <code>next_id.is_lock_free()</code> 查询实现。优先显式写 <code>{0}</code> 或 <code>{false}</code>，避免把 C++20 前默认构造的未初始化状态当成初值。完成构造后再向线程发布对象地址。</p>
+<footer><a href="ch5-01.html">← 上一篇</a><a href="chapter5.html">本章目录</a><a href="ch5-03.html">下一篇 →</a></footer></main></body></html>

@@ -1,0 +1,70 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>第六章 · 用锁设计并发数据结构 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter6.html">本章目录</a>　<a href="chapter6-review.html">自测</a>　<a href="chapter5.html">第五章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 06　/　OVERVIEW</b><h1>第六章 · 用锁设计并发数据结构</h1><div>C++ Concurrency in Action · 第二版 / Designing lock-based concurrent data structures</div></header><p>接单线程、风控线程和撤单线程都在运行。订单从待处理队列移到活动订单表时，查询线程能否短暂地在两处都找不到它？即使两个容器各自完全线程安全，答案也可能是“能”。第六章要练习的是从调用方需要的语义划定操作边界。</p>
+<p class="shortcuts"><a href="ch6-05.html#wake">漏通知推演</a><a href="ch6-07.html#snapshot">转账快照</a><a href="chapter6-review.html">第六章自测 · 30 题 →</a></p><details class="catalog"><summary>第六章 · 9 篇专题目录</summary><h2 id="group-01">接口与异常安全</h2><a href="ch6-01.html"><section><b>01</b><div>先定义一次操作，再决定锁放在哪里</div>→</section></a><a href="ch6-02.html"><section><b>02</b><div>线程安全栈怎样做到异常时不丢元素？</div>→</section></a><h2 id="group-03">队列、拆锁与等待</h2><a href="ch6-03.html"><section><b>03</b><div>单锁队列如何等待、限流和关停？</div>→</section></a><a href="ch6-04.html"><section><b>04</b><div>为什么双锁队列需要一个空尾节点？</div>→</section></a><a href="ch6-05.html"><section><b>05</b><div>双锁队列为什么有数据却睡着了？</div><span class="lab-tag">互动实验</span>→</section></a><h2 id="group-06">查找表、链表与工程验收</h2><a href="ch6-06.html"><section><b>06</b><div>分桶查找表，让不同订单并发更新</div>→</section></a><a href="ch6-07.html"><section><b>07</b><div>每个桶都加锁，快照为何还会少钱？</div><span class="lab-tag">互动实验</span>→</section></a><a href="ch6-08.html"><section><b>08</b><div>链表逐节点加锁，什么时候能销毁节点？</div>→</section></a><a href="ch6-09.html"><section><b>09</b><div>如何验收一个并发容器？</div>→</section></a></details>
+
+<h2 id="原书主线与设计取舍">原书主线与设计取舍</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>小节</th>
+<th>结构</th>
+<th>主要不变量</th>
+<th>允许哪些操作并行</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>§6.1–6.1.1</td>
+<td>并发接口</td>
+<td>一次成功操作对应一次完整状态变化</td>
+<td>先定义哪些调用可以重叠</td>
+</tr>
+<tr class="even">
+<td>§6.2.1</td>
+<td>栈</td>
+<td>成功弹出恰好一个元素，异常路径不丢值</td>
+<td>临界区外处理结果</td>
+</tr>
+<tr class="odd">
+<td>§6.2.2</td>
+<td>单锁队列</td>
+<td>检查、提取、删除统一受保护</td>
+<td>等待时释放锁</td>
+</tr>
+<tr class="even">
+<td>§6.2.3</td>
+<td>双锁队列</td>
+<td>尾部始终有一个空节点</td>
+<td>写尾与摘取已有头节点可重叠</td>
+</tr>
+<tr class="odd">
+<td>§6.3.1</td>
+<td>查找表</td>
+<td>相等键落在同一桶</td>
+<td>不同桶独立，同桶可并发读</td>
+</tr>
+<tr class="even">
+<td>§6.3.2</td>
+<td>链表</td>
+<td>摘链前持有前驱和目标的锁</td>
+<td>不同位置局部操作可重叠</td>
+</tr>
+<tr class="odd">
+<td>§6.4</td>
+<td>选择方案</td>
+<td>正确性、活性、性能分别检查</td>
+<td>以实际负载判断收益</td>
+</tr>
+</tbody>
+</table></div>
+<p>读每个结构时，试着指出成功、失败和异常三条路径各在哪个瞬间决定结果。只在代码里数 mutex 的个数，无法回答“跨桶统计见过同一个时刻的数据吗”。</p>
+<h2 id="三个可运行的-c17-实验">三个可运行的 C++17 实验</h2>
+<ul>
+<li><a href="ch6-bounded.cpp" download>能排空的有界队列</a>　容量为 1 时制造背压，检查关闭后拒绝新任务、已接收任务恰好被取一次。</li>
+<li><a href="ch6-split.cpp" download>带哨兵节点的双锁队列</a>　两名生产者、两名消费者。对比入队后的通知和关闭时的广播。</li>
+<li><a href="ch6-table.cpp" download>分桶查找表与一致快照</a>　两个写者反向转账，读者反复核对总量。试着说明锁顺序和同桶分支的作用。</li>
+</ul>
+<p>运行方式为 <code>g++ -std=c++17 -O2 -pthread 文件名.cpp -o demo &amp;&amp; ./demo</code>。保留断言。示例假定线程正常创建、同步原语成功、工作线程未抛出未处理异常。锁拆分和快照基于书中原理重新设计，关闭协议、背压和压测是工程延伸。</p>
+<p><a href="chapter6-review.html">本章自测</a> · <a href="https://www.manning.com/books/c-plus-plus-concurrency-in-action-second-edition">出版社目录</a> · <a href="https://eel.is/c++draft/thread.mutex.requirements">互斥量要求</a> · <a href="https://eel.is/c++draft/thread.condition.condvar">条件变量</a></p>
+<footer><a href="chapter5.html">← 第五章</a><a href="ch6-01.html">开始阅读 →</a></footer></main></body></html>

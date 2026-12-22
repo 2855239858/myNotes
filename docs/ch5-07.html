@@ -1,0 +1,59 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>一次发布，多个线程如何接力领取？ · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter5.html">本章目录</a>　<a href="chapter5-review.html">自测</a>　<a href="chapter6.html">第六章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 05　/　<a href="chapter5.html#group-07">释放序列、栅栏与槽位复用</a>　/　07 OF 09</b><h1>一次发布，多个线程如何接力领取？</h1><div>§5.3.4 · Release sequence</div></header><p>生产者先填好一批只读订单，再发布剩余数量 3。先设想三个消费者各做一次 <code>fetch_sub</code>，分别取走旧值 3、2、1。只有第一人直接读到了生产者写的 3，后两人凭什么能读取普通数组？</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>array<span class="op">&lt;</span><span class="dt">int</span><span class="op">,</span> <span class="dv">3</span><span class="op">&gt;</span> jobs<span class="op">{};</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> left<span class="op">{</span><span class="dv">0</span><span class="op">};</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="co">// 生产者</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>jobs <span class="op">=</span> <span class="op">{</span><span class="dv">10</span><span class="op">,</span> <span class="dv">20</span><span class="op">,</span> <span class="dv">30</span><span class="op">};</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>left<span class="op">.</span>store<span class="op">(</span><span class="dv">3</span><span class="op">,</span> <span class="bu">std::</span>memory_order_release<span class="op">);</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="co">// 每个消费者尝试领取一项，批次未发布时可以取不到</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> n <span class="op">=</span> left<span class="op">.</span>load<span class="op">(</span><span class="bu">std::</span>memory_order_relaxed<span class="op">);</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="cf">while</span> <span class="op">(</span>n <span class="op">&gt;</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>left<span class="op">.</span>compare_exchange_weak<span class="op">(</span>n<span class="op">,</span> n <span class="op">-</span> <span class="dv">1</span><span class="op">,</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>            <span class="bu">std::</span>memory_order_acquire<span class="op">,</span> <span class="bu">std::</span>memory_order_relaxed<span class="op">))</span> <span class="op">{</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>        process<span class="op">(</span>jobs<span class="op">[</span>n <span class="op">-</span> <span class="dv">1</span><span class="op">]);</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>        <span class="cf">break</span><span class="op">;</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>片段本身是 try 操作，批次尚未到达会直接返回。完整实验把初值设为 −1 表示未发布，消费者等到非负数才尝试领取。单独一个 relaxed 开始标志无法排除读到计数初始值 0 的可能。用 CAS 限制下界，避免空队列仍递减、无符号下溢或在新批次误领。</p>
+<p>示例把无条件递减改成了条件 CAS。领取成功时它与递减一样是 RMW，因而适用下面的分析。</p>
+<h2 id="沿着同一个原子对象的修改顺序看">沿着同一个原子对象的修改顺序看</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>对 left 的动作</th>
+<th>读入 → 写出</th>
+<th>对数组的保证</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>P 以 release 写</td>
+<td>→ 3</td>
+<td>发布整批数据</td>
+</tr>
+<tr class="even">
+<td>A 成功 RMW</td>
+<td>3 → 2</td>
+<td>acquire 直接读自 P</td>
+</tr>
+<tr class="odd">
+<td>B 成功 RMW</td>
+<td>2 → 1</td>
+<td>acquire 读到 P 为首的释放序列中的修改</td>
+</tr>
+<tr class="even">
+<td>C 成功 RMW</td>
+<td>1 → 0</td>
+<td>同样能看到 P 之前的写</td>
+</tr>
+</tbody>
+</table></div>
+<p>只要后续修改是连续的原子 RMW，它们就能延续该释放序列。中间的 load 或失败 CAS 没有修改原子对象，不会截断序列。中间某个 RMW 即使用 relaxed 也能延续序列，不过执行该 relaxed 操作的线程不能仅凭它读取数组。</p>
+<p><strong>版本区别</strong>　C++17 还允许头部发布线程自己的普通原子 store 在连续序列中延续原发布。C++20 起，头部之后只有连续 RMW 才能延续它。另一个线程的普通 relaxed store 在两种规则下都会截断原序列，即使写入相同数字。</p>
+<h2 id="数量归零是领完还是做完">数量归零是“领完”还是“做完”？</h2>
+<p>C 取走最后一项时，A 可能仍在处理。不能在 left 为 0 时销毁或重填 jobs。下一批应等所有消费者 join、完成计数归零并正确同步，或使用独立所有权的批次对象。若要把 A 自己写的结果交给 B，A 还需要在写完结果后发布，前面的 acquire 不会自动传递之后的工作。</p>
+<p><a href="ch5-batch.cpp" download>下载双消费者实验</a>　观察其中检查 −1 的 load 为何可以是 relaxed，再指出真正发布数组的操作。</p>
+<footer><a href="ch5-06.html">← 上一篇</a><a href="chapter5.html">本章目录</a><a href="ch5-08.html">下一篇 →</a></footer></main></body></html>

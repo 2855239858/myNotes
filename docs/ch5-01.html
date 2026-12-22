@@ -1,0 +1,30 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>从一个对象里找出发生冲突的位置 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter5.html">本章目录</a>　<a href="chapter5-review.html">自测</a>　<a href="chapter6.html">第六章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 05　/　<a href="chapter5.html#group-01">内存位置与原子类型</a>　/　01 OF 09</b><h1>从一个对象里找出发生冲突的位置</h1><div>§5.1.1–5.1.3 · Memory locations / Data race / Modification order</div></header><p>假设两个线程各管订单的一项状态。能不能同时写，第一步要看 C++ 把这些字段划成几个 <strong>memory location</strong>。</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">struct</span> Order <span class="op">{</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> quantity<span class="op">;</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> price<span class="op">;</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">unsigned</span> sent <span class="op">:</span> <span class="dv">1</span><span class="op">;</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">unsigned</span> ack  <span class="op">:</span> <span class="dv">1</span><span class="op">;</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    <span class="dt">unsigned</span>      <span class="op">:</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    <span class="dt">unsigned</span> paid <span class="op">:</span> <span class="dv">1</span><span class="op">;</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span></code></pre></div>
+<p><code>quantity</code> 和 <code>price</code> 是两个独立的标量位置。在对象稳定存活、没有其他访问时可以分开修改。<code>sent</code> 和 <code>ack</code> 属于一段相邻、宽度非零的位域，合在一个内存位置里。两线程各写一位也会冲突。零宽位域把 <code>paid</code> 隔开了。类似地，<code>vector&lt;bool&gt;</code> 可能把多个元素打包，不能依赖不同下标就能并发写。</p>
+<h2 id="数据竞争的检查顺序">数据竞争的检查顺序</h2>
+<ol type="1">
+<li>两个动作是否访问同一位置且至少一个修改它？对象生命周期的开始或结束与重叠存储上的访问也可能冲突。</li>
+<li>两者是否可能并发，并且至少一个访问为非原子？</li>
+<li>两个方向都无法建立 happens-before 吗？若是，存在 data race，C++ 对这种执行给出未定义行为。操作在某次运行里恰巧错开，无法替代同步。</li>
+</ol>
+<p>这也解释了为何从容器里拿到指针后释放锁，再访问时可能出事。另一个线程此时可以销毁对象。即使地址上的比特仍保持原样，旧生命周期也已经结束。</p>
+<h2 id="每个原子对象有自己的一条顺序">每个原子对象有自己的一条顺序</h2>
+<p>设原子版本号 <code>v</code> 初值为 0，两名写者分别存入 1 和 2。若两次写没有其他约束，修改顺序（MO）可以是 0→1→2，也可以是 0→2→1。<strong>顺序与数值大小无关</strong>。普通 load 不写入这条序列，成功的读改写只占一个修改位置，读到的是该位置的直接前驱。</p>
+<p>若 MO 是 0→1→2，同一读者先后执行两次 relaxed load，第一次读到写 2，第二次不能倒退到此前的写 1。这是读读一致性。若另一次新写又存入 1，第二次读到数字 1 仍可能合法。</p>
+<h2 id="三个层面别混淆">三个层面别混淆</h2>
+<ul>
+<li><code>price</code> 和 <code>quantity</code> 分开写可以没有数据竞争，但合并起来未必是同一笔报价。用同一把锁或一次发布完整快照。</li>
+<li>独立字段若同处缓存行，仍可能出现<a href="11.html">伪共享</a>。对齐优化解决的是性能问题。</li>
+<li>不同原子对象分别有 MO。要推断先写价格再写标志的跨对象效果，还需要<a href="ch5-05.html">同步边</a>。</li>
+</ul>
+<p><strong>自查</strong>　两个线程在对象析构时都只读取它的字段，是否一定安全？把析构导致的生命周期结束也画进去，再看是否有 join 或所有权保证。</p>
+<footer><a href="chapter5.html">← 第五章总览</a><a href="chapter5.html">本章目录</a><a href="ch5-02.html">下一篇 →</a></footer></main></body></html>

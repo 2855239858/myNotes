@@ -38,17 +38,20 @@ def generate(render, write_page):
                    else '<a href="chapter4-review.html">30 题自测 →</a>')
             html += f'<footer>{prev}<a href="chapter4.html">本章目录</a>{nxt}</footer>'
         else:
-            html += '<footer><a href="chapter3.html">← 第三章</a><a href="ch4-01.html">开始阅读 →</a></footer>'
+            html += '<footer><a href="chapter3.html">← 第三章</a><a href="ch4-01.html">开始阅读 →</a><a href="chapter5.html">第五章 →</a></footer>'
         label = f'{n:02} OF {len(pages)-1:02}' if n else 'OVERVIEW'
         write_page(link(n), head[2:], sub, 'CHAPTER 04　/　'+label, html)
     quiz()
 
 
-def quiz():
+def quiz(chapter=4, name="第四章"):
     template = (src / 'review-template.html').read_text()
+    template = template.replace("第四章", name).replace("chapter4.html", f"chapter{chapter}.html")
+    template = template.replace("yunchuan.cxx.ch4.v1", f"yunchuan.cxx.ch{chapter}.v1")
+    quiz_src = src.parent / f"chapter{chapter}"
     blocks = []
     n = 0
-    for row in (src / 'review.txt').read_text().splitlines():
+    for row in (quiz_src / 'review.txt').read_text().splitlines():
         if row.startswith('#'):
             if blocks:
                 blocks.append('</section>')
@@ -58,8 +61,8 @@ def quiz():
             n += 1
             blocks.append(f'<article><label><input type="checkbox" aria-label="掌握第 {n} 题"></label>'
                           f'<details><summary><i>{n:02}</i>{q}</summary><aside>{answer}'
-                          f'<p><b>追问　</b>{more}</p><a href="ch4-{page}.html" target="_blank" '
+                          f'<p><b>追问　</b>{more}</p><a href="ch{chapter}-{page}.html" target="_blank" '
                           f'rel="noopener">回看本章第 {page} 篇 ↗</a></aside></details></article>')
     assert n == 30
     blocks.append('</section>')
-    (out / 'chapter4-review.html').write_text(template.replace('<!-- questions -->', '\n'.join(blocks)))
+    (out / f'chapter{chapter}-review.html').write_text(template.replace('<!-- questions -->', '\n'.join(blocks)))

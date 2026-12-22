@@ -1,0 +1,30 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>看到 ready，能读价格了吗？ · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter5.html">本章目录</a>　<a href="chapter5-review.html">自测</a>　<a href="chapter6.html">第六章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 05　/　<a href="chapter5.html#group-05">同步关系与内存序</a>　/　05 OF 09</b><h1>看到 ready，能读价格了吗？</h1><div>§5.3.1–2、§5.3.6 · Synchronizes-with / Happens-before</div></header><p>一个写者，一个读者，只发布一次。线程启动前 <code>ready</code> 为 false，<code>price</code> 为 0。先预测，把发布或读取中的任意一端改成 relaxed，会发生什么？</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> price <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic<span class="op">&lt;</span><span class="dt">bool</span><span class="op">&gt;</span> ready<span class="op">{</span><span class="kw">false</span><span class="op">};</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="co">// 行情线程</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>price <span class="op">=</span> <span class="dv">42</span><span class="op">;</span>                                  <span class="co">// W</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>ready<span class="op">.</span>store<span class="op">(</span><span class="kw">true</span><span class="op">,</span> <span class="bu">std::</span>memory_order_release<span class="op">);</span> <span class="co">// S</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="co">// 交易线程</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>ready<span class="op">.</span>load<span class="op">(</span><span class="bu">std::</span>memory_order_acquire<span class="op">))</span> <span class="op">{</span> <span class="co">// L</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    <span class="ot">assert</span><span class="op">(</span>price <span class="op">==</span> <span class="dv">42</span><span class="op">);</span>                     <span class="co">// R</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="lab4 lab56" id="publish" data-experiment="publish"><noscript>启用 JavaScript 进行发布与读取，下文有完整推导。</noscript></div><script defer src="ch56.js"></script>
+
+<h2 id="一条证明要交代四个动作">一条证明要交代四个动作</h2>
+<ol type="1">
+<li>W <strong>sequenced-before</strong> S。写价格在本线程先于发布标志。</li>
+<li>L 读到 S 写的 true。本例只有 S 能写 true。相匹配的 release 和 acquire 在同一原子对象上建立 <strong>synchronizes-with</strong>。</li>
+<li>L <strong>sequenced-before</strong> R。读取价格发生在条件成立之后。</li>
+<li>对这里的普通 acquire/release，利用传递性得到 W <strong>happens-before</strong> R。初始写之后再无其他写，断言成立。</li>
+</ol>
+<p>L 若读到 false，代码不会访问价格。这条路径安全，但没有保证本次一定看到 true。若 S 或 L 换成 relaxed，读到 true 仍然可能。此时没有其他同步，普通 W 与 R 缺少顺序，执行出现数据竞争。把价格也改成原子并使用 relaxed 可以消除这对访问的数据竞争，却仍可能看到初值。</p>
+<h2 id="最常漏掉的是读自哪一次写">最常漏掉的是“读自哪一次写”</h2>
+<p>两个行情源都可以写 true 时，单看数值无法认定 L 读自哪位写者。即使两位写者都用 release，它们对同一份普通价格的写也需要彼此有序。可用每个源一份不可变版本，或者在同一把锁内完成更新。</p>
+<p>另一种情形是发布后马上覆盖价格。S→L 只覆盖 S 之前的动作，不能把之后的写放到 R 后面。循环复用需要<a href="ch5-09.html">反向确认</a>。</p>
+<h2 id="在日志上怎么画">在日志上怎么画</h2>
+<p>给同一请求的事件编 W、S、L、R 四个名字。先标每线程内的顺序，再根据协议标出 L 能读到的每个来源。若某条路径缺边，时间戳、睡眠和“机器上一直如此”都无法补上。可回看<a href="19.html">第三章的 happens-before</a>，用解锁和加锁替换中间两个动作。</p>
+<footer><a href="ch5-04.html">← 上一篇</a><a href="chapter5.html">本章目录</a><a href="ch5-06.html">下一篇 →</a></footer></main></body></html>

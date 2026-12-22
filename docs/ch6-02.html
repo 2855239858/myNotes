@@ -1,0 +1,58 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>线程安全栈怎样做到异常时不丢元素？ · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter6.html">本章目录</a>　<a href="chapter6-review.html">自测</a>　<a href="chapter5.html">第五章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 06　/　<a href="chapter6.html#group-01">接口与异常安全</a>　/　02 OF 09</b><h1>线程安全栈怎样做到异常时不丢元素？</h1><div>§6.2.1 · A thread-safe stack using locks</div></header><p>标准栈把 <code>top()</code> 和 <code>pop()</code> 分开，允许调用者先完成可能抛异常的复制。进入并发环境后，二者之间可能插入另一个消费者。把它们合成一次操作，还要保留“拿不到结果时元素仍在”的承诺。</p>
+<h2 id="从结果类型反推临界区">从结果类型反推临界区</h2>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">template</span><span class="op">&lt;</span><span class="kw">class</span> T<span class="op">&gt;</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> Stack <span class="op">{</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>mutex m<span class="op">;</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>stack<span class="op">&lt;</span>T<span class="op">&gt;</span> data<span class="op">;</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span><span class="op">:</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span> push<span class="op">(</span>T value<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>        <span class="bu">std::</span>lock_guard lock<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>        data<span class="op">.</span>push<span class="op">(</span><span class="bu">std::</span>move<span class="op">(</span>value<span class="op">));</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>shared_ptr<span class="op">&lt;</span>T<span class="op">&gt;</span> try_pop<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>        <span class="bu">std::</span>lock_guard lock<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>data<span class="op">.</span>empty<span class="op">())</span> <span class="cf">return</span> <span class="op">{};</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>        <span class="kw">auto</span> result <span class="op">=</span> <span class="bu">std::</span>make_shared<span class="op">&lt;</span>T<span class="op">&gt;(</span><span class="bu">std::</span>as_const<span class="op">(</span>data<span class="op">.</span>top<span class="op">()));</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>        data<span class="op">.</span>pop<span class="op">();</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> result<span class="op">;</span></span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span></code></pre></div>
+<p>这里要求 T 可从 const 引用复制，复制失败不改动源，析构不抛异常。内存分配或复制抛出时还没有 pop，RAII 自动解锁。成功后返回 shared_ptr 可以无异常移动。若直接 <code>T out = ...; data.pop(); return out;</code>，命名返回值优化并非必然发生，返回路径的移动仍可能抛异常。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>返回协议</th>
+<th>好处</th>
+<th>必须交代的代价</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>空指针或独立指针</td>
+<td>调用方安全持有结果</td>
+<td>额外分配，可能有共享计数</td>
+</tr>
+<tr class="even">
+<td><code>bool try_pop(T&amp; out)</code></td>
+<td>可复用已有对象</td>
+<td>赋值抛出时 out 可能已部分改变，调用者要保护 out</td>
+</tr>
+<tr class="odd">
+<td><code>optional&lt;T&gt;</code></td>
+<td>空栈语义清楚</td>
+<td>删除后到返回完成的移动必须符合异常保证</td>
+</tr>
+<tr class="even">
+<td>抛出 empty_stack</td>
+<td>区分错误与正常值</td>
+<td>空栈是常态时异常不适合做轮询</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="只能移动的任务怎么办">只能移动的任务怎么办？</h2>
+<p>若 T 只能移动且移动可能先改变源再抛异常，不能仅凭“还没有 pop”就断言强保证。可在入栈前构造 <code>unique_ptr&lt;T&gt;</code>，让栈存指针。弹出时只移动所有权，指针的移动不抛异常，昂贵的任务析构留在锁外。约定拒绝空任务，避免与空栈结果冲突。</p>
+<p><strong>构造与复制</strong>　mutex 本身不可复制。若确需复制栈，先锁源对象复制其数据，目标拥有全新 mutex。赋值还涉及两个已共享对象、自赋值和锁顺序。对于任务栈，复制可能产生重复执行，直接删除复制和赋值往往更符合业务。</p>
+<p><strong>锁内也可能运行用户代码</strong>　示例的复制构造和 pop 引起的析构都可能调用外部代码。若不能保证这些操作短且不重入，就改用预先构造的对象句柄。对照<a href="04.html">第三章 NRVO</a>检查函数返回时最后一次可能失败的位置。</p>
+<footer><a href="ch6-01.html">← 上一篇</a><a href="chapter6.html">本章目录</a><a href="ch6-03.html">下一篇 →</a></footer></main></body></html>

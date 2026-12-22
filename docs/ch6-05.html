@@ -1,0 +1,29 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>双锁队列为什么有数据却睡着了？ · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter6.html">本章目录</a>　<a href="chapter6-review.html">自测</a>　<a href="chapter5.html">第五章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 06　/　<a href="chapter6.html#group-03">队列、拆锁与等待</a>　/　05 OF 09</b><h1>双锁队列为什么有数据却睡着了？</h1><div>§6.2.3 · 条件变量、等待窗口与关闭协议</div></header><p>消费者用 head_m 调用 <code>cv.wait</code>，谓词内部短暂取得 tail_m 检查非空。生产者只锁 tail_m 填好节点，解锁后直接 notify_one。节点访问可以完全没有数据竞争，等待协议仍可能有漏洞。</p>
+<div class="lab4 lab56" id="wake" data-experiment="wake"><noscript>启用 JavaScript 进行漏通知推演，下文有完整推导。</noscript></div><script defer src="ch56.js"></script>
+
+<h2 id="用四步复现漏通知">用四步复现漏通知</h2>
+<ol type="1">
+<li>唯一消费者 C 持有 head_m，取得 tail_m 看到空，释放 tail_m，谓词返回 false。</li>
+<li>C 还没执行 wait 的“释放 head_m 并加入等待”这一步。</li>
+<li>P 仅用 tail_m 入队并通知。此时没有等待者，通知不会被保存。</li>
+<li>C 进入等待。如果再没有新的通知，也没有伪唤醒，它可能无限期睡眠。</li>
+</ol>
+<p>谓词循环解决的是重新检查问题。这里的问题发生在检查结束和进入等待之间。标准保证 wait 的释放锁与进入等待作为一个原子步骤，先前的谓词计算不属于这一步。</p>
+<h2 id="一种修正方法入队后与等待锁交接">一种修正方法，入队后与等待锁交接</h2>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>lock_guard t<span class="op">(</span>tail_m<span class="op">);</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>closed<span class="op">)</span> <span class="cf">return</span> <span class="kw">false</span><span class="op">;</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    <span class="co">// 填旧尾、接新尾、更新 tail</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="op">}</span> <span class="co">// 一定先释放 tail_m</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>lock_guard h<span class="op">(</span>head_m<span class="op">);</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span> <span class="co">// 等检查窗口结束</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>cv<span class="op">.</span>notify_one<span class="op">();</span></span></code></pre></div>
+<p>若消费者检查到空后仍拿着 head_m，生产者会在短暂取得 head_m 这一步等待。消费者进入 wait 后，生产者才能通过并通知。若生产者先通过，消费者之后检查谓词会看到已入队的数据，除非它已被另一个消费者取走。此时再次等待合理。</p>
+<p><strong>别在持有 tail_m 时等 head_m。</strong> 消费者嵌套顺序是 head→tail，反方向会引入死锁。关闭也要遵守同样的交接协议并 notify_all。调用方必须保证所有线程退出后再析构队列。</p>
+<h2 id="这笔成本值不值">这笔成本值不值？</h2>
+<p>每次 push 增加了一次头锁交接。写尾与摘头的部分工作仍可并行，但头锁拥堵时，生产者也要排队。可选方案包括退回单锁队列，或用信号量保存可领取数量。后者仍要处理关闭、失败回滚和令牌配对。把整个协议画清楚再比较性能。</p>
+<p><a href="ch6-split.cpp" download>下载修正后的双锁实现</a>　检查 push 与 close 是否都经过交接，pop 是否先检查数据、再决定退出。</p>
+<footer><a href="ch6-04.html">← 上一篇</a><a href="chapter6.html">本章目录</a><a href="ch6-06.html">下一篇 →</a></footer></main></body></html>

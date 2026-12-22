@@ -1,0 +1,93 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>第六章自测 · C++ 并发编程</title>
+<style>
+*{box-sizing:border-box}body{max-width:900px;margin:auto;padding:32px 5% 80px;background:#15191c;color:#edf0ec;font:16px/1.75 system-ui,sans-serif;overflow-wrap:anywhere}small,a,output{color:#81dbc1}small{letter-spacing:2px}header,article,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}h1{font-size:clamp(24px,5vw,34px);margin:16px 0}h2{font-size:20px;margin:36px 0 8px}h2 span{float:right;font:15px monospace;color:#9eb4b1;padding-top:10px}p{color:#c7d0d2;margin:8px 0 14px}progress{width:100%;accent-color:#81dbc1;height:12px}nav{justify-content:flex-start;flex-wrap:wrap;gap:8px}button{cursor:pointer;font:inherit;font-size:14px;border-radius:28px;color:inherit;background:#242b30;border:1px solid #40484f;padding:8px 14px}button:hover,button[aria-pressed=true],#interview{background:#92e2ca;color:#102823}article{border-bottom:1px solid #34393d;align-items:flex-start;gap:4px}details{flex:1;min-width:0}summary{display:flex;cursor:pointer;align-items:baseline;padding:17px 0;gap:10px;list-style:none}summary::-webkit-details-marker{display:none}summary:after{content:'＋';margin-left:auto;color:#81dbc1}details[open] summary:after{content:'−'}summary:hover{color:#92e2ca}i{font:13px monospace;color:#98acae}label{padding:19px 9px 12px 0;cursor:pointer;display:flex}input{margin:0;appearance:none;border:1px solid #819397;width:22px;height:22px;border-radius:50%;cursor:pointer}input:checked{background:#81dbc1;border-color:#81dbc1}input:checked:after{content:'✓';color:#14221f;display:block;text-align:center;font-weight:bold}aside{background:#20292c;padding:18px;border-radius:10px;margin-bottom:18px;border-left:3px solid #81dbc1}aside a{font-size:14px}b{color:#efbb87}output{white-space:nowrap;font-variant-numeric:tabular-nums}footer{margin-top:30px}textarea{width:100%;height:220px} [hidden]{display:none!important}@media(max-width:520px){body{padding-top:18px}summary{gap:6px}nav{gap:6px}button{padding:7px 10px}aside{margin-left:-34px}}
+</style><body>
+<header><small>C++ CONCURRENCY IN ACTION</small><a href="chapter6.html">第六章目录 ↗</a></header>
+<div class="line"><h1>第六章 · 掌握进度</h1><output id="score" aria-live="polite">0 / 30</output></div>
+<progress max="30" value="0" aria-label="掌握进度"></progress>
+<p>点击题目查看或隐藏答案。能独立讲清原理并举出实例后，再勾选左侧圆圈。</p>
+<nav><button id="interview">开始模拟面试</button><button id="filter" aria-pressed="false">只看未掌握</button><button id="expand">全部展开</button><button id="copy">复制复习清单</button></nav>
+<p id="notice" role="status"></p><textarea hidden aria-label="复习清单"></textarea>
+<nav id="controls" hidden><button id="prev">上一题</button><output id="position"></output><button id="next">下一题</button></nav>
+<main><section><h2><span></span>接口与栈</h2>
+<article><label><input type="checkbox" aria-label="掌握第 1 题"></label><details><summary><i>01</i>为什么每个方法都上锁仍会重复撤单？</summary><aside>两个线程可能先后读到 Open，再各自发退款。把检查和状态迁移合成一次操作，只有成功者获得退款指令。<p><b>追问　</b>外部退款成功后崩溃还需要什么？</p><a href="ch6-01.html" target="_blank" rel="noopener">回看本章第 01 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 2 题"></label><details><summary><i>02</i>怎样找失败操作的线性化点？</summary><aside>找调用与返回之间一个能解释失败的瞬间。例如持锁看到队列为空的时刻，之后有入队不推翻这个结论。<p><b>追问　</b>操作重叠时返回顺序决定串行顺序吗？</p><a href="ch6-01.html" target="_blank" rel="noopener">回看本章第 01 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 3 题"></label><details><summary><i>03</i>try_pop 一定不会阻塞吗？</summary><aside>通常表示不等元素到来，但内部仍可能等锁。若要求立即返回，需另行定义拿不到锁与队列空的差别。<p><b>追问　</b>try_lock 失败能否推断队列状态？</p><a href="ch6-01.html" target="_blank" rel="noopener">回看本章第 01 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 4 题"></label><details><summary><i>04</i>为什么不直接返回受保护元素的引用？</summary><aside>调用方拿到它时锁常已释放，另一线程可以删除或改写。可按值、独立所有权或带锁访问对象返回。<p><b>追问　</b>带锁结果被长期保存有什么风险？</p><a href="ch6-01.html" target="_blank" rel="noopener">回看本章第 01 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 5 题"></label><details><summary><i>05</i>为什么不能组合 empty、top 和 pop？</summary><aside>各次加锁之间栈可能改变，检查结果失效，或两位消费者复制到同一栈顶。应一次完成检查和取走。<p><b>追问　</b>哪一步要在删除前完成？</p><a href="ch6-02.html" target="_blank" rel="noopener">回看本章第 02 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 6 题"></label><details><summary><i>06</i>怎样保证复制抛异常时栈顶不丢？</summary><aside>在锁内先从不被改变的源复制，成功后再删除，返回路径也要无异常。RAII 只负责释放锁。<p><b>追问　</b>返回局部 T 为什么还要考虑移动异常？</p><a href="ch6-02.html" target="_blank" rel="noopener">回看本章第 02 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 7 题"></label><details><summary><i>07</i>遇到可能抛异常的 move-only 任务怎么办？</summary><aside>提前构造任务，用可无异常移动的 unique_ptr 作为存储和返回单位。避免移动失败后原对象被改坏。<p><b>追问　</b>怎样区分空任务和空栈？</p><a href="ch6-02.html" target="_blank" rel="noopener">回看本章第 02 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 8 题"></label><details><summary><i>08</i>能否让编译器自动复制带 mutex 的栈？</summary><aside>mutex 不可复制。若业务允许复制，应锁源、复制数据，目标使用自己的锁。任务容器往往直接禁用复制。<p><b>追问　</b>赋值时为什么还要考虑自赋值？</p><a href="ch6-02.html" target="_blank" rel="noopener">回看本章第 02 篇 ↗</a></aside></details></article>
+</section>
+<section><h2><span></span>阻塞队列与拆锁</h2>
+<article><label><input type="checkbox" aria-label="掌握第 9 题"></label><details><summary><i>09</i>有界队列的两条等待谓词是什么？</summary><aside>消费者等关闭或有元素，生产者等关闭或仍有空间。醒后读者先排空，写者先拒绝关闭后的写入。<p><b>追问　</b>容量为零需要什么额外设计？</p><a href="ch6-03.html" target="_blank" rel="noopener">回看本章第 03 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 10 题"></label><details><summary><i>10</i>为什么分别设置 items 和 space？</summary><aside>不同状态变化可以精准唤醒不同类别。共用一个条件变量且只唤醒一位，可能挑到无法前进的人。<p><b>追问　</b>close 为什么两边都要广播？</p><a href="ch6-03.html" target="_blank" rel="noopener">回看本章第 03 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 11 题"></label><details><summary><i>11</i>插入抛异常，为什么还可能需要通知？</summary><aside>被唤醒者没有用掉空位，其他生产者可能仍睡着。若空位保持可用且无人再改变状态，应传递这个机会。<p><b>追问　</b>取值失败时有没有对称情形？</p><a href="ch6-03.html" target="_blank" rel="noopener">回看本章第 03 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 12 题"></label><details><summary><i>12</i>关闭队列和销毁队列有什么差别？</summary><aside>关闭是受同步保护的业务状态，销毁要求没有并发访问。先关闭、通知、等待退出，再析构。<p><b>追问　</b>队满时先 join 生产者会怎样？</p><a href="ch6-03.html" target="_blank" rel="noopener">回看本章第 03 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 13 题"></label><details><summary><i>13</i>空尾节点消除了哪两个特例？</summary><aside>首次插入和末次删除都无需同时重置头尾。空时头尾指向同一哨兵，插入把旧哨兵填实并接新哨兵。<p><b>追问　</b>谁拥有尾节点内存？</p><a href="ch6-04.html" target="_blank" rel="noopener">回看本章第 04 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 14 题"></label><details><summary><i>14</i>消费者为什么也要短暂拿尾锁？</summary><aside>尾指针由尾锁保护，取得它还会接收之前生产者写好的节点内容。头锁只能排除其他消费者。<p><b>追问　</b>从哪个动作建立可见性？</p><a href="ch6-04.html" target="_blank" rel="noopener">回看本章第 04 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 15 题"></label><details><summary><i>15</i>先获取尾快照，再锁头有什么风险？</summary><aside>停顿期间原尾可能已被填充又删除。过期快照可能让当前空队列被误判为非空。<p><b>追问　</b>固定头节点后，另一位消费者还能摘头吗？</p><a href="ch6-04.html" target="_blank" rel="noopener">回看本章第 04 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 16 题"></label><details><summary><i>16</i>入队和出队哪些步骤能并行？</summary><aside>非空时一端填新数据，另一端可以摘已确认的头。检查尾指针和等待交接仍有短暂串行。<p><b>追问　</b>为什么拆锁可能更慢？</p><a href="ch6-04.html" target="_blank" rel="noopener">回看本章第 04 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 17 题"></label><details><summary><i>17</i>谓词循环为什么仍可能漏通知？</summary><aside>生产者仅改尾锁保护的状态时，可能在消费者检查完且尚未进入等待时通知。此后没有事件保证唤醒。<p><b>追问　</b>能否画出四步交错？</p><a href="ch6-05.html" target="_blank" rel="noopener">回看本章第 05 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 18 题"></label><details><summary><i>18</i>入队后短暂取得头锁解决什么？</summary><aside>经过和等待方相同的锁，令通知无法穿过检查到入睡的窗口。晚来的检查会看到已入队状态或发现已被取空。<p><b>追问　</b>为何要先释放尾锁？</p><a href="ch6-05.html" target="_blank" rel="noopener">回看本章第 05 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 19 题"></label><details><summary><i>19</i>关闭双锁队列也要做交接吗？</summary><aside>若关闭标志同样只在尾锁下改变，就同样有窗口。经过头锁后再广播，让所有等待者有机会判断退出。<p><b>追问　</b>新任务和关闭谁先成功如何决定？</p><a href="ch6-05.html" target="_blank" rel="noopener">回看本章第 05 篇 ↗</a></aside></details></article>
+</section>
+<section><h2><span></span>查找表、快照与链表</h2>
+<article><label><input type="checkbox" aria-label="掌握第 20 题"></label><details><summary><i>20</i>为何给同一张 unordered_map 外面按键加锁不够？</summary><aside>并发插入可能修改共同的大小、桶结构或触发重排。可为每个桶使用真正独立的容器。<p><b>追问　</b>外层桶数组扩容还要保护什么？</p><a href="ch6-06.html" target="_blank" rel="noopener">回看本章第 06 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 21 题"></label><details><summary><i>21</i>共享锁内能用下标做查询吗？</summary><aside>普通 map 或 unordered_map 的下标在键缺失时可插入。用 find 并复制结果，缺失显式返回空。<p><b>追问　</b>返回零为何可能含义不清？</p><a href="ch6-06.html" target="_blank" rel="noopener">回看本章第 06 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 22 题"></label><details><summary><i>22</i>加很多桶为何没有提高写吞吐？</summary><aside>热点订单仍落到固定桶，长临界区和缓存争用也会限制效果。先看各桶负载和等待分布。<p><b>追问　</b>按品种路由到固定线程有什么取舍？</p><a href="ch6-06.html" target="_blank" rel="noopener">回看本章第 06 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 23 题"></label><details><summary><i>23</i>为什么逐桶读取会凭空多出 100？</summary><aside>先读转账前 A 的 100，转账完成后读 B 的 100，得到跨版本总额。单次读正确不代表整体一致。<p><b>追问　</b>怎样安排顺序才能看到零？</p><a href="ch6-07.html" target="_blank" rel="noopener">回看本章第 07 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 24 题"></label><details><summary><i>24</i>一致快照的线性化点可放在哪里？</summary><aside>所有写者都遵守桶锁协议时，可放在取得最后一把读锁的瞬间。之前所有读锁要持有到复制完成。<p><b>追问　</b>复制共享指针能冻结其可变内容吗？</p><a href="ch6-07.html" target="_blank" rel="noopener">回看本章第 07 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 25 题"></label><details><summary><i>25</i>不同账户在同一桶，转账如何加锁？</summary><aside>只拿一次独占锁。不同桶统一按编号递增加锁，检查两边有效、余额及范围后再提交。<p><b>追问　</b>为什么快照也应遵守此顺序？</p><a href="ch6-07.html" target="_blank" rel="noopener">回看本章第 07 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 26 题"></label><details><summary><i>26</i>链表向前走时为什么先锁后继？</summary><aside>前驱锁保证当前链接尚在。若提前放开，别人可以摘除并销毁后继，连锁本身也失效。<p><b>追问　</b>移动 unique_lock 如何完成交接？</p><a href="ch6-08.html" target="_blank" rel="noopener">回看本章第 08 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 27 题"></label><details><summary><i>27</i>删除节点时为何要先释放它自己的锁？</summary><aside>不能销毁仍被锁定的 mutex。先在两锁保护下摘链，再解目标锁，保证没有外部访问后销毁。<p><b>追问　</b>析构时还持有前驱锁有什么风险？</p><a href="ch6-08.html" target="_blank" rel="noopener">回看本章第 08 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 28 题"></label><details><summary><i>28</i>逐节点遍历能提供整体快照吗？</summary><aside>不能天然保证。各段在不同时间观察，头部新插入可能被错过。需要整体同步或版本化协议。<p><b>追问　</b>批量删除中途抛出异常会回滚吗？</p><a href="ch6-08.html" target="_blank" rel="noopener">回看本章第 08 篇 ↗</a></aside></details></article>
+</section>
+<section><h2><span></span>工程验收</h2>
+<article><label><input type="checkbox" aria-label="掌握第 29 题"></label><details><summary><i>29</i>所有任务数量与总和正确，能证明 FIFO 吗？</summary><aside>不能。不同 ID 组合可能有相同总和，顺序也可能错误。逐 ID 查重，另用小历史回放检验顺序。<p><b>追问　</b>重叠请求如何安排候选串行顺序？</p><a href="ch6-09.html" target="_blank" rel="noopener">回看本章第 09 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 30 题"></label><details><summary><i>30</i>TSan 无报警是否足够上线？</summary><aside>它检查运行路径上的数据竞争，无法排除漏通知、死锁或逻辑错误。还要控制交错、测试异常和关停，并单独测性能。<p><b>追问　</b>为什么有界和无界队列不能只比较入队速度？</p><a href="ch6-09.html" target="_blank" rel="noopener">回看本章第 09 篇 ↗</a></aside></details></article>
+</section></main><footer><p id="save">进度仅保存在当前浏览器。模拟面试会打乱全部 30 题，每次显示一题。</p><button id="reset">重置掌握进度</button></footer>
+<script>
+const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)],rows=all('article'),checks=all('input'),key='yunchuan.cxx.ch6.v1';
+let order=[],pos=0,pending=false;
+function store(read=false){
+ try{if(read){const saved=JSON.parse(localStorage.getItem(key)||'[]');checks.forEach((c,i)=>c.checked=saved[i]===true)}
+ else localStorage.setItem(key,JSON.stringify(checks.map(c=>c.checked)))}
+ catch{$('#save').textContent='浏览器存储不可用，进度仅本次有效。'}
+}
+const visible=()=>all('article:not([hidden]) details');
+function caption(){$('#expand').textContent=visible().every(d=>d.open)?'全部收起':'全部展开'}
+function closeAll(){all('details').forEach(d=>d.open=false)}
+function draw(){
+ const mode=order.length>0,n=checks.filter(c=>c.checked).length;
+ $('progress').value=n;$('#score').textContent=n+' / 30 · '+Math.round(n/30*100)+'%';
+ rows.forEach((r,i)=>r.hidden=mode?order[pos]!==i:pending&&checks[i].checked);
+ all('section').forEach(s=>{
+ const a=[...s.querySelectorAll('input')];s.querySelector('span').textContent=a.filter(c=>c.checked).length+' / '+a.length;
+ s.hidden=!s.querySelector('article:not([hidden])')});
+ $('#notice').textContent=!mode&&pending&&n===30?'已完成全部 30 题。再次点击「只看未掌握」可查看全部题目。':'';
+ $('#interview').textContent=mode?'退出模拟面试':'开始模拟面试';
+ $('#filter').hidden=mode;$('#filter').setAttribute('aria-pressed',String(pending));
+ $('#expand').hidden=mode||!visible().length;$('#controls').hidden=!mode;
+ $('#prev').disabled=pos===0;$('#next').textContent=pos===29?'结束面试':'下一题';
+ $('#position').textContent=(pos+1)+' / 30';caption()
+}
+store(true);draw();
+checks.forEach(c=>c.onchange=()=>{store();draw()});
+all('details').forEach(d=>d.ontoggle=caption);
+$('#filter').onclick=()=>{pending=!pending;closeAll();draw()};
+$('#expand').onclick=()=>{const v=visible(),open=v.some(d=>!d.open);v.forEach(d=>d.open=open);caption()};
+$('#interview').onclick=()=>{
+ if(order.length)order=[];
+ else{order=rows.map((_,i)=>i);for(let i=29;i>0;i--){const j=Math.floor(Math.random()*(i+1));[order[i],order[j]]=[order[j],order[i]]}}
+ pos=0;closeAll();draw()
+};
+$('#prev').onclick=()=>{pos--;closeAll();draw()};
+$('#next').onclick=()=>{if(pos===29)return $('#interview').click();pos++;closeAll();draw()};
+$('#reset').onclick=()=>{if(confirm('清除全部 30 题的掌握记录？')){checks.forEach(c=>c.checked=false);store();closeAll();draw()}};
+$('#copy').onclick=async()=>{
+ const text=rows.map((r,i)=>'- ['+(checks[i].checked?'x':' ')+'] '+r.querySelector('summary').textContent.slice(2)).join('\n');
+ try{await navigator.clipboard.writeText(text);$('#notice').textContent='已复制 30 题及勾选状态。'}
+ catch{const box=$('textarea');box.hidden=false;box.value=text;box.select();$('#notice').textContent='请手动复制已选中的清单。'}
+};
+</script></body></html>
