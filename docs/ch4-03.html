@@ -1,0 +1,71 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>后台任务的结果归谁？ · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 04　/　03 OF 09</b><h1>后台任务的结果归谁？</h1><div>§4.2.1–4.2.2 · std::async、future 与 packaged_task</div></header><p>把报价计算交到后台，同时读取账户额度。真正需要等待的是一份计算结果。和 join 只等待线程结束相比，future 让调用者还能取得一个值，或在取值处重新收到异常。</p>
+<h2 id="先理解共享状态">先理解共享状态</h2>
+<pre class="text"><code>提供者                         共享状态                  消费者
+async / packaged_task  ──→   未就绪 → 值或异常   ──→   future&lt;T&gt;
+promise                                                shared_future&lt;T&gt;</code></pre>
+<p><code>valid()</code> 只问句柄是否关联共享状态。<code>wait()</code> 等待就绪但不取值，不把任务异常抛给调用者。<code>get()</code> 会等待、取值或重新抛出异常。观察到就绪的等待与结果发布建立同步关系，完成前的相关写入可见。仍在并发修改的其他对象需要自己的保护协议。</p>
+<h2 id="421-async-启动策略改变了什么">§4.2.1　async 启动策略改变了什么？</h2>
+<div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> price <span class="op">=</span> <span class="bu">std::</span>async<span class="op">(</span><span class="bu">std::</span>launch::async<span class="op">,</span> compute_price<span class="op">,</span> quote<span class="op">);</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> limit <span class="op">=</span> read_limit<span class="op">();</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> result <span class="op">=</span> price<span class="op">.</span>get<span class="op">();</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>check<span class="op">(</span>limit<span class="op">,</span> result<span class="op">);</span></span></code></pre></div>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>策略</th>
+<th>在哪里执行</th>
+<th>工程影响</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>launch::async</td>
+<td>按新执行线程的语义启动</td>
+<td>若无法按要求启动可能抛 system_error，不能当成有界线程池</td>
+</tr>
+<tr class="even">
+<td>launch::deferred</td>
+<td>首次非定时等待者所在的线程执行</td>
+<td>如果没有这样的等待，函数可能根本不执行</td>
+</tr>
+<tr class="odd">
+<td>省略策略</td>
+<td>允许实现选择 async 或 deferred</td>
+<td>写成异步接口不保证实际并行</td>
+</tr>
+</tbody>
+</table></div>
+<p>deferred 任务上的 wait_for(0ms) 返回 deferred；只轮询永远不会启动它。需要执行时显式 wait 或 get。若调用者持锁等待，而延迟任务也要获取这把锁，就可能把任务带进错误的上下文。</p>
+<h3 id="参数是如何跨越作用域的">参数是如何跨越作用域的？</h3>
+<p>C++17 中，函数与实参通常按衰减后的副本保存。传左值常发生复制，传 move-only 对象要显式移动。调用成员函数可写 <code>std::async(std::launch::async, &amp;Pricer::run, &amp;p, input)</code>。复制指针没有延长 p 的寿命。<code>std::ref(x)</code> 也只是显式借用，必须保证等待完成前 x 仍存活，并处理并发访问。捕获 this 同样需要审查。</p>
+<h3 id="两次异步调用为什么可能串行">两次异步调用，为什么可能串行？</h3>
+<div class="sourceCode" id="cb3"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co">// 反例，两个临时 future 各自在分号处销毁</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>async<span class="op">(</span><span class="bu">std::</span>launch::async<span class="op">,</span> task_a<span class="op">);</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>async<span class="op">(</span><span class="bu">std::</span>launch::async<span class="op">,</span> task_b<span class="op">);</span></span></code></pre></div>
+<p>在 async 策略下，最后一个释放尚未完成的异步共享状态的句柄可能等待关联线程完成。第一行就可能把第二行挡住。保留两个 future，先启动，再分别 get。普通 promise 或 packaged_task 返回的 future 没有这种隐式线程回收机制。</p>
+<p>更隐蔽的错误是持有任务所需的 mutex 时销毁最后一个 async 句柄。检查对象的逆序析构，以及异常提前返回时谁仍持锁。即使从未显式 wait，也可能形成等待环。</p>
+<h2 id="422-packaged_task-把执行权交给调度器">§4.2.2　packaged_task 把执行权交给调度器</h2>
+<div class="sourceCode" id="cb4"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>packaged_task<span class="op">&lt;</span><span class="dt">int</span><span class="op">(</span><span class="dt">int</span><span class="op">)&gt;</span> task<span class="op">([](</span><span class="dt">int</span> n<span class="op">)</span> <span class="op">{</span> <span class="cf">return</span> n <span class="op">*</span> n<span class="op">;</span> <span class="op">});</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> result <span class="op">=</span> task<span class="op">.</span>get_future<span class="op">();</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>thread worker<span class="op">(</span><span class="bu">std::</span>move<span class="op">(</span>task<span class="op">),</span> <span class="dv">7</span><span class="op">);</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>worker<span class="op">.</span>join<span class="op">();</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a><span class="ot">assert</span><span class="op">(</span>result<span class="op">.</span>get<span class="op">()</span> <span class="op">==</span> <span class="dv">49</span><span class="op">);</span></span></code></pre></div>
+<p>模板参数是函数签名。task 把一次调用的返回值或异常写进共享状态，谁调用 task、何时调用由你决定。上例的线程由调用者显式 join，不能用 get 替代线程生命周期管理。</p>
+<p><strong>如何把任务送到 GUI 线程？</strong> 多个后台线程把 <code>std::packaged_task&lt;void()&gt;</code> 移入队列，界面线程锁内取走，解锁后再执行。提交方保留 future<void>，用 get 观察执行是否成功。界面线程若同步等待自己队列中尚未执行的任务，就会自锁。交易系统里，必须由指定 session 线程执行的操作也有类似约束。</p>
+<p>下面是提交端的核心片段。假设已有一个同步收件箱 inbox，push 接收移动后的任务，关闭时抛异常，界面线程负责从中取任务并调用。模板中的 F 可以捕获请求参数。</p>
+<div class="sourceCode" id="cb5"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="kw">template</span><span class="op">&lt;</span><span class="kw">class</span> F<span class="op">&gt;</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>future<span class="op">&lt;</span><span class="dt">void</span><span class="op">&gt;</span> post_to_gui<span class="op">(</span>F<span class="op">&amp;&amp;</span> fn<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>packaged_task<span class="op">&lt;</span><span class="dt">void</span><span class="op">()&gt;</span> task<span class="op">(</span><span class="bu">std::</span>forward<span class="op">&lt;</span>F<span class="op">&gt;(</span>fn<span class="op">));</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">auto</span> done <span class="op">=</span> task<span class="op">.</span>get_future<span class="op">();</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>    inbox<span class="op">.</span>push<span class="op">(</span><span class="bu">std::</span>move<span class="op">(</span>task<span class="op">));</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> done<span class="op">;</span></span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<ul>
+<li>packaged_task 可移动、不可复制。C++17 的 std::function 要求可复制目标，不能直接装入捕获了 move-only task 的 lambda。可以直接存同签名的 packaged_task。</li>
+<li>同一共享状态只允许一次 get_future 和一次执行。<code>reset()</code> 给同一个 callable 重新关联新状态，要重新取得 future；不要丢下尚未完成的旧请求。</li>
+<li>若异常发生在任务函数内部，它会被存储；若错误发生在创建任务或入队阶段，则要在提交路径单独处理。</li>
+</ul>
+<p>参考 · <a href="https://eel.is/c++draft/futures.async">async</a> · <a href="https://eel.is/c++draft/futures.task">packaged_task</a> · <a href="https://eel.is/c++draft/futures.state">future 共享状态</a></p>
+<footer><a href="ch4-02.html">← 上一篇</a><a href="chapter4.html">本章目录</a><a href="ch4-04.html">下一篇 →</a></footer></main></body></html>

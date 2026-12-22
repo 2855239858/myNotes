@@ -1,0 +1,100 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>一次性结果、异常与多个等待者 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 04　/　04 OF 09</b><h1>一次性结果、异常与多个等待者</h1><div>§4.2.3–4.2.5 · promise / future / shared_future</div></header><p>收到了网络请求的响应，直到此刻才知道要完成哪一笔工作。没有独立函数可以直接返回这个结果时，promise 允许在回调里手动兑现承诺。</p>
+<h2 id="423-把提交端和完成端分开">§4.2.3　把提交端和完成端分开</h2>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>promise<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> reply<span class="op">;</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> result <span class="op">=</span> reply<span class="op">.</span>get_future<span class="op">();</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>thread io<span class="op">([</span>p <span class="op">=</span> <span class="bu">std::</span>move<span class="op">(</span>reply<span class="op">)]()</span> <span class="at">mutable</span> <span class="op">{</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    <span class="cf">try</span> <span class="op">{</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>        p<span class="op">.</span>set_value<span class="op">(</span>decode_reply<span class="op">());</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span> <span class="cf">catch</span> <span class="op">(...)</span> <span class="op">{</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>        p<span class="op">.</span>set_exception<span class="op">(</span><span class="bu">std::</span>current_exception<span class="op">());</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="op">});</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>io<span class="op">.</span>join<span class="op">();</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> value <span class="op">=</span> result<span class="op">.</span>get<span class="op">();</span></span></code></pre></div>
+<p>示例假定只有一个完成者，持有有效 promise，decode_reply 返回 int。实际连接管理器可以让同一个 I/O 线程服务很多请求：发出前分配请求 ID、登记 promise，读取响应时按 ID 取出并完成。发送完成只证明本地发送步骤完成，交易所的最终响应是另一个事件。</p>
+<p><strong>先登记再发送。</strong> 否则非常快的响应可能在登记之前到达。将 promise 从受保护的表中移动出来再完成，可以缩短锁内时间。超时、断线和响应竞争同一个完成权，详见<a href="ch4-09.html">回报路由案例</a>。</p>
+<h2 id="424-异常也能让状态就绪">§4.2.4　异常也能让状态就绪</h2>
+<p>async 和 packaged_task 自动保存被调用函数逃出的异常。裸 std::thread 的入口若让异常逃逸，会调用 terminate。使用 promise 时在产生异常的线程内捕获，用 <code>std::current_exception()</code> 保存，再用 <code>set_exception</code> 交给等待方。也可用 make_exception_ptr 显式构造失败。传入的 exception_ptr 不能是空指针。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>看到的现象</th>
+<th>原因与处理</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>wait 成功，get 抛异常</td>
+<td>ready 表示有结果可取，结果可以是异常</td>
+</tr>
+<tr class="even">
+<td>broken_promise</td>
+<td>提供者放弃尚未完成的状态，等待者得到 future_error</td>
+</tr>
+<tr class="odd">
+<td>promise_already_satisfied</td>
+<td>同一状态第二次提交值或异常，检查重复回调</td>
+</tr>
+<tr class="even">
+<td>future_already_retrieved</td>
+<td>同一提供者重复获取 future</td>
+</tr>
+<tr class="odd">
+<td>没有共享状态</td>
+<td>默认构造、移动后的源对象或已经消费的 future。先检查 valid，不能依赖所有误用都抛 no_state</td>
+</tr>
+</tbody>
+</table></div>
+<p>按用途还有 future<void> 表示只有完成或失败，future&lt;T&amp;&gt; 借用外部对象，引用目标需要活得足够久。set_value_at_thread_exit 和 set_exception_at_thread_exit 会先存结果，等当前线程退出、线程局部对象销毁后才使状态就绪。长期驻留的线程池 worker 可能迟迟不退出，不能把这个接口当成任务结束回调。</p>
+<h2 id="425-多个线程如何得到同一份结果">§4.2.5　多个线程如何得到同一份结果？</h2>
+<div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>promise<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> p<span class="op">;</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> shared <span class="op">=</span> p<span class="op">.</span>get_future<span class="op">().</span>share<span class="op">();</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> reader <span class="op">=</span> <span class="op">[</span>copy <span class="op">=</span> shared<span class="op">]</span> <span class="op">{</span> <span class="cf">return</span> copy<span class="op">.</span>get<span class="op">()</span> <span class="op">+</span> <span class="dv">1</span><span class="op">;</span> <span class="op">};</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>future<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> a<span class="op">,</span> b<span class="op">;</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="cf">try</span> <span class="op">{</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    a <span class="op">=</span> <span class="bu">std::</span>async<span class="op">(</span><span class="bu">std::</span>launch::async<span class="op">,</span> reader<span class="op">);</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    b <span class="op">=</span> <span class="bu">std::</span>async<span class="op">(</span><span class="bu">std::</span>launch::async<span class="op">,</span> reader<span class="op">);</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span> <span class="cf">catch</span> <span class="op">(...)</span> <span class="op">{</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    p<span class="op">.</span>set_exception<span class="op">(</span><span class="bu">std::</span>current_exception<span class="op">());</span></span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>    <span class="cf">throw</span><span class="op">;</span></span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>p<span class="op">.</span>set_value<span class="op">(</span><span class="dv">41</span><span class="op">);</span></span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> x <span class="op">=</span> a<span class="op">.</span>get<span class="op">();</span></span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> y <span class="op">=</span> b<span class="op">.</span>get<span class="op">();</span></span></code></pre></div>
+<p>若第二次启动失败，必须保证第一个等待者也能退出。例如在启动前把提供者交给独立的生产任务，或在异常路径上显式完成 promise，再回收已启动任务。否则销毁第一个 async 句柄时可能等住尚未完成的 promise。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>特性</th>
+<th>future<T></th>
+<th>shared_future<T></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>句柄</td>
+<td>只能移动</td>
+<td>可复制，建议每个线程持有自己的副本</td>
+</tr>
+<tr class="even">
+<td>读取普通值</td>
+<td>get 返回 T，调用后失去状态，包含异常路径</td>
+<td>get 返回 const T&amp;，可重复读取，也可重复观察异常</td>
+</tr>
+<tr class="odd">
+<td>转为共享</td>
+<td>share 把原句柄状态转走</td>
+<td>不再需要转换</td>
+</tr>
+<tr class="even">
+<td>典型用途</td>
+<td>一份任务结果由一个调用者消费</td>
+<td>多个模块等待同一份静态参数</td>
+</tr>
+</tbody>
+</table></div>
+<p>不要在最后一个 shared_future 销毁后继续使用 get 返回的引用。共享状态不保证 T 内部指针指向的可变对象安全。若需要“每个消费者分别拿走一条任务”，应使用队列；若要“所有人看同一次发布”，shared_future 才合适。</p>
+<p>参考 · <a href="https://eel.is/c++draft/futures.promise">promise</a> · <a href="https://eel.is/c++draft/futures.unique.future">future</a> · <a href="https://eel.is/c++draft/futures.shared.future">shared_future</a></p>
+<footer><a href="ch4-03.html">← 上一篇</a><a href="chapter4.html">本章目录</a><a href="ch4-05.html">下一篇 →</a></footer></main></body></html>

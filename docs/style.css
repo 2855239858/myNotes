@@ -22,3 +22,21 @@ button:hover,button:focus-visible{background:#00675d;color:white}
 .chapter td code{overflow-wrap:anywhere}
 @media(max-width:640px){.jump{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}.jump a{font-size:14px;text-align:center}.chapter h2{font-size:21px}}
 @media print{.jump{position:static}pre{white-space:pre-wrap}.scroll{overflow:visible}}
+
+.feature.four{background:#e7eff6;border-color:#b6cddd;color:#203d57}
+.lab4{background:#edf3ef;border:1px solid #c3d9d0;margin:1.6em 0;border-radius:14px;padding:clamp(14px,3vw,24px);scroll-margin-top:20px}
+.lab4 .modes{margin:8px 0 16px}
+.lab4 button{font-size:15px;margin-right:4px}
+.lab4 button[aria-pressed=true]{background:#00675d;color:white}
+.lab4 button:disabled{opacity:.5;cursor:default;background:white;color:#344}
+.states{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.states>div{background:#173649;color:#b9d5d5;font-size:14px;padding:14px;border-radius:8px}
+.states strong{display:block;font-size:17px;color:white}
+.lab4 label,.lab4 input{display:block;width:100%;margin:.6em 0;accent-color:#00675d}
+.duration{margin:1em 0}
+.duration strong{float:right}
+.track{position:relative;background:#d1dfdf;border-radius:5px;height:18px;overflow:hidden}
+.track div{background:#007568;height:100%}
+.duration+.duration .track div{background:#ad502b}
+.track i{position:absolute;top:0;height:100%;width:2px;background:#fff}
+@media(max-width:460px){.lab4 button{padding:7px 8px;font-size:14px}.states>div{padding:9px}.states strong{font-size:15px}}

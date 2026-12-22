@@ -1,0 +1,93 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>第四章自测 · C++ 并发编程</title>
+<style>
+*{box-sizing:border-box}body{max-width:900px;margin:auto;padding:32px 5% 80px;background:#15191c;color:#edf0ec;font:16px/1.75 system-ui,sans-serif;overflow-wrap:anywhere}small,a,output{color:#81dbc1}small{letter-spacing:2px}header,article,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}h1{font-size:clamp(24px,5vw,34px);margin:16px 0}h2{font-size:20px;margin:36px 0 8px}h2 span{float:right;font:15px monospace;color:#9eb4b1;padding-top:10px}p{color:#c7d0d2;margin:8px 0 14px}progress{width:100%;accent-color:#81dbc1;height:12px}nav{justify-content:flex-start;flex-wrap:wrap;gap:8px}button{cursor:pointer;font:inherit;font-size:14px;border-radius:28px;color:inherit;background:#242b30;border:1px solid #40484f;padding:8px 14px}button:hover,button[aria-pressed=true],#interview{background:#92e2ca;color:#102823}article{border-bottom:1px solid #34393d;align-items:flex-start;gap:4px}details{flex:1;min-width:0}summary{display:flex;cursor:pointer;align-items:baseline;padding:17px 0;gap:10px;list-style:none}summary::-webkit-details-marker{display:none}summary:after{content:'＋';margin-left:auto;color:#81dbc1}details[open] summary:after{content:'−'}summary:hover{color:#92e2ca}i{font:13px monospace;color:#98acae}label{padding:19px 9px 12px 0;cursor:pointer;display:flex}input{margin:0;appearance:none;border:1px solid #819397;width:22px;height:22px;border-radius:50%;cursor:pointer}input:checked{background:#81dbc1;border-color:#81dbc1}input:checked:after{content:'✓';color:#14221f;display:block;text-align:center;font-weight:bold}aside{background:#20292c;padding:18px;border-radius:10px;margin-bottom:18px;border-left:3px solid #81dbc1}aside a{font-size:14px}b{color:#efbb87}output{white-space:nowrap;font-variant-numeric:tabular-nums}footer{margin-top:30px}textarea{width:100%;height:220px} [hidden]{display:none!important}@media(max-width:520px){body{padding-top:18px}summary{gap:6px}nav{gap:6px}button{padding:7px 10px}aside{margin-left:-34px}}
+</style><body>
+<header><small>C++ CONCURRENCY IN ACTION</small><a href="chapter4.html">第四章目录 ↗</a></header>
+<div class="line"><h1>第四章 · 掌握进度</h1><output id="score" aria-live="polite">0 / 30</output></div>
+<progress max="30" value="0" aria-label="掌握进度"></progress>
+<p>点击题目查看或隐藏答案。能独立讲清原理并举出实例后，再勾选左侧圆圈。</p>
+<nav><button id="interview">开始模拟面试</button><button id="filter" aria-pressed="false">只看未掌握</button><button id="expand">全部展开</button><button id="copy">复制复习清单</button></nav>
+<p id="notice" role="status"></p><textarea hidden aria-label="复习清单"></textarea>
+<nav id="controls" hidden><button id="prev">上一题</button><output id="position"></output><button id="next">下一题</button></nav>
+<main><section><h2><span></span>条件变量与队列</h2>
+<article><label><input type="checkbox" aria-label="掌握第 1 题"></label><details><summary><i>01</i>先通知，消费者后启动，会永远睡下去吗？</summary><aside>通知本身不会保留。若生产者已经在同一互斥协议下把持久谓词设为真，消费者检查时会直接通过。<p><b>追问　</b>把单次 ready 换成多次行情更新，布尔值还能保留条数吗？</p><a href="ch4-01.html" target="_blank" rel="noopener">回看本章第 01 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 2 题"></label><details><summary><i>02</i>wait 为什么要接收 unique_lock？</summary><aside>需要原子地解锁并进入等待，返回前重新加锁。调用者随后仍持锁。<p><b>追问　</b>如果等待时一直占着生产者需要的锁，会发生什么？</p><a href="ch4-01.html" target="_blank" rel="noopener">回看本章第 01 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 3 题"></label><details><summary><i>03</i>已经没有虚假唤醒，还需要 while 吗？</summary><aside>需要。有人可能先取得锁，消费唯一任务并使条件再次变假。<p><b>追问　</b>说明一次 notify_all 后两个消费者竞争的交错。</p><a href="ch4-01.html" target="_blank" rel="noopener">回看本章第 01 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 4 题"></label><details><summary><i>04</i>ready 改为 atomic，能否直接绕过等待者的 mutex？</summary><aside>一般不行。条件检查与进入等待间仍可能发生状态改变和通知。<p><b>追问　</b>区分 atomic::wait 等待值变化和条件变量等待复合谓词。</p><a href="ch4-01.html" target="_blank" rel="noopener">回看本章第 01 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 5 题"></label><details><summary><i>05</i>notify_one 会挑选谓词为真的人吗？</summary><aside>不会检查业务谓词。等待条件不同的线程可能被错误唤醒。<p><b>追问　</b>为什么有界队列适合分开维护数据和空间两个条件变量？</p><a href="ch4-01.html" target="_blank" rel="noopener">回看本章第 01 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 6 题"></label><details><summary><i>06</i>关闭一个已满的有界队列应该唤醒谁？</summary><aside>在锁内记录关闭，同时唤醒生产者和消费者，约定拒绝新写入并允许排空。<p><b>追问　</b>为什么只 notify_all 不改变状态仍可能卡死？</p><a href="ch4-02.html" target="_blank" rel="noopener">回看本章第 02 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 7 题"></label><details><summary><i>07</i>队首元素复制失败，为什么队列还可能停住？</summary><aside>元素仍在但唯一唤醒被失败者用掉，其他线程可能仍在睡眠。<p><b>追问　</b>如何用指针转移或通知交接保证进展？</p><a href="ch4-02.html" target="_blank" rel="noopener">回看本章第 02 篇 ↗</a></aside></details></article>
+</section>
+<section><h2><span></span>一次性事件</h2>
+<article><label><input type="checkbox" aria-label="掌握第 8 题"></label><details><summary><i>08</i>future.valid() 为真能证明什么？</summary><aside>只说明有关联共享状态。可能还在运行、已失败或正等待延迟执行。<p><b>追问　</b>如何非阻塞地区分 ready、timeout 和 deferred？</p><a href="ch4-03.html" target="_blank" rel="noopener">回看本章第 03 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 9 题"></label><details><summary><i>09</i>wait 和 get 对任务异常的行为有何区别？</summary><aside>wait 只等就绪。get 读取值或重抛保存的异常，普通 future 之后失效。<p><b>追问　</b>重复读取应该改用什么类型？</p><a href="ch4-03.html" target="_blank" rel="noopener">回看本章第 03 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 10 题"></label><details><summary><i>10</i>两次 launch::async 调用为什么可能串行？</summary><aside>若返回的临时 future 被立即销毁，最后释放异步状态时可能等待线程结束。<p><b>追问　</b>最后一个句柄在持锁时析构会产生什么依赖？</p><a href="ch4-03.html" target="_blank" rel="noopener">回看本章第 03 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 11 题"></label><details><summary><i>11</i>默认 async 能保证后台工作已经启动吗？</summary><aside>不能。实现可以选择 deferred，直到第一次非定时等待才在等待线程中执行。<p><b>追问　</b>为什么只轮询 wait_for(0ms) 可能永远没有进展？</p><a href="ch4-03.html" target="_blank" rel="noopener">回看本章第 03 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 12 题"></label><details><summary><i>12</i>packaged_task 与 async 应该怎样选？</summary><aside>需要自己控制任务在哪个线程和什么时候执行时用 packaged_task。async 由策略决定执行。<p><b>追问　</b>为何 GUI 线程不应等待自己队列里的任务？</p><a href="ch4-03.html" target="_blank" rel="noopener">回看本章第 03 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 13 题"></label><details><summary><i>13</i>promise 的提供者被销毁时，等待者会怎样？</summary><aside>若尚未兑现而放弃共享状态，future 将就绪并在 get 时抛出 broken_promise 对应的 future_error。<p><b>追问　</b>提供者一直存活却忘记兑现会怎样？</p><a href="ch4-04.html" target="_blank" rel="noopener">回看本章第 04 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 14 题"></label><details><summary><i>14</i>同一 promise 收到两次结果会怎样？</summary><aside>第二次满足同一状态会抛 promise_already_satisfied 对应的 future_error。<p><b>追问　</b>怎样让超时和响应只有一个完成者？</p><a href="ch4-04.html" target="_blank" rel="noopener">回看本章第 04 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 15 题"></label><details><summary><i>15</i>如何让来自裸线程的异常由调用者处理？</summary><aside>在线程入口捕获，再把 current_exception 交给有效 promise 的 set_exception，等待者通过 get 重抛。<p><b>追问　</b>如果异常直接逃出线程入口会怎样？</p><a href="ch4-04.html" target="_blank" rel="noopener">回看本章第 04 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 16 题"></label><details><summary><i>16</i>shared_future 可以安全地把结果引用永久交给调用者吗？</summary><aside>不能。普通 T 的 get 返回 const T&amp;，必须保证共享状态仍存活，内部可变数据也有同步要求。<p><b>追问　</b>每个消费者为什么应持有自己的共享句柄？</p><a href="ch4-04.html" target="_blank" rel="noopener">回看本章第 04 篇 ↗</a></aside></details></article>
+</section>
+<section><h2><span></span>时间预算</h2>
+<article><label><input type="checkbox" aria-label="掌握第 17 题"></label><details><summary><i>17</i>为什么用 steady_clock 计算请求延迟？</summary><aside>单调时间适合测间隔，system_clock 可能被校时，high_resolution_clock 未必单调。<p><b>追问　</b>不同主机的 steady_clock 时间戳能直接相减吗？</p><a href="ch4-05.html" target="_blank" rel="noopener">回看本章第 05 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 18 题"></label><details><summary><i>18</i>1250 ms 转为整数秒会发生什么？</summary><aside>duration_cast 向零截断为 1 秒。需要向上取整时可用 chrono::ceil。<p><b>追问　</b>不足 1 ms 的预算被截断为 0 后可能出现什么循环？</p><a href="ch4-05.html" target="_blank" rel="noopener">回看本章第 05 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 19 题"></label><details><summary><i>19</i>每次虚假唤醒都执行 wait_for(100ms) 有什么问题？</summary><aside>手写循环会不断刷新预算。用一次带谓词的 wait_for 或复用固定 deadline。<p><b>追问　</b>如果排队也要计入预算，截止点应该在哪里创建？</p><a href="ch4-05.html" target="_blank" rel="noopener">回看本章第 05 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 20 题"></label><details><summary><i>20</i>无谓词 wait_until 返回 no_timeout 说明业务完成了吗？</summary><aside>不能证明，可能被通知或虚假唤醒。必须持锁检查条件。<p><b>追问　</b>谓词版返回 true 能否证明在截止点前已经完成？</p><a href="ch4-05.html" target="_blank" rel="noopener">回看本章第 05 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 21 题"></label><details><summary><i>21</i>future 等待超时能取消后台任务吗？</summary><aside>不能。后台仍可能继续，最后一个 async 句柄析构还可能等待。<p><b>追问　</b>怎样把放弃等待、请求停止与资源回收分开？</p><a href="ch4-05.html" target="_blank" rel="noopener">回看本章第 05 篇 ↗</a></aside></details></article>
+</section>
+<section><h2><span></span>任务编排与阶段同步</h2>
+<article><label><input type="checkbox" aria-label="掌握第 22 题"></label><details><summary><i>22</i>并行快排的左右分支何时可以独立执行？</summary><aside>分区后各自拥有互不冲突的数据时。先启动一支，计算另一支，合并时再取值。<p><b>追问　</b>如何避免递归创建过量线程？</p><a href="ch4-06.html" target="_blank" rel="noopener">回看本章第 06 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 23 题"></label><details><summary><i>23</i>状态机收到上一会话的迟到批准，能否直接采用？</summary><aside>要核对会话和请求标识，再按业务处理旧授权或补偿。不能应用到当前会话。<p><b>追问　</b>取消操作与授权同时发生，谁记录最终结果？</p><a href="ch4-06.html" target="_blank" rel="noopener">回看本章第 06 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 24 题"></label><details><summary><i>24</i>实验版 then 回调为什么接收前置 future？</summary><aside>前一步就绪时可能保存了异常，回调可取值、恢复或将异常继续传播。<p><b>追问　</b>为什么不能假定一定切换到 UI 线程？</p><a href="ch4-07.html" target="_blank" rel="noopener">回看本章第 07 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 25 题"></label><details><summary><i>25</i>when_all 就绪是否表示所有分片成功？</summary><aside>只保证都已就绪。结果集合中每份 future 仍可能保存异常。<p><b>追问　</b>怎样避免第一个异常掩盖其余错误？</p><a href="ch4-07.html" target="_blank" rel="noopener">回看本章第 07 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 26 题"></label><details><summary><i>26</i>when_any 等到的是第一个成功结果吗？</summary><aside>最先就绪的候选也可能失败或无效。仍要过滤，并安排其他任务退出或回收。<p><b>追问　</b>如果多个候选已就绪，能否从索引推出精确先后？</p><a href="ch4-07.html" target="_blank" rel="noopener">回看本章第 07 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 27 题"></label><details><summary><i>27</i>latch 和 barrier 在复用方面有什么区别？</summary><aside>latch 归零一次后不能重置，barrier 每阶段完成后进入下一轮。<p><b>追问　</b>一名工作线程可以对同一个 latch 递减多次吗？</p><a href="ch4-08.html" target="_blank" rel="noopener">回看本章第 08 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 28 题"></label><details><summary><i>28</i>为什么每轮一次 barrier 仍可能导致数据竞争？</summary><aside>放行后下一轮写入可能和上轮读者冲突。完成函数、第二道屏障或双缓冲可保护读取窗口。<p><b>追问　</b>完成函数为什么不应依赖固定线程身份？</p><a href="ch4-08.html" target="_blank" rel="noopener">回看本章第 08 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 29 题"></label><details><summary><i>29</i>arrive_and_drop 会影响哪几轮？</summary><aside>为本轮贡献一次到达，并减少后续轮次的预期计数。它不能任意增加下一轮人数。<p><b>追问　</b>它与实验版 flex_barrier 的策略有何差异？</p><a href="ch4-08.html" target="_blank" rel="noopener">回看本章第 08 篇 ↗</a></aside></details></article>
+<article><label><input type="checkbox" aria-label="掌握第 30 题"></label><details><summary><i>30</i>超时方已返回，101 ms 到达的有效成交还能丢弃吗？</summary><aside>不能。本地等待结束不等于订单业务结束。按关联、排序、去重规则将成交交给状态机。<p><b>追问　</b>若回调已移走 promise 但尚未设值，谁仍有权完成？</p><a href="ch4-09.html" target="_blank" rel="noopener">回看本章第 09 篇 ↗</a></aside></details></article>
+</section></main><footer><p id="save">进度仅保存在当前浏览器。模拟面试会打乱全部 30 题，每次显示一题。</p><button id="reset">重置掌握进度</button></footer>
+<script>
+const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)],rows=all('article'),checks=all('input'),key='yunchuan.cxx.ch4.v1';
+let order=[],pos=0,pending=false;
+function store(read=false){
+ try{if(read){const saved=JSON.parse(localStorage.getItem(key)||'[]');checks.forEach((c,i)=>c.checked=saved[i]===true)}
+ else localStorage.setItem(key,JSON.stringify(checks.map(c=>c.checked)))}
+ catch{$('#save').textContent='浏览器存储不可用，进度仅本次有效。'}
+}
+const visible=()=>all('article:not([hidden]) details');
+function caption(){$('#expand').textContent=visible().every(d=>d.open)?'全部收起':'全部展开'}
+function closeAll(){all('details').forEach(d=>d.open=false)}
+function draw(){
+ const mode=order.length>0,n=checks.filter(c=>c.checked).length;
+ $('progress').value=n;$('#score').textContent=n+' / 30 · '+Math.round(n/30*100)+'%';
+ rows.forEach((r,i)=>r.hidden=mode?order[pos]!==i:pending&&checks[i].checked);
+ all('section').forEach(s=>{
+ const a=[...s.querySelectorAll('input')];s.querySelector('span').textContent=a.filter(c=>c.checked).length+' / '+a.length;
+ s.hidden=!s.querySelector('article:not([hidden])')});
+ $('#notice').textContent=!mode&&pending&&n===30?'已完成全部 30 题。再次点击「只看未掌握」可查看全部题目。':'';
+ $('#interview').textContent=mode?'退出模拟面试':'开始模拟面试';
+ $('#filter').hidden=mode;$('#filter').setAttribute('aria-pressed',String(pending));
+ $('#expand').hidden=mode||!visible().length;$('#controls').hidden=!mode;
+ $('#prev').disabled=pos===0;$('#next').textContent=pos===29?'结束面试':'下一题';
+ $('#position').textContent=(pos+1)+' / 30';caption()
+}
+store(true);draw();
+checks.forEach(c=>c.onchange=()=>{store();draw()});
+all('details').forEach(d=>d.ontoggle=caption);
+$('#filter').onclick=()=>{pending=!pending;closeAll();draw()};
+$('#expand').onclick=()=>{const v=visible(),open=v.some(d=>!d.open);v.forEach(d=>d.open=open);caption()};
+$('#interview').onclick=()=>{
+ if(order.length)order=[];
+ else{order=rows.map((_,i)=>i);for(let i=29;i>0;i--){const j=Math.floor(Math.random()*(i+1));[order[i],order[j]]=[order[j],order[i]]}}
+ pos=0;closeAll();draw()
+};
+$('#prev').onclick=()=>{pos--;closeAll();draw()};
+$('#next').onclick=()=>{if(pos===29)return $('#interview').click();pos++;closeAll();draw()};
+$('#reset').onclick=()=>{if(confirm('清除全部 30 题的掌握记录？')){checks.forEach(c=>c.checked=false);store();closeAll();draw()}};
+$('#copy').onclick=async()=>{
+ const text=rows.map((r,i)=>'- ['+(checks[i].checked?'x':' ')+'] '+r.querySelector('summary').textContent.slice(2)).join('\n');
+ try{await navigator.clipboard.writeText(text);$('#notice').textContent='已复制 30 题及勾选状态。'}
+ catch{const box=$('textarea');box.hidden=false;box.value=text;box.select();$('#notice').textContent='请手动复制已选中的清单。'}
+};
+</script></body></html>

@@ -1,0 +1,60 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>任务完成后，下一步由谁执行？ · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 04　/　07 OF 09</b><h1>任务完成后，下一步由谁执行？</h1><div>§4.4.3–4.4.6 · Continuations / when_all / when_any</div></header><blockquote>
+<p>版本提示：本页讲解第二版引用的 Concurrency TS。示意代码使用实验性 future 语义。C++17、20、23 的 std::future 都没有 then 成员，也没有与本页相同的标准库 future 组合接口。</p>
+</blockquote>
+<h2 id="443-等待还是登记后续动作">§4.4.3　等待还是登记后续动作？</h2>
+<p>假设登录需要先验证身份，再加载用户资料。阻塞式写法在拿到 token 之前占着一个等待线程。continuation（续接任务）先登记依赖关系，等前置结果就绪时再安排后续步骤。登记本身不承诺新建线程，回调也可能很快执行。不要在持有回调所需锁时依赖特定调度方式。</p>
+<pre class="text"><code>// Concurrency TS 风格伪代码
+资料 = 验证身份(凭据).then(已就绪的验证结果 =&gt; {
+    token = 已就绪的验证结果.get()
+    return 异步读取资料(token)
+})</code></pre>
+<p>实验接口把前置 future 交给回调，因此前一步失败时续接也有机会运行。回调可调用 get 观察异常并恢复，或让异常沿结果状态继续传播。普通实验 future 登记 then 后原句柄失效；若回调返回相应的实验 future，接口支持把嵌套结果展平。</p>
+<h2 id="444-链式任务的错误和线程归属">§4.4.4　链式任务的错误和线程归属</h2>
+<pre class="text"><code>校验身份 → 拉取资料 → 生成视图 → 投递到 UI 线程
+   失败 ────────┴─────────┴──→ 统一记录与提示</code></pre>
+<p>在链末端消费最终结果。若中间捕获异常后返回默认值，后续步骤将看到正常值，必须确认业务允许继续。捕获裸 this 时，界面可能在请求完成前已经销毁。可捕获 weak_ptr，在回调内确认仍能取得所有权，并把界面修改投递给 UI 线程。</p>
+<p>用另一个 std::async 包住 f.get() 也能表达先后关系，但可能额外占用一个等待线程。固定大小的线程池尤其要避免所有 worker 都阻塞在尚未执行的前置任务上。</p>
+<h2 id="445-等全部就绪when_all">§4.4.5　等全部就绪：when_all</h2>
+<p>把一组日志分片并行处理，每片返回局部统计。合并需要全部输入。实验版 when_all 的外层 future 就绪后，里面是各个结果句柄，迭代器重载常得到 vector，可变参数重载得到 tuple。结果与输入位置对应。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>分片</th>
+<th>完成时刻</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>A</td>
+<td>12 ms</td>
+<td>17 条</td>
+</tr>
+<tr class="even">
+<td>B</td>
+<td>4 ms</td>
+<td>解析异常</td>
+</tr>
+<tr class="odd">
+<td>C</td>
+<td>9 ms</td>
+<td>21 条</td>
+</tr>
+</tbody>
+</table></div>
+<p>12 ms 时三个状态都已就绪。必须逐项读取才能发现 B 的失败。若希望收集全部错误，不要让第一次异常跳过剩余取值。标准 C++17 可以先启动所有任务，再逐个 get 做汇总。按输入顺序获取不会倒退成串行启动，但可能延迟看到后面早已完成的结果。</p>
+<h2 id="446-等任一个就绪when_any">§4.4.6　等任一个就绪：when_any</h2>
+<p>对于同一批结果，假定聚合器在任务完成前已经登记，最早就绪的是 B。实验接口返回一个带 index 和 futures 的结果对象，仍保留其他任务的句柄。若已有多个就绪，不能拿选中的索引推断严格的历史先后。</p>
+<p><strong>第一个就绪、第一份成功结果、第一份可用结果，是三个条件。</strong> 查找数据时，B 的异常不能获胜，C 的值也可能已过期。继续处理其余候选，直到拿到满足条件的结果、全部失败或预算耗尽。采用剩余集合重组 when_any 或使用完成队列，防止反复选中已就绪的失败项。</p>
+<h3 id="工程替代--完成队列">工程替代 · 完成队列</h3>
+<ol type="1">
+<li>提交前确定任务总数，给每项分配索引。</li>
+<li>worker 成功或失败都向线程安全队列投递一次结果，包含索引和值或 exception_ptr。</li>
+<li>协调者按完成顺序消费。要全部就统计至总数，要首个成功就逐项验证。</li>
+<li>找到答案后按协议请求停止，并让未退出的任务继续持有必要资源。when_any 本身不会取消剩余任务。</li>
+</ol>
+<p>空集合在实验版里有专门语义。when_all 立即得到空集合，when_any 立即得到空集合与无有效候选的索引，不能解引用。工程接口可以更早返回“无候选”。</p>
+<p>参考 · <a href="https://en.cppreference.com/w/cpp/experimental/concurrency">Concurrency TS</a> · <a href="https://en.cppreference.com/w/cpp/experimental/future/then">then</a> · <a href="https://en.cppreference.com/w/cpp/experimental/when_all">when_all</a> · <a href="https://en.cppreference.com/w/cpp/experimental/when_any">when_any</a></p>
+<footer><a href="ch4-06.html">← 上一篇</a><a href="chapter4.html">本章目录</a><a href="ch4-08.html">下一篇 →</a></footer></main></body></html>

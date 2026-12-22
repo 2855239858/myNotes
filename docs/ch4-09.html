@@ -1,0 +1,87 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>一笔请求，三条完成路径 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 04　/　09 OF 09</b><h1>一笔请求，三条完成路径</h1><div>工程案例 · FIX 回报、超时、断线与订单状态机</div></header><p>本地接纳了撤单 R1，调用者最多等 100 ms。第 101 ms 收到对端确认。应该向调用者返回超时，还是把订单标成已撤？这两个问题可以有不同答案，因为<strong>本地等待结果与订单业务状态各有自己的生命周期</strong>。</p>
+<h2 id="把两种状态分开">把两种状态分开</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>对象</th>
+<th>负责回答</th>
+<th>结束条件</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Pending 表中的一次性 promise</td>
+<td>这次本地调用以什么结果结束？</td>
+<td>回报、超时或断线中恰有一方取得完成权</td>
+</tr>
+<tr class="even">
+<td>Order 状态机</td>
+<td>交易场所实际确认了什么？</td>
+<td>按业务协议，持续接收成交、撤销确认、更正等事件</td>
+</tr>
+</tbody>
+</table></div>
+<p>先定义回报到底代表收到消息、接纳请求还是业务已完成。本例只模拟本地等待协议，没有连接交易系统。真实的 FIX 对应字段、请求关联与顺序规则取决于接入协议。</p>
+<h2 id="注册发送竞争完成权">注册、发送、竞争完成权</h2>
+<ol type="1">
+<li>生成不会与迟到回报冲突的请求键。示例用不复用的 int，实际可结合会话代次和业务请求 ID。</li>
+<li><strong>先注册，再发送</strong>。注册时获取 future 并将 promise 移入表中。不要拿着表锁做网络 I/O。</li>
+<li>响应回调和超时处理都尝试在同一把锁下删除记录。只有成功取出节点的一方负责兑现结果。</li>
+<li>断线时在锁内停止接收、交换出全部未完成记录，锁外统一兑现断线结果。新连接使用新一代状态。</li>
+<li>无论等待者是否已离开，业务事件仍按关联、排序、去重和对账规则进入订单状态机。</li>
+</ol>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="dt">bool</span> finish<span class="op">(</span><span class="dt">int</span> id<span class="op">,</span> Reply result<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>map<span class="op">&lt;</span><span class="dt">int</span><span class="op">,</span> <span class="bu">std::</span>promise<span class="op">&lt;</span>Reply<span class="op">&gt;&gt;::</span><span class="dt">node_type</span> node<span class="op">;</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>        <span class="bu">std::</span>lock_guard guard<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>        node <span class="op">=</span> table<span class="op">.</span>extract<span class="op">(</span>id<span class="op">);</span> <span class="co">// C++17，锁内决定谁获得完成权</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(!</span>node<span class="op">)</span> <span class="cf">return</span> <span class="kw">false</span><span class="op">;</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    node<span class="op">.</span>mapped<span class="op">().</span>set_value<span class="op">(</span>result<span class="op">);</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="kw">true</span><span class="op">;</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>为什么不用“先查有没有，再 set_value”？两条路径可能都看到记录，随后第二次兑现会抛 promise_already_satisfied。这里把取得完成权定义为移除表项的瞬间，先取走的一方必须保证最终完成。示例传递简单枚举。若结果构造可能失败，要捕获并传播异常，避免无人再能完成。</p>
+<h2 id="精确推演截止时刻">精确推演截止时刻</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>时间</th>
+<th>动作</th>
+<th>本地 future</th>
+<th>订单侧</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>0 ms</td>
+<td>注册并发出撤单</td>
+<td>未就绪</td>
+<td>PendingCancel</td>
+</tr>
+<tr class="even">
+<td>100 ms</td>
+<td>定时器赢得完成权</td>
+<td>TimedOut</td>
+<td>仍待核对</td>
+</tr>
+<tr class="odd">
+<td>101 ms</td>
+<td>对端确认剩余量已撤销</td>
+<td>保持 TimedOut</td>
+<td>核验关联后更新为 Canceled</td>
+</tr>
+</tbody>
+</table></div>
+<p>另一种交错：99 ms 回调先移除节点，随后被调度器暂停。100 ms 时 wait_until 仍可能返回 timeout，但超时方无法再移除节点。若这时调用 get，就可能等过截止点。配套程序选择“谁先取得完成权就以谁为准”，它不提供硬实时的返回保证。</p>
+<p>若业务要求截止点后调用者立即返回，应将调用方放弃等待与后台清理分离，保留后续可查询的请求 ID。若需要按接收时间裁决，应记录明确来源的时间戳及边界规则。等待线程醒来的时间不能代替报文到达时间。</p>
+<h2 id="失败与关停清单">失败与关停清单</h2>
+<ul>
+<li><strong>确定没有发送</strong>：撤销登记并显式报告发送失败。结果不确定时先对账，不能因为本地超时就重发非幂等命令。</li>
+<li><strong>队列堵塞</strong>：记录入队、出队、发送、接收与完成时间。按端到端预算控制排队，限制在途记录数。</li>
+<li><strong>线程池饥饿</strong>：别让唯一的 I/O 线程等待必须由自己读取才能完成的 future。异步续接或使用独立协调线程。</li>
+<li><strong>对象销毁</strong>：拒绝新请求，关闭队列并唤醒等待者，完成待处理请求，停止回调并 join 使用者，最后销毁表和锁。回调捕获的对象必须活到最后一次访问结束。</li>
+</ul>
+<p><a href="ch4-replies.cpp" download>下载 C++17 回报竞争示例</a> · <a href="supplement.html#cancel">第三章撤单数量不变量</a></p>
+<footer><a href="ch4-08.html">← 上一篇</a><a href="chapter4.html">本章目录</a><a href="chapter4-review.html">30 题自测 →</a></footer></main></body></html>

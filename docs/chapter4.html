@@ -1,0 +1,109 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>第四章 · 并发操作的同步 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 04　/　OVERVIEW</b><h1>第四章 · 并发操作的同步</h1><div>C++ Concurrency in Action · 第二版 / Synchronizing concurrent operations</div></header><p>第三章问的是“谁可以修改订单”。第四章接着问：<strong>订单还没收到回报时，谁应该等待？回报到了，谁负责唤醒？超时、异常和关停时，谁负责让等待结束？</strong></p>
+<p>同一条订单链路会用到几种不同的同步方式。把数据一次次送到下游，用队列。把一个请求的最终结果交给调用者，用 future。多个处理器要进入同一轮计算，用阶段同步。搞清等待对象，才能选对接口。</p>
+<h2>按主题阅读</h2><a href="ch4-01.html"><section><b>01</b><div>条件变量到底在等什么？<small>§4.1.1 · Waiting for a condition with condition variables</small></div>→</section></a><a href="ch4-02.html"><section><b>02</b><div>从线程安全队列到可靠关闭<small>§4.1.2 · Building a thread-safe queue</small></div>→</section></a><a href="ch4-03.html"><section><b>03</b><div>后台任务的结果归谁？<small>§4.2.1–4.2.2 · std::async、future 与 packaged_task</small></div>→</section></a><a href="ch4-04.html"><section><b>04</b><div>一次性结果、异常与多个等待者<small>§4.2.3–4.2.5 · promise / future / shared_future</small></div>→</section></a><a href="ch4-05.html"><section><b>05</b><div>一次等待，只有一份时间预算<small>§4.3.1–4.3.4 · Clocks / durations / time points / timeouts</small></div>→</section></a><a href="ch4-06.html"><section><b>06</b><div>用返回值和消息组织并发<small>§4.4.1–4.4.2 · Functional programming / Message passing</small></div>→</section></a><a href="ch4-07.html"><section><b>07</b><div>任务完成后，下一步由谁执行？<small>§4.4.3–4.4.6 · Continuations / when_all / when_any</small></div>→</section></a><a href="ch4-08.html"><section><b>08</b><div>一次倒计时与多轮会合<small>§4.4.7–4.4.10 · Latch / barrier / flex_barrier</small></div>→</section></a><a href="ch4-09.html"><section><b>09</b><div>一笔请求，三条完成路径<small>工程案例 · FIX 回报、超时、断线与订单状态机</small></div>→</section></a>
+
+<h2 id="一条消息走过四种等待">一条消息走过四种等待</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>原书主线</th>
+<th>订单系统里的问题</th>
+<th>建议先写下的约定</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>§4.1 等一个条件</td>
+<td>worker 没有消息时怎么办？</td>
+<td>队列非空或已关闭才继续，关闭后是否排空</td>
+</tr>
+<tr class="even">
+<td>§4.2 等一次结果</td>
+<td>请求成功、拒绝或抛异常，怎样交给发起者？</td>
+<td>谁拥有 promise，谁可以完成它，结果能读取几次</td>
+</tr>
+<tr class="odd">
+<td>§4.3 限定等待</td>
+<td>100 ms 是每步的期限，还是端到端预算？</td>
+<td>谁创建截止点、过期时谁回收资源</td>
+</tr>
+<tr class="even">
+<td>§4.4 组织依赖</td>
+<td>多路风控何时合并？谁接着执行？</td>
+<td>必须全部成功、任一就绪，还是首个有效结果</td>
+</tr>
+<tr class="odd">
+<td>§4.5 总结</td>
+<td>系统关闭时谁仍在等？</td>
+<td>每条等待路径都要能到达正常或异常出口</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>贯穿案例</strong>　撤单请求先登记 promise，I/O 回调将业务事件送入所属 worker 的队列。调用方等待到统一截止点。若 100 ms 超时，101 ms 才到的有效撤单确认仍然要驱动业务状态。详情见<a href="ch4-09.html">回报与超时竞争</a>。</p>
+<h2 id="选型速查">选型速查</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>需求</th>
+<th>首选工具</th>
+<th>还需回答什么</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>反复等待共享状态</td>
+<td>mutex + condition_variable</td>
+<td>谓词和关闭标记由谁保护？</td>
+</tr>
+<tr class="even">
+<td>启动一次计算并取值</td>
+<td>async + future</td>
+<td>允许 deferred 吗？最后一个句柄在哪里销毁？</td>
+</tr>
+<tr class="odd">
+<td>由指定线程或队列执行任务</td>
+<td>packaged_task</td>
+<td>谁调度执行？任务被丢弃怎么办？</td>
+</tr>
+<tr class="even">
+<td>外部事件兑现一次结果</td>
+<td>promise + future</td>
+<td>如何处理重复、异常与失联？</td>
+</tr>
+<tr class="odd">
+<td>多个消费者观察同一次结果</td>
+<td>shared_future</td>
+<td>每人是否保留副本？返回引用能活多久？</td>
+</tr>
+<tr class="even">
+<td>一次性到齐</td>
+<td>C++20 latch</td>
+<td>失败者会递减吗？</td>
+</tr>
+<tr class="odd">
+<td>多轮共同推进</td>
+<td>C++20 barrier</td>
+<td>谁到达、谁退出、谁做阶段汇总？</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>和第三章对照。</strong> call_once 解决“谁负责成功初始化一次”，latch 解决“多份工作是否全部完成”。mutex 保护临界区，condition_variable 让持锁者能在条件不成立时暂时交出锁。共享指针延长对象寿命，shared_future 共享一次计算的就绪状态，两者都不会自动保护结果内部的可变字段。</p>
+<h2 id="版本边界">版本边界</h2>
+<p>原书 §4.4.3–4.4.10 介绍了 Concurrency TS。本站把实验接口与正式标准分开说明。代码片段默认 C++17，省略头文件和上下文。latch 与 barrier 的可运行示例采用 C++20。实验版 then、when_all、when_any 和 flex_barrier 不属于标准 C++17/20/23 的 std::future 接口。</p>
+<h2 id="三个可运行的实验">三个可运行的实验</h2>
+<p>下载源码，在支持相应标准的 GCC 环境分别编译，保留断言。</p>
+<ul>
+<li><a href="ch4-sync.cpp" download>ch4-sync.cpp</a> · 检查 1000 个任务 ID 是否恰好取出一次、关闭与排空、延迟执行、任务异常、broken_promise 和多读者。</li>
+<li><a href="ch4-replies.cpp" download>ch4-replies.cpp</a> · 模拟迟到回报、100 轮响应与超时竞争、断线清理，无真实网络请求。</li>
+<li><a href="ch4-phases.cpp" download>ch4-phases.cpp</a> · 用 latch 协调启动，用 barrier 汇总两轮结果，期望依次得到 6 和 12。</li>
+</ul>
+<div class="sourceCode" id="cb1"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">g++</span> <span class="at">-std</span><span class="op">=</span>c++17 <span class="at">-O2</span> <span class="at">-pthread</span> ch4-sync.cpp <span class="at">-o</span> sync-demo <span class="kw">&amp;&amp;</span> <span class="ex">./sync-demo</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="ex">g++</span> <span class="at">-std</span><span class="op">=</span>c++17 <span class="at">-O2</span> <span class="at">-pthread</span> ch4-replies.cpp <span class="at">-o</span> replies <span class="kw">&amp;&amp;</span> <span class="ex">./replies</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="ex">g++</span> <span class="at">-std</span><span class="op">=</span>c++20 <span class="at">-O2</span> <span class="at">-pthread</span> ch4-phases.cpp <span class="at">-o</span> phases <span class="kw">&amp;&amp;</span> <span class="ex">./phases</span></span></code></pre></div>
+<h2 id="45-复习时先画一条失败路径">§4.5　复习时先画一条失败路径</h2>
+<p>拿一张纸，写下等待者、能让它继续的状态、更新者、同步边和对象寿命。再分别假设生产者抛异常、队列已满、回报晚到、线程池耗尽、服务关闭。只要有一种情况会让某个等待者永远睡下去，协议就还不完整。</p>
+<p><a href="chapter4-review.html">30 题自测与随机面试</a> · <a href="chapter3.html">回看第三章</a></p>
+<p>章节结构依据 <a href="https://www.manning.com/books/c-plus-plus-concurrency-in-action-second-edition">Manning 第二版目录</a> 与 <a href="https://livebook.manning.com/book/c-plus-plus-concurrency-in-action-second-edition/chapter-4">第四章介绍</a>。这是按章节组织的中文学习笔记，例程重新编写。可关闭的有界队列、订单回报与现代 C++ 对照属于工程补充。标准语义可查阅 <a href="https://eel.is/c++draft/thread">C++ 工作草案</a> 与 <a href="https://en.cppreference.com/w/cpp/experimental/concurrency">Concurrency TS 接口索引</a>。</p>
+<footer><a href="chapter3.html">← 第三章</a><a href="ch4-01.html">开始阅读 →</a></footer></main></body></html>

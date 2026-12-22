@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>递归锁与不变量 · myNotes</title><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">总览</a>　<a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">第三章</a>　<a href="chapter4.html">第四章</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
 <main><header><b>CHAPTER 03　/　08 OF 22</b><h1>递归锁与不变量</h1><div>§3.3.3 · Recursive locking</div></header><p>同一线程重复获取普通 mutex 会违反前置条件，可能表现为自死锁。recursive_mutex 允许持有者再次进入，每次成功获取都要配对释放。计数从 0 → 1 → 2 → 1 → 0，只有最后一次解锁才让其他线程有机会取得锁。递归上限未指定，到达上限后 lock 抛 system_error，try_lock 返回 false。</p>
 <h2 id="为什么锁拿到了断言却失败了">为什么锁拿到了，断言却失败了？</h2>
 <p>假设库存总数保持 100，始终应有 available + reserved == 100。下面的例子故意在更新中途调用公开检查函数。</p>

@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>用 TSan 和 perf 排查问题 · myNotes</title><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">总览</a>　<a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">第三章</a>　<a href="chapter4.html">第四章</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
 <main><header><b>CHAPTER 03　/　21 OF 22</b><h1>用 TSan 和 perf 排查问题</h1><div>诊断工具 · 从可复现的数据竞争到缓存热点</div></header><p>如果偶尔少计一次，先查正确性。如果结果正确但加线程变慢，再做性能分析。两类实验要用不同的构建。</p>
 <h2 id="一个最小的-tsan-实验">一个最小的 TSan 实验</h2>
 <p>将下面程序保存为 main.cpp。它故意让两个线程无同步地修改普通整数。即使偶尔打印出 200000，程序也有未定义行为。</p>

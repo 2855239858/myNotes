@@ -1,0 +1,56 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>第四章自测 · C++ 并发编程</title>
+<style>
+*{box-sizing:border-box}body{max-width:900px;margin:auto;padding:32px 5% 80px;background:#15191c;color:#edf0ec;font:16px/1.75 system-ui,sans-serif;overflow-wrap:anywhere}small,a,output{color:#81dbc1}small{letter-spacing:2px}header,article,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}h1{font-size:clamp(24px,5vw,34px);margin:16px 0}h2{font-size:20px;margin:36px 0 8px}h2 span{float:right;font:15px monospace;color:#9eb4b1;padding-top:10px}p{color:#c7d0d2;margin:8px 0 14px}progress{width:100%;accent-color:#81dbc1;height:12px}nav{justify-content:flex-start;flex-wrap:wrap;gap:8px}button{cursor:pointer;font:inherit;font-size:14px;border-radius:28px;color:inherit;background:#242b30;border:1px solid #40484f;padding:8px 14px}button:hover,button[aria-pressed=true],#interview{background:#92e2ca;color:#102823}article{border-bottom:1px solid #34393d;align-items:flex-start;gap:4px}details{flex:1;min-width:0}summary{display:flex;cursor:pointer;align-items:baseline;padding:17px 0;gap:10px;list-style:none}summary::-webkit-details-marker{display:none}summary:after{content:'＋';margin-left:auto;color:#81dbc1}details[open] summary:after{content:'−'}summary:hover{color:#92e2ca}i{font:13px monospace;color:#98acae}label{padding:19px 9px 12px 0;cursor:pointer;display:flex}input{margin:0;appearance:none;border:1px solid #819397;width:22px;height:22px;border-radius:50%;cursor:pointer}input:checked{background:#81dbc1;border-color:#81dbc1}input:checked:after{content:'✓';color:#14221f;display:block;text-align:center;font-weight:bold}aside{background:#20292c;padding:18px;border-radius:10px;margin-bottom:18px;border-left:3px solid #81dbc1}aside a{font-size:14px}b{color:#efbb87}output{white-space:nowrap;font-variant-numeric:tabular-nums}footer{margin-top:30px}textarea{width:100%;height:220px} [hidden]{display:none!important}@media(max-width:520px){body{padding-top:18px}summary{gap:6px}nav{gap:6px}button{padding:7px 10px}aside{margin-left:-34px}}
+</style><body>
+<header><small>C++ CONCURRENCY IN ACTION</small><a href="chapter4.html">第四章目录 ↗</a></header>
+<div class="line"><h1>第四章 · 掌握进度</h1><output id="score" aria-live="polite">0 / 30</output></div>
+<progress max="30" value="0" aria-label="掌握进度"></progress>
+<p>点击题目查看或隐藏答案。能独立讲清原理并举出实例后，再勾选左侧圆圈。</p>
+<nav><button id="interview">开始模拟面试</button><button id="filter" aria-pressed="false">只看未掌握</button><button id="expand">全部展开</button><button id="copy">复制复习清单</button></nav>
+<p id="notice" role="status"></p><textarea hidden aria-label="复习清单"></textarea>
+<nav id="controls" hidden><button id="prev">上一题</button><output id="position"></output><button id="next">下一题</button></nav>
+<main><!-- questions --></main><footer><p id="save">进度仅保存在当前浏览器。模拟面试会打乱全部 30 题，每次显示一题。</p><button id="reset">重置掌握进度</button></footer>
+<script>
+const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)],rows=all('article'),checks=all('input'),key='yunchuan.cxx.ch4.v1';
+let order=[],pos=0,pending=false;
+function store(read=false){
+ try{if(read){const saved=JSON.parse(localStorage.getItem(key)||'[]');checks.forEach((c,i)=>c.checked=saved[i]===true)}
+ else localStorage.setItem(key,JSON.stringify(checks.map(c=>c.checked)))}
+ catch{$('#save').textContent='浏览器存储不可用，进度仅本次有效。'}
+}
+const visible=()=>all('article:not([hidden]) details');
+function caption(){$('#expand').textContent=visible().every(d=>d.open)?'全部收起':'全部展开'}
+function closeAll(){all('details').forEach(d=>d.open=false)}
+function draw(){
+ const mode=order.length>0,n=checks.filter(c=>c.checked).length;
+ $('progress').value=n;$('#score').textContent=n+' / 30 · '+Math.round(n/30*100)+'%';
+ rows.forEach((r,i)=>r.hidden=mode?order[pos]!==i:pending&&checks[i].checked);
+ all('section').forEach(s=>{
+ const a=[...s.querySelectorAll('input')];s.querySelector('span').textContent=a.filter(c=>c.checked).length+' / '+a.length;
+ s.hidden=!s.querySelector('article:not([hidden])')});
+ $('#notice').textContent=!mode&&pending&&n===30?'已完成全部 30 题。再次点击「只看未掌握」可查看全部题目。':'';
+ $('#interview').textContent=mode?'退出模拟面试':'开始模拟面试';
+ $('#filter').hidden=mode;$('#filter').setAttribute('aria-pressed',String(pending));
+ $('#expand').hidden=mode||!visible().length;$('#controls').hidden=!mode;
+ $('#prev').disabled=pos===0;$('#next').textContent=pos===29?'结束面试':'下一题';
+ $('#position').textContent=(pos+1)+' / 30';caption()
+}
+store(true);draw();
+checks.forEach(c=>c.onchange=()=>{store();draw()});
+all('details').forEach(d=>d.ontoggle=caption);
+$('#filter').onclick=()=>{pending=!pending;closeAll();draw()};
+$('#expand').onclick=()=>{const v=visible(),open=v.some(d=>!d.open);v.forEach(d=>d.open=open);caption()};
+$('#interview').onclick=()=>{
+ if(order.length)order=[];
+ else{order=rows.map((_,i)=>i);for(let i=29;i>0;i--){const j=Math.floor(Math.random()*(i+1));[order[i],order[j]]=[order[j],order[i]]}}
+ pos=0;closeAll();draw()
+};
+$('#prev').onclick=()=>{pos--;closeAll();draw()};
+$('#next').onclick=()=>{if(pos===29)return $('#interview').click();pos++;closeAll();draw()};
+$('#reset').onclick=()=>{if(confirm('清除全部 30 题的掌握记录？')){checks.forEach(c=>c.checked=false);store();closeAll();draw()}};
+$('#copy').onclick=async()=>{
+ const text=rows.map((r,i)=>'- ['+(checks[i].checked?'x':' ')+'] '+r.querySelector('summary').textContent.slice(2)).join('\n');
+ try{await navigator.clipboard.writeText(text);$('#notice').textContent='已复制 30 题及勾选状态。'}
+ catch{const box=$('textarea');box.hidden=false;box.value=text;box.select();$('#notice').textContent='请手动复制已选中的清单。'}
+};
+</script></body></html>

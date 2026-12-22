@@ -1,4 +1,10 @@
-# myNotes · 共享数据与同步
+# myNotes · C++ Concurrency in Action 第二版
+
+## [第四章 · 并发操作的同步](chapter4/README.md)
+
+[在线精读](https://notes.yunchuan.dev/chapter4.html) · [30 题自测](https://notes.yunchuan.dev/chapter4-review.html)
+
+## 第三章 · 共享数据与同步
 
 [线程 ID 与订单状态机](supplement.md) · [在线阅读](https://notes.yunchuan.dev/) · [第三章总览](chapter3.md) · [配套 C++17 示例](docs/chapter3-examples.cpp) · C++ Concurrency in Action 第二版，第三章。示例默认 C++17，片段省略部分头文件、业务类型和上下文。
 
@@ -27,4 +33,4 @@
 
 ## 更新网站
 
-修改 chapter3.md 或 notes 中的 Markdown 后，使用 Python 3 和 Pandoc 运行 `python3 build.py`，将原稿与 docs 一起提交。
+修改 chapter3.md、notes 或 chapter4 中的笔记后，使用 Python 3 和 Pandoc 运行 `python3 build.py`，将原稿与 docs 一起提交。

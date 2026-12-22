@@ -1,0 +1,60 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>一次倒计时与多轮会合 · myNotes</title><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<main><header><b>CHAPTER 04　/　08 OF 09</b><h1>一次倒计时与多轮会合</h1><div>§4.4.7–4.4.10 · Latch / barrier / flex_barrier</div></header><p>四个 worker 都要加载自己的参数。启动时主线程只关心“所有分片是否已经准备好”；多轮批处理时，每个 worker 还要等同一轮的其他人完成，才能使用本轮全局结果。两者对应不同的同步协议。</p>
+<h2 id="447-先把书里的实验接口和当前标准分开">§4.4.7　先把书里的实验接口和当前标准分开</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>原书 Concurrency TS</th>
+<th>标准 C++20</th>
+<th>迁移注意</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>experimental::latch</td>
+<td>std::latch，头文件 <code>&lt;latch&gt;</code></td>
+<td>实验版 count_down_and_wait 对应标准版 arrive_and_wait</td>
+</tr>
+<tr class="even">
+<td>experimental::barrier</td>
+<td>std::barrier，头文件 <code>&lt;barrier&gt;</code></td>
+<td>标准版还支持完成函数及拆分 arrive 和 wait</td>
+</tr>
+<tr class="odd">
+<td>experimental::flex_barrier</td>
+<td>无同名标准类型</td>
+<td>完成函数的返回值不能任意重设下一轮人数</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="448-latch-的计数归零只有一次">§4.4.8　latch 的计数归零只有一次</h2>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>latch loaded<span class="op">{</span><span class="dv">2</span><span class="op">};</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>array<span class="op">&lt;</span><span class="dt">int</span><span class="op">,</span> <span class="dv">2</span><span class="op">&gt;</span> data<span class="op">{};</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>jthread a<span class="op">([&amp;]</span> <span class="op">{</span> data<span class="op">[</span><span class="dv">0</span><span class="op">]</span> <span class="op">=</span> <span class="dv">12</span><span class="op">;</span> loaded<span class="op">.</span>count_down<span class="op">();</span> <span class="op">});</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>jthread b<span class="op">([&amp;]</span> <span class="op">{</span> data<span class="op">[</span><span class="dv">1</span><span class="op">]</span> <span class="op">=</span> <span class="dv">30</span><span class="op">;</span> loaded<span class="op">.</span>count_down<span class="op">();</span> <span class="op">});</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>loaded<span class="op">.</span>wait<span class="op">();</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="ot">assert</span><span class="op">(</span>data<span class="op">[</span><span class="dv">0</span><span class="op">]</span> <span class="op">+</span> data<span class="op">[</span><span class="dv">1</span><span class="op">]</span> <span class="op">==</span> <span class="dv">42</span><span class="op">);</span></span></code></pre></div>
+<p>count_down 报告完成后立即继续，wait 只等待，不消耗计数。arrive_and_wait 既报告又等待。计数可以代表任务数量，同一线程可分次递减，但不能减到负数，也不能重置。归零使先前写入对成功等待者可见，例中两个线程写不同元素。若两个线程同时修改同一个普通 int，事后的 latch 无法修复数据竞争。</p>
+<p>若初始化会失败，每个任务仍要报告完成，并另存值或异常。只在成功路径倒计时会让主线程永久阻塞。latch 到零也不表示工作线程已经退出。</p>
+<h2 id="449-barrier-将计算划分成阶段">§4.4.9　barrier 将计算划分成阶段</h2>
+<p>假设三个线程各自更新一个槽位，需要在每轮结尾汇总，并在下一轮复用这些槽位。让完成函数在参与者都到达后做汇总。</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>array<span class="op">&lt;</span><span class="dt">int</span><span class="op">,</span> <span class="dv">3</span><span class="op">&gt;</span> slot<span class="op">{};</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>array<span class="op">&lt;</span><span class="dt">int</span><span class="op">,</span> <span class="dv">2</span><span class="op">&gt;</span> sums<span class="op">{};</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>size_t phase <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>barrier boundary<span class="op">(</span><span class="dv">3</span><span class="op">,</span> <span class="op">[&amp;]()</span> <span class="kw">noexcept</span> <span class="op">{</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    sums<span class="op">[</span>phase<span class="op">++]</span> <span class="op">=</span> slot<span class="op">[</span><span class="dv">0</span><span class="op">]</span> <span class="op">+</span> slot<span class="op">[</span><span class="dv">1</span><span class="op">]</span> <span class="op">+</span> slot<span class="op">[</span><span class="dv">2</span><span class="op">];</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="op">});</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="co">// 三个 worker 各自持有不同的 i</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> <span class="op">(</span><span class="dt">int</span> round <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> round <span class="op">&lt;</span> <span class="dv">2</span><span class="op">;</span> <span class="op">++</span>round<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    slot<span class="op">[</span>i<span class="op">]</span> <span class="op">=</span> <span class="op">(</span>round <span class="op">+</span> <span class="dv">1</span><span class="op">)</span> <span class="op">*</span> <span class="op">(</span>i <span class="op">+</span> <span class="dv">1</span><span class="op">);</span></span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>    boundary<span class="op">.</span>arrive_and_wait<span class="op">();</span></span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>每轮到达前的写入对完成步骤可见，完成步骤结束先于被释放的等待者继续执行。完成函数要满足不抛异常要求，避免阻塞，并且不要依赖固定的执行线程。标准版可先 arrive 获取 token，做不依赖本阶段结果的工作，再 wait(std::move(token))。</p>
+<p><strong>一道屏障够吗？</strong> 若汇总放在屏障之后由一个普通 worker 读取共享槽，其他线程可能已经开始覆盖下一轮数据。可把汇总移入完成函数，或在读取结束后再设一道屏障，也可使用双缓冲。若各线程在下一轮依然需要读取上一轮槽位，同样要保护读取窗口。</p>
+<h2 id="4410-参与者会改变怎么办">§4.4.10　参与者会改变怎么办？</h2>
+<p>实验版 flex_barrier 允许在阶段结束时返回下一轮参与策略。返回 −1 沿用参与集合，否则按返回的新数量组织后续一轮。C++20 std::barrier 的完成步骤不能用同样方式增加计数。</p>
+<p><code>arrive_and_drop()</code> 为本阶段贡献一次到达，同时减少后续阶段的预期计数。适合永久退出的参与者。若任务数每轮任意增减，可在阶段之间由协调者安全地更换同步对象，或改用按轮次计数的任务调度。旧参与者离开之前不能销毁屏障。</p>
+<p><strong>工程检查</strong>　某个 worker 提前 return、发生异常或没被线程池调度时，其他参与者还能到齐吗？一个只有两个 worker 的池里，三个都要抵达才放行的阻塞任务可能永远无法完成。std::latch 和 std::barrier 本身也没有标准的定时等待或强制打破接口。</p>
+<p><a href="ch4-phases.cpp" download>下载 C++20 两轮汇总示例</a> · <a href="https://eel.is/c++draft/thread.latch">latch 规范</a> · <a href="https://eel.is/c++draft/thread.barrier">barrier 规范</a> · <a href="https://en.cppreference.com/w/cpp/experimental/flex_barrier">实验版 flex_barrier</a></p>
+<footer><a href="ch4-07.html">← 上一篇</a><a href="chapter4.html">本章目录</a><a href="ch4-09.html">下一篇 →</a></footer></main></body></html>

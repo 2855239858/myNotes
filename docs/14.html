@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>优先级反转与锁队列 · myNotes</title><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">总览</a>　<a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">第三章</a>　<a href="chapter4.html">第四章</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
 <main><header><b>CHAPTER 03　/　14 OF 22</b><h1>优先级反转与锁队列</h1><div>线程调度 · Priority inversion / Lock convoy</div></header><p>一次请求的耗时从 2 ms 涨到 80 ms。要区分锁内工作增加、持锁线程没得到调度，以及解锁后等待者迟迟没有运行。</p>
 <h2 id="三个线程就能造成优先级反转">三个线程就能造成优先级反转</h2>
 <p>假设单核上按固定优先级调度，H &gt; M &gt; L。L 先持锁，H 到达后因等待这把锁而阻塞。此时不使用锁的 M 也能抢占 L。结果 H 的等待时间取决于 M 运行多久。</p>

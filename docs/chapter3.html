@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>第三章 · 在线程间共享数据 · myNotes</title><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">总览</a>　<a href="index.html">目录</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">第三章</a>　<a href="chapter4.html">第四章</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
 <main><header><b>CHAPTER 03　/　OVERVIEW</b><h1>第三章 · 在线程间共享数据</h1><div>C++ Concurrency in Action · 第二版 / Sharing data between threads</div></header><div class="jump" role="navigation" aria-label="本页目录"><a href="#sharing">共享风险</a><a href="#api">栈与接口</a><a href="#deadlock">死锁</a><a href="#scope">锁粒度</a><a href="#alternatives">特殊场景</a><a href="#practice">实验</a><a href="#check">复习</a></div><div class="chapter"><p>两个人同时从只剩一个元素的栈里取数据。<code>empty()</code>、<code>top()</code> 和 <code>pop()</code> 每个函数都上了锁，为什么程序还是可能崩溃？</p>
 <p>第三章的主线就在这里。<strong>先说清楚调用者必须一次完成什么，再决定哪些状态要一起保护、锁要持有多久，以及失败后还剩下什么。</strong> 读完本章，应该能给一个接口写下这四项约定。</p>
 <div class="scroll"><table>
@@ -467,4 +467,4 @@
 <li><a href="https://eel.is/c++draft/thread.once">C++ 工作草案 · call_once</a> · <a href="https://eel.is/c++draft/stmt.dcl">局部静态初始化</a> · <a href="https://eel.is/c++draft/class.copy.elision">复制消除</a>。</li>
 <li><a href="https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#S-concurrency">C++ Core Guidelines · Concurrency</a> — CP.20、21、22、43、44、50。</li>
 </ul>
-</div><footer><a href="01.html">继续阅读 · 一把锁保护什么？ →</a><a href="chapter3-review.html">30 题自测 →</a></footer></main></body></html>
+</div><p><a href="chapter4.html">下一章 · 并发操作的同步 →</a></p><footer><a href="01.html">继续阅读 · 一把锁保护什么？ →</a><a href="chapter3-review.html">30 题自测 →</a></footer></main></body></html>

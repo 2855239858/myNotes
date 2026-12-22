@@ -1,0 +1,8 @@
+<div class="lab4" id="budgetlab">
+<b>时间线　/　条件一直为假</b>
+<label>初始预算 <output id="limitVal"></output><input id="limit" type="range" min="50" max="250" step="10" value="100"></label>
+<label>预算内提前唤醒 <output id="countVal"></output><input id="count" type="range" min="0" max="6" value="3"></label>
+<div id="chart" aria-live="polite"></div>
+<p>假设唤醒均匀分布在初始预算内，最后一次唤醒后没有新事件。竖线标记提前唤醒，忽略调度和重锁成本。</p>
+<button id="again">恢复默认</button>
+</div>
