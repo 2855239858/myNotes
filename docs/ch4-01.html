@@ -1,5 +1,5 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>条件变量到底在等什么？ · myNotes</title><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>条件变量到底在等什么？ · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
 <main><header><b>CHAPTER 04　/　01 OF 09</b><h1>条件变量到底在等什么？</h1><div>§4.1.1 · Waiting for a condition with condition variables</div></header><p>行情处理线程发现队列为空。它可以反复加锁检查，也可以每隔 1 ms 再看一次。前者在无事可做时消耗核心，后者把轮询间隔带进了响应延迟。条件变量让线程在条件不成立时睡眠，由可能改变条件的线程通知它重新检查。</p>
 <h2 id="先写谓词再写通知">先写谓词，再写通知</h2>
 <p>下面只发布一次数据，允许多个消费者分别复制同一份结果。所有人都遵守同一把 mutex 的协议。</p>

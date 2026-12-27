@@ -1,0 +1,101 @@
+/* Shared reading palette. Keep the same theme in notes, labs and reviews. */
+:root {
+  color-scheme: light;
+  --paper: #faf9f5;
+  --text: #203143;
+  --heading: #142e40;
+  --muted: #536571;
+  --line: #ced8d4;
+  --panel: #edf3ef;
+  --tint: #e1ede9;
+  --link: #00675d;
+  --warm: #a44921;
+  --quote: #f6efe4;
+  --control: #fff;
+  --edge: #76978e;
+  --selected: #00675d;
+  --on-selected: white;
+  --code: #172e40;
+  --track: #d1dfdf;
+  --plot: #007065;
+  --comparison: #b84616;
+  --mint-card: #e7f2ee;
+  --mint-line: #abccc5;
+  --mint-text: #204c45;
+  --blue-card: #e7eff6;
+  --blue-line: #b6cddd;
+  --blue-text: #203d57;
+  --sand-card: #f7efe4;
+  --sand-line: #dcc7aa;
+  --sand-text: #583b25;
+}
+@media screen {
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --paper: #11181e;
+    --text: #dbe5e9;
+    --heading: #f1f6f7;
+    --muted: #afc0ca;
+    --line: #34454f;
+    --panel: #1a262e;
+    --tint: #273b43;
+    --link: #87dfca;
+    --warm: #ffb181;
+    --quote: #322920;
+    --control: #202f38;
+    --edge: #69868d;
+    --selected: #87dfca;
+    --on-selected: #102823;
+    --code: #0a121a;
+    --track: #344750;
+    --plot: #6dd8bd;
+    --comparison: #ffa375;
+    --mint-card: #172f2f;
+    --mint-line: #335952;
+    --mint-text: #d3f3e9;
+    --blue-card: #192b3c;
+    --blue-line: #365370;
+    --blue-text: #d4eaff;
+    --sand-card: #30281f;
+    --sand-line: #62503b;
+    --sand-text: #ffe4c7;
+  }
+}
+html { background: var(--paper); }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
+.theme-picker {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  gap: 2px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  flex-shrink: 0;
+}
+.theme-picker button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+}
+.theme-picker svg { width: 18px; height: 18px; }
+.theme-picker button:is(:hover,:focus-visible) {
+  color: var(--link);
+  background: var(--tint);
+}
+.theme-picker button[aria-pressed="true"] {
+  color: var(--on-selected);
+  background: var(--selected);
+}
+.theme-picker:empty { display: none; }
+@media (forced-colors: active) {
+  .theme-picker button[aria-pressed="true"] { outline: 2px solid Highlight; }
+}
+@media print { .theme-picker { display: none; } }

@@ -1,5 +1,5 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>用返回值和消息组织并发 · myNotes</title><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>用返回值和消息组织并发 · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
 <main><header><b>CHAPTER 04　/　06 OF 09</b><h1>用返回值和消息组织并发</h1><div>§4.4.1–4.4.2 · Functional programming / Message passing</div></header><p>当工作能够拆成独立输入和返回值时，可以让各任务拥有自己的数据。当多个角色需要持续交换信息时，可以让每个角色独自维护状态，靠消息推进。这两种设计都能减少几个线程同时改同一对象的机会。</p>
 <h2 id="441-并行快速排序里什么可以提前开始">§4.4.1　并行快速排序里，什么可以提前开始？</h2>
 <p>书中的快速排序把输入分成基准、较小部分和其余部分，递归排序后按顺序连接。分区结束后，两边只依赖各自的输入。以 5 为基准拆分 5、2、8、1、7，左右分别得到 [2,1] 与 [8,7]。先启动左侧，当前线程处理右侧，合并时才取左侧结果。</p>

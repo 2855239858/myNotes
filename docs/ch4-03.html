@@ -1,5 +1,5 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>后台任务的结果归谁？ · myNotes</title><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>后台任务的结果归谁？ · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
 <main><header><b>CHAPTER 04　/　03 OF 09</b><h1>后台任务的结果归谁？</h1><div>§4.2.1–4.2.2 · std::async、future 与 packaged_task</div></header><p>把报价计算交到后台，同时读取账户额度。真正需要等待的是一份计算结果。和 join 只等待线程结束相比，future 让调用者还能取得一个值，或在取值处重新收到异常。</p>
 <h2 id="先理解共享状态">先理解共享状态</h2>
 <pre class="text"><code>提供者                         共享状态                  消费者

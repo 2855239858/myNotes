@@ -1,5 +1,5 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>一次倒计时与多轮会合 · myNotes</title><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>一次倒计时与多轮会合 · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
 <main><header><b>CHAPTER 04　/　08 OF 09</b><h1>一次倒计时与多轮会合</h1><div>§4.4.7–4.4.10 · Latch / barrier / flex_barrier</div></header><p>四个 worker 都要加载自己的参数。启动时主线程只关心“所有分片是否已经准备好”；多轮批处理时，每个 worker 还要等同一轮的其他人完成，才能使用本轮全局结果。两者对应不同的同步协议。</p>
 <h2 id="447-先把书里的实验接口和当前标准分开">§4.4.7　先把书里的实验接口和当前标准分开</h2>
 <div class="scroll"><table>

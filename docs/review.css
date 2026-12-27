@@ -1,0 +1,45 @@
+*{box-sizing:border-box}
+body{max-width:900px;margin:auto;padding:32px 5% 80px;background:var(--paper);color:var(--text);font:16px/1.75 system-ui,sans-serif;overflow-wrap:anywhere}
+small,a,output{color:var(--link)}
+small{letter-spacing:2px}
+header,article,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{font-size:clamp(24px,5vw,34px);margin:16px 0}
+h2{font-size:20px;margin:36px 0 8px}
+h2 span{float:right;font:15px monospace;color:var(--muted);padding-top:10px}
+p{color:var(--muted);margin:8px 0 14px}
+progress{width:100%;accent-color:var(--link);height:12px}
+nav{justify-content:flex-start;flex-wrap:wrap;gap:8px}
+button{cursor:pointer;font:inherit;font-size:14px;border-radius:28px;color:inherit;background:var(--control);border:1px solid var(--line);padding:8px 14px}
+button:hover,button[aria-pressed=true],#interview{background:var(--selected);color:var(--on-selected)}
+article{border-bottom:1px solid var(--line);align-items:flex-start;gap:4px}
+details{flex:1;min-width:0}
+summary{display:flex;cursor:pointer;align-items:baseline;padding:17px 0;gap:10px;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary:after{content:'＋';margin-left:auto;color:var(--link)}
+details[open] summary:after{content:'−'}
+summary:hover{color:var(--link)}
+i{flex:none;white-space:nowrap;font:13px monospace;color:var(--muted)}
+label{padding:19px 9px 12px 0;cursor:pointer;display:flex}
+input{margin:0;appearance:none;border:1px solid var(--edge);width:22px;height:22px;border-radius:50%;cursor:pointer}
+input:checked{background:var(--selected);border-color:var(--link)}
+input:checked:after{content:'✓';color:var(--on-selected);display:block;text-align:center;font-weight:bold}
+aside{background:var(--panel);padding:18px;border-radius:10px;margin-bottom:18px;border-left:3px solid var(--link)}
+aside a{font-size:14px}
+b{color:var(--warm)}
+output{white-space:nowrap;font-variant-numeric:tabular-nums}
+footer{margin-top:30px}
+textarea{width:100%;height:220px}
+ [hidden]{display:none!important}
+@media(max-width:520px){body{padding-top:18px}
+summary{gap:6px}
+nav{gap:6px}
+button{padding:7px 10px}
+aside{margin-left:-34px}
+}
+
+header { flex-wrap:wrap; }
+header a { white-space:nowrap; }
+@media(max-width:630px) {
+  header small { width:100%; }
+  header a { order:1; }
+}

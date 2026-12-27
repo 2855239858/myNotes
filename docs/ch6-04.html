@@ -1,5 +1,5 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>为什么双锁队列需要一个空尾节点？ · myNotes</title><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter6.html">本章目录</a>　<a href="chapter6-review.html">自测</a>　<a href="chapter5.html">第五章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>为什么双锁队列需要一个空尾节点？ · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter6.html">本章目录</a>　<a href="chapter6-review.html">自测</a>　<a href="chapter5.html">第五章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
 <main><header><b>CHAPTER 06　/　<a href="chapter6.html#group-03">队列、拆锁与等待</a>　/　04 OF 09</b><h1>为什么双锁队列需要一个空尾节点？</h1><div>§6.2.3 · Fine-grained queue / Dummy node</div></header><p>最直观的单链队列有一个 head 和一个 tail。空队列第一次插入会同时改两者，只有一个节点时最后一次弹出也需要重置 tail。直接给两个指针各配一把锁，恰好在这两个边界上最难证明。</p>
 <h2 id="让空队列也拥有节点">让空队列也拥有节点</h2>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">struct</span> Node <span class="op">{</span></span>

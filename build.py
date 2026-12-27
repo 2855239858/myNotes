@@ -73,8 +73,8 @@ def write_page(path, title, sub, label, main):
         links = '<a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>'
     else:
         links = '<a href="chapter3.html">第三章</a>　<a href="chapter4.html">第四章</a>　'+a(9,'速查')+'　'+a(22,'自测')
-    (out/path).write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{title} · myNotes</title><link rel="stylesheet" href="style.css"><body>
-<nav>{a(0,'myNotes　/　C++ 并发')}<span>{links}　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+    (out/path).write_text(f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{title} · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
+<nav>{a(0,'myNotes　/　C++ 并发')}<span>{links}　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
 <main><header><b>{label}</b><h1>{title}</h1><div>{sub}</div></header>{main}</main></body></html>''')
 
 def topic_row(href, number, title, lab=False):

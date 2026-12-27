@@ -1,5 +1,5 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>一笔请求，三条完成路径 · myNotes</title><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>一笔请求，三条完成路径 · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
 <main><header><b>CHAPTER 04　/　09 OF 09</b><h1>一笔请求，三条完成路径</h1><div>工程案例 · FIX 回报、超时、断线与订单状态机</div></header><p>本地接纳了撤单 R1，调用者最多等 100 ms。第 101 ms 收到对端确认。应该向调用者返回超时，还是把订单标成已撤？这两个问题可以有不同答案，因为<strong>本地等待结果与订单业务状态各有自己的生命周期</strong>。</p>
 <h2 id="把两种状态分开">把两种状态分开</h2>
 <div class="scroll"><table>

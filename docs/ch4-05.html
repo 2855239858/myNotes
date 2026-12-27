@@ -1,5 +1,5 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>一次等待，只有一份时间预算 · myNotes</title><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span></nav>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>一次等待，只有一份时间预算 · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
+<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
 <main><header><b>CHAPTER 04　/　05 OF 09</b><h1>一次等待，只有一份时间预算</h1><div>§4.3.1–4.3.4 · Clocks / durations / time points / timeouts</div></header><p>“最多等 100 ms”有两个不同含义。是每次进入等待函数都能再等 100 ms，还是从请求进入系统开始，总共只有 100 ms？后者需要在入口计算一次截止时间，并把它传到每个阶段。</p>
 <h2 id="431-选对时钟">§4.3.1　选对时钟</h2>
 <div class="scroll"><table>
