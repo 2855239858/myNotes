@@ -1,26 +1,73 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>单锁队列如何等待、限流和关停？ · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter6.html">本章目录</a>　<a href="chapter6-review.html">自测</a>　<a href="chapter5.html">第五章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 06　/　<a href="chapter6.html#group-03">队列、拆锁与等待</a>　/　03 OF 09</b><h1>单锁队列如何等待、限流和关停？</h1><div>§6.2.2 · A thread-safe queue using locks and condition variables</div></header><p>第四章解释了<a href="ch4-01.html">等待谓词</a>。这里把它放进有界 FIFO，要求容量大于零、队满时生产者等待、关闭后拒收并排空。先只处理 int，隔离掉用户类型的异常路径。</p>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>单锁队列如何等待、限流和关停？ · myNotes</title>
+<meta name="description" content="§6.2.2 · A thread-safe queue using locks and condition variables">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter6.html">第六章</a></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第六章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter6.html">章节导读</a><a href="ch6-01.html"><span class="ordinal">01</span>先定义一次操作，再决定锁放在哪里</a><a href="ch6-03.html" aria-current="page"><span class="ordinal">03</span>单锁队列如何等待、限流和关停？</a><a href="ch6-05.html"><span class="ordinal">05</span>双锁队列为什么有数据却睡着了？</a><a href="ch6-06.html"><span class="ordinal">06</span>分桶查找表，让不同订单并发更新</a><a href="ch6-07.html"><span class="ordinal">07</span>每个桶都加锁，快照为何还会少钱？</a><a href="ch6-09.html"><span class="ordinal">09</span>如何验收一个并发容器？</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter6.html#catalog-6"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-6"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter6-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#两组等待者需要不同通知">两组等待者需要不同通知</a><a href="#一条罕见的异常路径">一条罕见的异常路径</a><a href="#接收线程能一直等吗">接收线程能一直等吗？</a><a href="#关停顺序决定能否退出">关停顺序决定能否退出</a></nav></details>
+<main id="main" class="reader" data-chapter="6" data-read="单锁队列如何等待、限流和关停？">
+<header class="reader-head"><div class="kicker">第六章 / 主线 2/6 · 专题 03 · <a href="chapter6.html#group-03">队列、拆锁与等待</a></div><h1>单锁队列如何等待、限流和关停？</h1>
+<p class="subtitle">§6.2.2 · A thread-safe queue using locks and condition variables</p></header>
+<div class="prose"><p>撤单确认已经到达，接收线程却无法把它交给处理线程，因为队列满了。订单表仍显示 45 股可成交。接收线程应该等多久？谁来腾出位置？服务关停时怎么退出？</p>
+<p>先沿用第四章的<a href="ch4-01.html">等待谓词</a>。约定有界 FIFO 容量大于零，队满时生产者等待，关闭后拒收并排空。用 int 代替消息，单独观察等待与唤醒。</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="dt">bool</span> push<span class="op">(</span><span class="dt">int</span> x<span class="op">)</span> <span class="op">{</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>unique_lock lock<span class="op">(</span>m<span class="op">);</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    space<span class="op">.</span>wait<span class="op">(</span>lock<span class="op">,</span> <span class="op">[&amp;]{</span> <span class="cf">return</span> closed <span class="op">||</span> q<span class="op">.</span>size<span class="op">()</span> <span class="op">&lt;</span> cap<span class="op">;</span> <span class="op">});</span></span>
 <span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>closed<span class="op">)</span> <span class="cf">return</span> <span class="kw">false</span><span class="op">;</span></span>
-<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    q<span class="op">.</span>push_back<span class="op">(</span>x<span class="op">);</span></span>
-<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    lock<span class="op">.</span>unlock<span class="op">();</span></span>
-<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    items<span class="op">.</span>notify_one<span class="op">();</span></span>
-<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="kw">true</span><span class="op">;</span></span>
-<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
-<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>optional<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> pop<span class="op">()</span> <span class="op">{</span></span>
-<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>unique_lock lock<span class="op">(</span>m<span class="op">);</span></span>
-<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>    items<span class="op">.</span>wait<span class="op">(</span>lock<span class="op">,</span> <span class="op">[&amp;]{</span> <span class="cf">return</span> closed <span class="op">||</span> <span class="op">!</span>q<span class="op">.</span>empty<span class="op">();</span> <span class="op">});</span></span>
-<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>q<span class="op">.</span>empty<span class="op">())</span> <span class="cf">return</span> <span class="bu">std::</span>nullopt<span class="op">;</span></span>
-<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> x <span class="op">=</span> q<span class="op">.</span>front<span class="op">();</span></span>
-<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>    q<span class="op">.</span>pop_front<span class="op">();</span></span>
-<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>    lock<span class="op">.</span>unlock<span class="op">();</span></span>
-<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>    space<span class="op">.</span>notify_one<span class="op">();</span></span>
-<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> x<span class="op">;</span></span>
-<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    <span class="cf">try</span> <span class="op">{</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>        q<span class="op">.</span>push_back<span class="op">(</span>x<span class="op">);</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span> <span class="cf">catch</span> <span class="op">(...)</span> <span class="op">{</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>        lock<span class="op">.</span>unlock<span class="op">();</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>        space<span class="op">.</span>notify_one<span class="op">();</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>        <span class="cf">throw</span><span class="op">;</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    lock<span class="op">.</span>unlock<span class="op">();</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>    items<span class="op">.</span>notify_one<span class="op">();</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="kw">true</span><span class="op">;</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>optional<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> pop<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>unique_lock lock<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>    items<span class="op">.</span>wait<span class="op">(</span>lock<span class="op">,</span> <span class="op">[&amp;]{</span> <span class="cf">return</span> closed <span class="op">||</span> <span class="op">!</span>q<span class="op">.</span>empty<span class="op">();</span> <span class="op">});</span></span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>q<span class="op">.</span>empty<span class="op">())</span> <span class="cf">return</span> <span class="bu">std::</span>nullopt<span class="op">;</span></span>
+<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> x <span class="op">=</span> q<span class="op">.</span>front<span class="op">();</span></span>
+<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>    q<span class="op">.</span>pop_front<span class="op">();</span></span>
+<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a>    lock<span class="op">.</span>unlock<span class="op">();</span></span>
+<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a>    space<span class="op">.</span>notify_one<span class="op">();</span></span>
+<span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> x<span class="op">;</span></span>
+<span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb1-27"><a href="#cb1-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-28"><a href="#cb1-28" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> close<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb1-29"><a href="#cb1-29" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb1-30"><a href="#cb1-30" aria-hidden="true" tabindex="-1"></a>        <span class="bu">std::</span>lock_guard lock<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb1-31"><a href="#cb1-31" aria-hidden="true" tabindex="-1"></a>        closed <span class="op">=</span> <span class="kw">true</span><span class="op">;</span></span>
+<span id="cb1-32"><a href="#cb1-32" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-33"><a href="#cb1-33" aria-hidden="true" tabindex="-1"></a>    items<span class="op">.</span>notify_all<span class="op">();</span></span>
+<span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a>    space<span class="op">.</span>notify_all<span class="op">();</span></span>
+<span id="cb1-35"><a href="#cb1-35" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
 <p>队列、closed 和容量判断属于同一个协议。消费者醒来时先看是否还有数据，才能排空。生产者醒来先看 closed，避免队列刚腾出位置又接收新任务。成功操作可以在底层插入或删除处线性化。</p>
 <h2 id="两组等待者需要不同通知">两组等待者需要不同通知</h2>
 <div class="scroll"><table>
@@ -52,7 +99,18 @@
 <p>在同一条件变量上混合两类等待者并只用 notify_one，可能唤醒条件不成立的一类。分开后还能明确识别谁需要通知。解锁后再通知可减少醒来马上争锁的情况，前提是队列及条件变量在通知期间依然存活。</p>
 <h2 id="一条罕见的异常路径">一条罕见的异常路径</h2>
 <p>队列原来满了，两个生产者都在睡。消费者取出一项唤醒 A，A 在 <code>push_back</code> 分配内存时抛出，空位还在，B 却可能继续睡。完整示例对插入失败补发一次 space 通知。消费者提取 T 失败而元素仍在时也要考虑将机会传给另一位等待者，或让队列只存可无异常移动的句柄。</p>
+<h2 id="接收线程能一直等吗">接收线程能一直等吗？</h2>
+<p>本例不设超时。若生产者是专用线程，等待可把积压传回上游。如果同一个网络事件循环还要收心跳、处理断线，阻塞在一个满队列上就可能拖住所有连接。可改用限时或立即返回的入队接口，区分“已满”“已关闭”“已接收”。对于不能丢的回报，超时后需要保留可重试的副本、暂停上游读取或持久化待处理记录。</p>
+<p>调用方等待 R1 的 100 ms 期限只约束这次调用。即使本地等待结束，迟到的有效业务回报仍需交给处理者。</p>
 <h2 id="关停顺序决定能否退出">关停顺序决定能否退出</h2>
-<p>正常收尾可以等待生产者结束，close 后消费者排空，再 join 消费者。提前停止时，生产者可能正堵在满队列上，应先 close 并唤醒双方再 join。销毁队列前必须确认没有人在执行成员函数。用特殊任务作停止标志还要处理消费者数量、容量和普通任务混排。</p>
+<p>正常收尾可以在消费者持续取出任务时等待生产者结束，close 后消费者排空，再 join 消费者。提前停止时，生产者可能正堵在满队列上，应先 close 并唤醒双方再 join。close 时在 m 下把 closed 设为 true，再解锁并广播。销毁队列前必须确认没有人在执行成员函数，也不会再有人进入。用特殊任务作停止标志还要处理消费者数量、容量和普通任务混排。</p>
 <p><a href="ch6-bounded.cpp" download>完整有界队列</a>　把容量从 1 改成 32。若吞吐提高，分别观察等待次数和队列积压，吞吐上升不一定改善排队延迟。</p>
-<footer><a href="ch6-02.html">← 上一篇</a><a href="chapter6.html">本章目录</a><a href="ch6-04.html">下一篇 →</a></footer></main></body></html>
+<nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="ch6-02.html">← 02</a><a href="chapter6.html#catalog-6">专题目录</a><a href="ch6-04.html">04 →</a></nav></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="ch6-01.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>先定义一次操作，再决定锁放在哪里</a><a href="ch6-05.html"><small>下一篇主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>双锁队列为什么有数据却睡着了？</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

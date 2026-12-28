@@ -1,10 +1,154 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>第五章 · C++ 内存模型与原子操作 · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter5.html">本章目录</a>　<a href="chapter5-review.html">自测</a>　<a href="chapter6.html">第六章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 05　/　OVERVIEW</b><h1>第五章 · C++ 内存模型与原子操作</h1><div>C++ Concurrency in Action · 第二版 / The C++ memory model and operations on atomic types</div></header><p>行情线程写完价格，再把 <code>ready</code> 设为真。交易线程已经看见了真，能不能读价格？把标志换成 <code>atomic&lt;bool&gt;</code> 只解决了标志本身的并发访问。要读普通变量，还得证明两次访问之间有一条顺序关系。</p>
-<p>本章沿用这份行情，从“哪些访问冲突”走到“下一笔行情什么时候可以覆盖上一笔”。建议先在第 05 篇预测结果，再回头挑选原子操作。</p>
-<p class="shortcuts"><a href="ch5-05.html#publish">发布与读取</a><a href="ch5-06.html#buffer">双零实验</a><a href="chapter5-review.html">第五章自测 · 30 题 →</a></p><details class="catalog"><summary>第五章 · 9 篇专题目录</summary><h2 id="group-01">内存位置与原子类型</h2><a href="ch5-01.html"><section><b>01</b><div>从一个对象里找出发生冲突的位置</div>→</section></a><a href="ch5-02.html"><section><b>02</b><div>原子类型、操作和返回值速查</div>→</section></a><a href="ch5-03.html"><section><b>03</b><div>CAS 失败后，谁更新了 expected？</div>→</section></a><a href="ch5-04.html"><section><b>04</b><div>原子指针、复合值与对象寿命</div>→</section></a><h2 id="group-05">同步关系与内存序</h2><a href="ch5-05.html"><section><b>05</b><div>看到 ready，能读价格了吗？</div><span class="lab-tag">互动实验</span>→</section></a><a href="ch5-06.html"><section><b>06</b><div>六种内存序与两次都读到零的实验</div><span class="lab-tag">互动实验</span>→</section></a><h2 id="group-07">释放序列、栅栏与槽位复用</h2><a href="ch5-07.html"><section><b>07</b><div>一次发布，多个线程如何接力领取？</div>→</section></a><a href="ch5-08.html"><section><b>08</b><div>栅栏、普通变量与互斥量</div>→</section></a><a href="ch5-09.html"><section><b>09</b><div>从一次发布到可复用的行情槽</div>→</section></a></details>
-
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>第五章 · C++ 内存模型与原子操作 · myNotes</title>
+<meta name="description" content="明明只有 100 股，为什么监控读出了 145 股？">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><span>第五章</span></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第五章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter5.html" aria-current="page">章节导读</a><a href="ch5-01.html"><span class="ordinal">01</span>从一个对象里找出发生冲突的位置</a><a href="ch5-04.html"><span class="ordinal">04</span>原子指针、复合值与对象寿命</a><a href="ch5-05.html"><span class="ordinal">05</span>看到 ready，能读价格了吗？</a><a href="ch5-09.html"><span class="ordinal">09</span>从一次发布到可复用的行情槽</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="#catalog-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter5-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#1-多出来的-45-股从哪来">1 多出来的 45 股从哪来？</a><a href="#2-先给监控屏一个可靠的答案">2 先给监控屏一个可靠的答案</a><a href="#3-去掉锁以后哪一步还成立">3 去掉锁以后，哪一步还成立？</a><a href="#4-同一笔订单不同读者需要什么">4 同一笔订单，不同读者需要什么？</a><a href="#读代码时画三种边">读代码时画三种边</a><a href="#三个可以运行的实验">三个可以运行的实验</a><a href="#复习路线">复习路线</a><a href="#path">主线阅读</a><a href="#catalog-5">全部专题</a></nav></details>
+<main id="main" class="reader" data-chapter="5" data-read="C++ 内存模型与原子操作">
+<header class="reader-head"><div class="kicker">第五章　/　导读</div><h1>C++ 内存模型与原子操作</h1>
+<p class="question">明明只有 100 股，为什么监控读出了 145 股？</p></header>
+<div class="prose"><p>O-1042 只下了 100 股，监控屏却显示已成交 55、仍有效 45、已撤销 45，合计 <strong>145 股</strong>。日志里只有一条撤单确认，写入线程提交的两版数据各自合计都是 100 股。问题出在读者拿到了哪一版数据。</p>
+<p>第四章里，调用方已经超时，订单线程仍然处理了迟到的有效确认。现在监控线程来取这笔订单。<strong>写者怎样交出一份完整的订单，读者用完以前，谁能改动这份存储？</strong></p>
+<h2 id="1-多出来的-45-股从哪来">1　多出来的 45 股从哪来？</h2>
+<p>O-1042 原先成交 40 股。发出撤单 R1 后又成交 15 股。到 100 ms 时调用方停止等待，订单依旧有 45 股可成交。第 101 ms 收到有效撤单确认，写者把剩余的 45 股转入已撤销。</p>
+<p>假设三个字段都是独立的 <code>atomic&lt;int&gt;</code>，全部操作使用默认的 <code>seq_cst</code>，即顺序一致性。下面是一种合法的执行顺序。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>顺序</th>
+<th>监控线程</th>
+<th>订单线程</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>①</td>
+<td>读到成交 55，仍有效 45</td>
+<td></td>
+</tr>
+<tr class="even">
+<td>②</td>
+<td></td>
+<td>处理确认，把仍有效改为 0</td>
+</tr>
+<tr class="odd">
+<td>③</td>
+<td></td>
+<td>把已撤销改为 45</td>
+</tr>
+<tr class="even">
+<td>④</td>
+<td>读到已撤销 45</td>
+<td></td>
+</tr>
+</tbody>
+</table></div>
+<p>读者把变更前的有效量与变更后的撤销量加在了一起。单个字段都读到了合法值，四步也能排成一个总顺序。<strong>即使用最强的标准内存序，也没有要求三次读取连续发生。</strong> 将三次读取封装进一个普通函数同样不够。</p>
+<p>回想第三章的 115 股。那次成交写到一半，内存里短暂出现了 <code>(55, 60, 0)</code>。这次试着逐行写出内存里的三个数。它们从 <code>(55, 45, 0)</code> 变成 <code>(55, 0, 0)</code>，最后是 <code>(55, 0, 45)</code>。<strong>没有任何一刻合计为 145。</strong> 即使把中间两步合成一次整版替换，读者分两次取不同列，仍能拼出 145。</p>
+<p>如果换成普通 <code>int</code> 并且没有其他同步，问题更严重。冲突访问之间缺少 happens-before，执行存在数据竞争，不能再限定“最多只算错 45”。</p>
+<h2 id="2-先给监控屏一个可靠的答案">2　先给监控屏一个可靠的答案</h2>
+<p>如果读者只需要某一时刻的一致视图，先让写者在私有副本上算完一整版，再用一把锁把它交给读者。以下示例假定只有一个订单写者，存放的是独立的整数值。</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">struct</span> View <span class="op">{</span> <span class="dt">int</span> filled<span class="op">,</span> working<span class="op">,</span> canceled<span class="op">;</span> <span class="op">};</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> Display <span class="op">{</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>mutex m<span class="op">;</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    View latest<span class="op">{</span><span class="dv">55</span><span class="op">,</span> <span class="dv">45</span><span class="op">,</span> <span class="dv">0</span><span class="op">};</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span><span class="op">:</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span> publish<span class="op">(</span>View next<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>        <span class="bu">std::</span>lock_guard lock<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>        latest <span class="op">=</span> next<span class="op">;</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    View read<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>        <span class="bu">std::</span>lock_guard lock<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> latest<span class="op">;</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span></code></pre></div>
+<p>订单线程调用 <code>publish({55, 0, 45})</code>，监控线程只调用一次 <code>auto v = display.read();</code>，然后在锁外刷新面板。读者可以拿到旧版，也可以拿到新版。两版都满足总量守恒。若为了显示三列而调用三次 <code>read()</code>，又会重现最初的错误。</p>
+<p>这里的安全性有两个来源。互斥量让复制期间没有人覆盖数据，解锁与后续取得同一把锁建立同步。返回时复制出独立的值，下一次更新不会干扰绘制。</p>
+<h2 id="3-去掉锁以后哪一步还成立">3　去掉锁以后，哪一步还成立？</h2>
+<p>把问题缩小到<strong>只写一次</strong>。写者先填好普通对象，再写原子标志 <code>ready</code>。读者只有看到 true 才访问对象。把一次交接拆成四个动作，就能判断两次普通访问之间有没有顺序。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>线程</th>
+<th>本线程内先做</th>
+<th>再做</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>写者</td>
+<td>W 写入整份 View</td>
+<td>S 以 release 存入 true</td>
+</tr>
+<tr class="even">
+<td>读者</td>
+<td>L 以 acquire 读到 S 写的 true</td>
+<td>R 复制 View</td>
+</tr>
+</tbody>
+</table></div>
+<p>W 先于 S，L 先于 R。写者用 release 发布此前完成的数据。读者用 acquire 接收，而这次接收能否和 S 配对，关键在于 L <strong>读自</strong>哪次写。这里只有 S 写入 true，所以 S 和读取到 true 的 L 同步。把这三段连起来，就得到 W happens-before R。若读取或写入标志的一端只用 relaxed，且没有其他同步，普通对象的读写失去这条保障。可以在<a href="ch5-05.html">单次发布实验</a>里换掉一端，观察结论怎样变化。</p>
+<p>现在让写者立刻发布下一版。刚才的证明只把 W 排在 R 之前，没把 R 排在下一次覆盖之前。需要让读者复制完再归还槽位，或者为新版本分配另一份存储并保证旧版本活到读完。<strong>这条反方向的顺序决定了槽位能不能复用。</strong></p>
+<h2 id="4-同一笔订单不同读者需要什么">4　同一笔订单，不同读者需要什么？</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>调用方的承诺</th>
+<th>可以先用</th>
+<th>审查时追问</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>监控屏偶尔取一整版，允许跳过中间变化</td>
+<td>上面的互斥量与值拷贝</td>
+<td>一屏是否只取了一次快照？</td>
+</tr>
+<tr class="even">
+<td>读多写少，读者可能长时间保留结果</td>
+<td><a href="ch5-04.html">不可变快照</a></td>
+<td>谁保证旧版本和它引用的内容仍有效？</td>
+</tr>
+<tr class="odd">
+<td>一位生产者交给一位消费者，进程内逐笔处理</td>
+<td><a href="ch5-09.html">单槽交接</a></td>
+<td>谁归还槽位，读者退出时写者怎么办？</td>
+</tr>
+<tr class="even">
+<td>只累计收到了多少条回报</td>
+<td><a href="ch5-02.html">原子计数</a></td>
+<td>这个数字会被误当作“内容已经准备好”吗？</td>
+</tr>
+</tbody>
+</table></div>
+<p>对账需要完整历史时，保存最新视图会丢失中间事件。逐笔交接也只解决运行期间的传递。进程崩溃后的恢复还需要可重放的记录、业务去重和对账规则。</p>
 <h2 id="读代码时画三种边">读代码时画三种边</h2>
+<p>给每个动作标出它所在的线程和对象。先连线程内顺序，再标出读取来自哪次写入，最后判断哪些动作具备跨线程同步条件。单独一条取值关系（reads-from）推不出 happens-before。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
@@ -26,7 +170,7 @@
 </tr>
 <tr class="odd">
 <td>§5.3.1–3</td>
-<td>画线程内顺序，注明每次 load 从哪次写取值，再判断同步边</td>
+<td>标出每次 load 的可能来源，再判断同步边</td>
 <td>读到标志能否推出数据可见？</td>
 </tr>
 <tr class="even">
@@ -46,15 +190,32 @@
 </tr>
 </tbody>
 </table></div>
-<p>取值来源（reads-from）是判断同步的依据，单靠这一条边还不能推出 happens-before。尤其要把“允许得到意外的值”和“程序出现数据竞争，行为未定义”分开。</p>
 <h2 id="三个可以运行的实验">三个可以运行的实验</h2>
-<p>下载后用 <code>g++ -std=c++17 -O2 -pthread 文件名.cpp -o demo &amp;&amp; ./demo</code>。示例用断言检查不变量，保留断言运行。专题代码片段省去头文件，C++20 及后续版本的变化单独标出。</p>
+<p>下载后用 <code>g++ -std=c++17 -O2 -pthread 文件名.cpp -o demo &amp;&amp; ./demo</code>。保留断言运行。专题代码片段省去头文件，C++20 及后续版本的变化单独标出。</p>
 <ul>
-<li><a href="ch5-high.cpp" download>CAS 更新最高价</a>　争用时更新候选值，和单线程计算的最大值核对。</li>
-<li><a href="ch5-batch.cpp" download>两名读者领取一批订单</a>　用 release sequence 发布一次，验证每项只处理一次。</li>
-<li><a href="ch5-slot.cpp" download>单槽反复交接</a>　复用普通对象，检查连续 100,000 笔数据的序号和内容。</li>
+<li><a href="ch5-high.cpp" download>CAS 更新最高价</a>　对比单线程的最大值。把 A 和 B 的更新交错排在纸上，解释为什么比较失败后不用再读一次。</li>
+<li><a href="ch5-batch.cpp" download>两名读者领取一批订单</a>　检查每项只处理一次。找出哪一次原子操作让第二名领取者也能读到数组。</li>
+<li><a href="ch5-slot.cpp" download>单槽反复交接</a>　检查 100,000 条行情的序号和内容。把行情替换为订单视图时，哪两条顺序仍然需要保留？</li>
 </ul>
 <h2 id="复习路线">复习路线</h2>
-<p>读不懂一段代码时，先把原子操作全部换成默认顺序，画出协议。若两名消费者依然能同时取走最后一单，优先修正接口。降低内存序时，再逐条说明删掉的约束为什么多余。跑很多次都没出错只能作为测试记录。</p>
+<p>合上笔记，试着解释“总数 145”“读到上一版”“发生数据竞争”三个现象各需要哪些前提。能举出三次独立读取的合法交错、写出整版读取接口、画出槽位双向交接，才算走完这条主线。</p>
+<p>审查新代码时，可以先在纸上把原子操作都换成默认顺序。若两名消费者依然能同时取走最后一单，优先修正接口。降低内存序时，再逐条说明删掉的约束为什么多余。跑很多次都没出错只能作为测试记录。</p>
+<p>当 O-1042 和几万笔其他订单争用同一条通道时，还要决定哪些可以并行，谁在队满时等待，以及查询看到什么。第六章把这些问题交给容器接口。</p>
 <p><a href="chapter5-review.html">本章自测</a> · <a href="https://www.manning.com/books/c-plus-plus-concurrency-in-action-second-edition">出版社目录</a> · <a href="https://timsong-cpp.github.io/cppwp/n4659/intro.races">C++17 草案的并发规则</a> · <a href="https://eel.is/c++draft/atomics.order">当前草案的原子顺序规则</a></p>
-<footer><a href="chapter4.html">← 第四章</a><a href="ch5-01.html">开始阅读 →</a><a href="chapter6.html">第六章 →</a></footer></main></body></html>
+<div id="path" class="end-route"><h2>沿主线继续读</h2>
+<p>给订单视图划分版本，证明发布和复用两个方向的先后关系。逐字段原子化仍可能读到混合版本。</p><ol class="route"><li><a href="ch5-01.html"><span>区分冲突与混合版本</span><small>专题 01 · 从一个对象里找出发生冲突的位置</small></a></li><li><a href="ch5-04.html"><span>一次取得整个订单视图</span><small>专题 04 · 原子指针、复合值与对象寿命</small></a></li><li><a href="ch5-05.html"><span>从写入画到读取</span><small>专题 05 · 看到 ready，能读价格了吗？</small></a></li><li><a href="ch5-09.html"><span>读完后再把槽位还给写者</span><small>专题 09 · 从一次发布到可复用的行情槽</small></a></li></ol></div>
+<details class="catalog" id="catalog-5"><summary aria-label="第五章 · 9 篇专题目录"><span>第五章 · 9 篇专题目录</span><span class="less">收起</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><div class="topics"><div id="group-01" class="topic-label">内存位置与原子类型</div><a class="topic" href="ch5-01.html"><span class="ordinal">01</span><span>从一个对象里找出发生冲突的位置</span><span class="route-badge">主线</span></a><a class="topic" href="ch5-02.html"><span class="ordinal">02</span><span>原子类型、操作和返回值速查</span></a><a class="topic" href="ch5-03.html"><span class="ordinal">03</span><span>CAS 失败后，谁更新了 expected？</span></a><a class="topic" href="ch5-04.html"><span class="ordinal">04</span><span>原子指针、复合值与对象寿命</span><span class="route-badge">主线</span></a><div id="group-05" class="topic-label">同步关系与内存序</div><a class="topic" href="ch5-05.html"><span class="ordinal">05</span><span>看到 ready，能读价格了吗？</span><span class="route-badge">主线</span><span class="lab-badge" title="互动实验"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg><span>实验</span></span></a><a class="topic" href="ch5-06.html"><span class="ordinal">06</span><span>六种内存序与两次都读到零的实验</span><span class="lab-badge" title="互动实验"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg><span>实验</span></span></a><div id="group-07" class="topic-label">释放序列、栅栏与复用</div><a class="topic" href="ch5-07.html"><span class="ordinal">07</span><span>一次发布，多个线程如何接力领取？</span></a><a class="topic" href="ch5-08.html"><span class="ordinal">08</span><span>栅栏、普通变量与互斥量</span></a><a class="topic" href="ch5-09.html"><span class="ordinal">09</span><span>从一次发布到可复用的行情槽</span><span class="route-badge">主线</span></a></div></details>
+<div class="chapter-exits">
+<a href="labs.html#labs-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>做本章实验</a>
+<a href="chapter5-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a>
+
+<a href="chapter6.html">下一章 · 用锁设计并发数据结构 →</a>
+</div></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="cpp-concurrency.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>并发编程目录</a><a href="ch5-01.html"><small>开始主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>从一个对象里找出发生冲突的位置</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

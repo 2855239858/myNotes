@@ -1,7 +1,44 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Amdahl 定律实验室 · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">第三章</a>　<a href="chapter4.html">第四章</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 03　/　<a href="chapter3.html#group-15">可扩展性与并发架构</a>　/　16 OF 22</b><h1>Amdahl 定律实验室</h1><div>交互实验 · 固定工作量下的加速比与并行效率</div></header><p>把单核时间设为 100 秒。先保持串行比例 10%，将核心数从 4 增至 64，再把串行比例降到 2%。哪种改动收益更大？</p>
-<div id="lab" data-page="16"><a href="https://notes.yunchuan.dev/16.html">启用 JavaScript 体验交互实验</a></div><script defer src="labs.js"></script>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amdahl 定律实验室 · myNotes</title>
+<meta name="description" content="交互实验 · 固定工作量下的加速比与并行效率">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script><script defer src="assets/labs-710378211e683fba.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter3.html">第三章</a></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第三章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter3.html">章节导读</a><a href="01.html"><span class="ordinal">01</span>一把锁保护什么？</a><a href="02.html"><span class="ordinal">02</span>选用锁管理器</a><a href="03.html"><span class="ordinal">03</span>死锁与多锁算法</a><a href="20.html"><span class="ordinal">20</span>线性一致性与接口设计</a><span class="rail-label">正在查阅</span><a href="16.html" aria-current="page">Amdahl 定律实验室</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter3.html#catalog-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 22 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter3-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#公式怎么读">公式怎么读？</a><a href="#为什么加核心反而变慢">为什么加核心反而变慢？</a></nav></details>
+<main id="main" class="reader" data-chapter="3" data-read="Amdahl 定律实验室">
+<header class="reader-head"><div class="kicker">第三章 / 拓展 · 专题 16 · <a href="chapter3.html#group-15">可扩展性与架构</a></div><h1>Amdahl 定律实验室</h1>
+<p class="subtitle">交互实验 · 固定工作量下的加速比与并行效率</p></header>
+<div class="prose"><p>交易日结束，要重放固定数量的订单事件。单核用时 100 秒。先设额外开销为 0，保持串行比例 10%，把核心数从 4 增至 64，再保持 64 核，把串行比例降到 2%。试着分别记录节省的秒数与加速比。</p>
+<div id="lab" data-page="16"><noscript>启用 JavaScript 进行交互实验，或继续阅读下方推导。</noscript></div>
+
+<details>
+<summary>展开核对　哪一步节省的时间更多？</summary>
+
+<p>第一步从 32.50 秒降至约 11.41 秒，节省 21.09 秒。第二步从 11.41 秒降至约 3.53 秒，再省约 7.88 秒。按绝对秒数，第一步省得多。按相对前一步的提速倍数，第二步约为 3.23 倍，高于第一步的 2.85 倍。比较方案时先选定指标。</p>
+</details>
 
 <h2 id="公式怎么读">公式怎么读？</h2>
 <p>设 s 为串行时间占比，N 为核心数。理想分配时，串行部分不变，并行部分平均分给 N 个核心。</p>
@@ -48,6 +85,15 @@
 </tbody>
 </table></div>
 <h2 id="为什么加核心反而变慢">为什么加核心反而变慢？</h2>
-<p>实验允许每增加一个核心就增加 h 秒协调时间，即额外加上 h × (N − 1)。这是教学假设，真实锁等待和带宽开销未必线性。将 h 设为 0.1 秒，s 设为 10%，比较 30 核和 64 核。后者节省的计算时间已无法抵消新增协调时间。</p>
-<p>参考 · <a href="https://doi.org/10.1145/1465482.1465560">Amdahl 1967 年论文</a></p>
-<footer><a href="15.html">← 线程安全与可扩展性</a><a href="17.html">分片锁与线程封闭 →</a></footer></main></body></html>
+<p>实验允许每增加一个核心就增加 h 秒协调时间，即额外加上 h × (N − 1)。这是教学假设，真实锁等待和带宽开销未必线性。将 h 设为 0.1 秒，s 设为 10%，比较 30 核和 64 核。30 核约为 <code>13 + 2.9 = 15.9</code> 秒，64 核约为 <code>11.41 + 6.3 = 17.71</code> 秒。后者节省的计算时间已无法抵消新增协调时间。</p>
+<p>本实验估算的是<strong>同一批工作全部跑完要多久</strong>。在线服务持续有新订单到达，单笔撤单会不会超时还受突发流量、排队位置和调度影响，不能从这条曲线直接读出。</p>
+<p>参考 · Gene M. Amdahl，1967 年，<a href="https://doi.org/10.1145/1465482.1465560">Validity of the single processor approach to achieving large scale computing capabilities</a>。</p>
+<nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="15.html">← 15</a><a href="chapter3.html#catalog-3">专题目录</a><a href="17.html">17 →</a></nav></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="15.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>线程安全与可扩展性</a><a href="17.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>分片锁与线程封闭</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

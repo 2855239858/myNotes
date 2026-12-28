@@ -1,6 +1,38 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>跨作用域传锁与 NRVO · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">第三章</a>　<a href="chapter4.html">第四章</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 03　/　<a href="chapter3.html#group-01">锁与接口设计</a>　/　04 OF 22</b><h1>跨作用域传锁与 NRVO</h1><div>§3.2.7 · Transferring mutex ownership between scopes</div></header><div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>mutex m<span class="op">;</span></span>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>跨作用域传锁与 NRVO · myNotes</title>
+<meta name="description" content="§3.2.7 · Transferring mutex ownership between scopes">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter3.html">第三章</a></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第三章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter3.html">章节导读</a><a href="01.html"><span class="ordinal">01</span>一把锁保护什么？</a><a href="02.html"><span class="ordinal">02</span>选用锁管理器</a><a href="03.html"><span class="ordinal">03</span>死锁与多锁算法</a><a href="20.html"><span class="ordinal">20</span>线性一致性与接口设计</a><span class="rail-label">正在查阅</span><a href="04.html" aria-current="page">跨作用域传锁与 NRVO</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter3.html#catalog-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 22 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter3-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#管理责任可以移动线程所有权有约束">管理责任可以移动，线程所有权有约束</a><a href="#扩展--return-lock-到底有没有移动">扩展 · return lock 到底有没有移动？</a><a href="#为什么显式-move-会阻止-nrvo">为什么显式 move 会阻止 NRVO？</a><a href="#不能复制也不能移动怎么办">不能复制也不能移动怎么办？</a></nav></details>
+<main id="main" class="reader" data-chapter="3" data-read="跨作用域传锁与 NRVO">
+<header class="reader-head"><div class="kicker">第三章 / 拓展 · 专题 04 · <a href="chapter3.html#group-01">锁与接口设计</a></div><h1>跨作用域传锁与 NRVO</h1>
+<p class="subtitle">§3.2.7 · Transferring mutex ownership between scopes</p></header>
+<div class="prose"><p>辅助函数要在准备好订单数据后把临界区交还给调用者。若辅助函数一返回就解锁，另一个线程可以在准备和使用之间改变订单。先看一个始终在同一线程内执行的版本。</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>mutex m<span class="op">;</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock<span class="op">&lt;</span><span class="bu">std::</span>mutex<span class="op">&gt;</span> acquire<span class="op">()</span> <span class="op">{</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>unique_lock lock<span class="op">(</span>m<span class="op">);</span></span>
 <span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    prepareData<span class="op">();</span></span>
@@ -42,7 +74,7 @@
 <div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock a<span class="op">(</span>m<span class="op">);</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span><span class="op">*</span> p <span class="op">=</span> a<span class="op">.</span>release<span class="op">();</span> <span class="co">// m 仍被当前线程持有</span></span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>lock_guard b<span class="op">(*</span>p<span class="op">,</span> <span class="bu">std::</span>adopt_lock<span class="op">);</span></span></code></pre></div>
-<p><strong>谁获取 std::mutex，谁就必须负责解锁。</strong> A 加锁后把管理器移进线程 B 的 lambda，若 B 调用 unlock 或让仍持锁的管理器析构，都会触发未定义行为。跨线程移动未持锁的管理器则可以如此安排：</p>
+<p><strong>谁获取 std::mutex，谁就必须负责解锁。</strong> A 加锁后把管理器移进线程 B 的 lambda，若 B 调用 unlock 或让仍持锁的管理器析构，都会触发未定义行为。若确实要把管理器交给工作线程，传递一个尚未持锁的对象，由工作线程负责获取和释放。</p>
 <div class="sourceCode" id="cb3"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock pending<span class="op">(</span>m<span class="op">,</span> <span class="bu">std::</span>defer_lock<span class="op">);</span></span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>thread t<span class="op">([</span>lk <span class="op">=</span> <span class="bu">std::</span>move<span class="op">(</span>pending<span class="op">)]()</span> <span class="at">mutable</span> <span class="op">{</span></span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    lk<span class="op">.</span>lock<span class="op">();</span></span>
@@ -89,10 +121,19 @@
 <p>标准对 NRVO 允许的形式有明确限制。返回表达式要直接命名与返回类型相同（忽略顶层 cv）、非 volatile、自动存储期的局部对象，排除函数参数和异常处理器参数。</p>
 <p><code>std::move(obj)</code> 是函数调用表达式，作用近似于 <code>static_cast&lt;T&amp;&amp;&gt;(obj)</code>。即使仍指向同一个对象，表达式形式已不符合 NRVO。值类别本身不足以判断能否执行 NRVO。</p>
 <p>如果移动构造函数打印日志，NRVO 允许连这条日志一起省略。显式 move 后，普通 as-if 优化必须保留可观察行为。若没有可观察差异，优化器仍可能生成相同机器码。GCC 和 Clang 的 <code>-Wpessimizing-move</code> 可以帮助发现这类写法。</p>
-<h2 id="自测不能复制也不能移动怎么办">自测：不能复制也不能移动怎么办？</h2>
+<h2 id="不能复制也不能移动怎么办"><span id="自测不能复制也不能移动怎么办">不能复制也不能移动怎么办？</span></h2>
 <div class="sourceCode" id="cb4"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>mutex make1<span class="op">()</span> <span class="op">{</span> <span class="cf">return</span> <span class="bu">std::</span>mutex<span class="op">{};</span> <span class="op">}</span> <span class="co">// C++17 合法</span></span>
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="co">// std::mutex make2() { std::mutex m; return m; } // 不合法</span></span></code></pre></div>
 <p>第一种直接构造结果。第二种依赖可选 NRVO，仍需要合法的备用构造方式。类似地，局部 unique_lock 若声明为 const，就不能绑定到普通移动构造函数的非 const 右值引用。</p>
-<p>返回局部变量时优先写 return obj。按值传递具名管理器、从成员变量取走所有权时，通常仍需显式 std::move。</p>
-<p>延伸阅读 · <a href="https://eel.is/c++draft/class.copy.elision">复制消除规则</a> · <a href="https://eel.is/c++draft/stmt.return">返回语句</a> · <a href="https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rf-return-move-local">F.48</a></p>
-<footer><a href="03.html">← 死锁与多锁算法</a><a href="05.html">线程安全的延迟初始化 →</a></footer></main></body></html>
+<p>返回符合条件的局部变量时优先写 <code>return obj;</code>。按值传递具名管理器、从成员变量取走所有权时，通常仍需显式 <code>std::move</code>。</p>
+<p><strong>回到辅助函数。</strong> 如果后面只剩报文编码和网络发送，通常可以在锁内复制好 <code>R1</code> 所需的数据，直接返回副本。跨作用域持有锁会把使用者的整个工作都纳入临界区。只有调用者还要执行不可拆开的共享状态操作时，才有必要转交管理责任。</p>
+<p>延伸阅读 · <a href="https://eel.is/c++draft/class.copy.elision">复制消除规则</a> · <a href="https://eel.is/c++draft/stmt.return">返回语句</a> · <a href="https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#rf-return-move-local">F.48</a></p>
+<nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="03.html">← 03</a><a href="chapter3.html#catalog-3">专题目录</a><a href="05.html">05 →</a></nav></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="03.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>死锁与多锁算法</a><a href="05.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>线程安全的延迟初始化</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

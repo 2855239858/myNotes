@@ -1,7 +1,39 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>任务完成后，下一步由谁执行？ · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 04　/　07 OF 09</b><h1>任务完成后，下一步由谁执行？</h1><div>§4.4.3–4.4.6 · Continuations / when_all / when_any</div></header><blockquote>
-<p>版本提示：本页讲解第二版引用的 Concurrency TS。示意代码使用实验性 future 语义。C++17、20、23 的 std::future 都没有 then 成员，也没有与本页相同的标准库 future 组合接口。</p>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>任务完成后，下一步由谁执行？ · myNotes</title>
+<meta name="description" content="§4.4.3–4.4.6 · Continuations / when_all / when_any">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter4.html">第四章</a></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第四章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter4.html">章节导读</a><a href="ch4-01.html"><span class="ordinal">01</span>条件变量到底在等什么？</a><a href="ch4-04.html"><span class="ordinal">04</span>一次性结果、异常与多个等待者</a><a href="ch4-05.html"><span class="ordinal">05</span>一次等待，只有一份时间预算</a><a href="ch4-09.html"><span class="ordinal">09</span>一笔请求，三条完成路径</a><span class="rail-label">正在查阅</span><a href="ch4-07.html" aria-current="page">任务完成后，下一步由谁执行？</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter4.html#catalog-4"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-4"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter4-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#443-等待还是登记后续动作">§4.4.3 等待还是登记后续动作？</a><a href="#444-链式任务的错误和线程归属">§4.4.4 链式任务的错误和线程归属</a><a href="#445-用-when_all-等全部就绪">§4.4.5 用 when_all 等全部就绪</a><a href="#446-用-when_any-等任一个就绪">§4.4.6 用 when_any 等任一个就绪</a></nav></details>
+<main id="main" class="reader" data-chapter="4" data-read="任务完成后，下一步由谁执行？">
+<header class="reader-head"><div class="kicker">第四章 / 拓展 · 专题 07 · <a href="chapter4.html#group-06">任务依赖与协作</a></div><h1>任务完成后，下一步由谁执行？</h1>
+<p class="subtitle">§4.4.3–4.4.6 · Continuations / when_all / when_any</p></header>
+<div class="prose"><p>查询撤单记录时，客服页面要等身份验证通过才能读资料。对账报告必须等所有日志分片处理完。若同时查询多个副本，能否用第一份返回的记录？这三个问题分别对应前置依赖、全部就绪和任一就绪。先写清哪个结果可以被接受，再安排等待。</p>
+<blockquote>
+<p>第二版在这里引用 Concurrency TS。下文的组合接口采用实验性语义。C++17、20、23 的 <code>std::future</code> 均未提供 <code>then</code> 成员或相同的 <code>when_all</code> 和 <code>when_any</code> 接口。</p>
 </blockquote>
 <h2 id="443-等待还是登记后续动作">§4.4.3　等待还是登记后续动作？</h2>
 <p>假设登录需要先验证身份，再加载用户资料。阻塞式写法在拿到 token 之前占着一个等待线程。continuation（续接任务）先登记依赖关系，等前置结果就绪时再安排后续步骤。登记本身不承诺新建线程，回调也可能很快执行。不要在持有回调所需锁时依赖特定调度方式。</p>
@@ -10,13 +42,13 @@
     token = 已就绪的验证结果.get()
     return 异步读取资料(token)
 })</code></pre>
-<p>实验接口把前置 future 交给回调，因此前一步失败时续接也有机会运行。回调可调用 get 观察异常并恢复，或让异常沿结果状态继续传播。普通实验 future 登记 then 后原句柄失效；若回调返回相应的实验 future，接口支持把嵌套结果展平。</p>
+<p>实验接口把前置 future 交给回调，因此前一步失败时续接也有机会运行。回调可调用 get 观察异常并恢复，或让异常沿结果状态继续传播。普通实验 future 登记 then 后原句柄失效。若回调返回相应的实验 future，接口支持把嵌套结果展平。</p>
 <h2 id="444-链式任务的错误和线程归属">§4.4.4　链式任务的错误和线程归属</h2>
 <pre class="text"><code>校验身份 → 拉取资料 → 生成视图 → 投递到 UI 线程
    失败 ────────┴─────────┴──→ 统一记录与提示</code></pre>
 <p>在链末端消费最终结果。若中间捕获异常后返回默认值，后续步骤将看到正常值，必须确认业务允许继续。捕获裸 this 时，界面可能在请求完成前已经销毁。可捕获 weak_ptr，在回调内确认仍能取得所有权，并把界面修改投递给 UI 线程。</p>
 <p>用另一个 std::async 包住 f.get() 也能表达先后关系，但可能额外占用一个等待线程。固定大小的线程池尤其要避免所有 worker 都阻塞在尚未执行的前置任务上。</p>
-<h2 id="445-等全部就绪when_all">§4.4.5　等全部就绪：when_all</h2>
+<h2 id="445-用-when_all-等全部就绪"><span id="445-等全部就绪when_all">§4.4.5　用 when_all 等全部就绪</span></h2>
 <p>把一组日志分片并行处理，每片返回局部统计。合并需要全部输入。实验版 when_all 的外层 future 就绪后，里面是各个结果句柄，迭代器重载常得到 vector，可变参数重载得到 tuple。结果与输入位置对应。</p>
 <div class="scroll"><table>
 <thead>
@@ -45,16 +77,25 @@
 </tbody>
 </table></div>
 <p>12 ms 时三个状态都已就绪。必须逐项读取才能发现 B 的失败。若希望收集全部错误，不要让第一次异常跳过剩余取值。标准 C++17 可以先启动所有任务，再逐个 get 做汇总。按输入顺序获取不会倒退成串行启动，但可能延迟看到后面早已完成的结果。</p>
-<h2 id="446-等任一个就绪when_any">§4.4.6　等任一个就绪：when_any</h2>
+<h2 id="446-用-when_any-等任一个就绪"><span id="446-等任一个就绪when_any">§4.4.6　用 when_any 等任一个就绪</span></h2>
 <p>对于同一批结果，假定聚合器在任务完成前已经登记，最早就绪的是 B。实验接口返回一个带 index 和 futures 的结果对象，仍保留其他任务的句柄。若已有多个就绪，不能拿选中的索引推断严格的历史先后。</p>
 <p><strong>第一个就绪、第一份成功结果、第一份可用结果，是三个条件。</strong> 查找数据时，B 的异常不能获胜，C 的值也可能已过期。继续处理其余候选，直到拿到满足条件的结果、全部失败或预算耗尽。采用剩余集合重组 when_any 或使用完成队列，防止反复选中已就绪的失败项。</p>
+<p>考虑 <code>O-1042</code> 的两个只读副本。查询带上“至少看到序号 12”的要求。副本甲在 3 ms 返回序号 11 的待撤状态，副本乙在 7 ms 返回序号 12 的已撤状态。就绪最快的是甲，符合要求的是乙。这个筛选依赖于同一张订单、同一代次的可比较业务序号。若没有新鲜度依据，应按产品承诺标明数据时间，或向权威来源查询。</p>
 <h3 id="工程替代--完成队列">工程替代 · 完成队列</h3>
 <ol type="1">
 <li>提交前确定任务总数，给每项分配索引。</li>
 <li>worker 成功或失败都向线程安全队列投递一次结果，包含索引和值或 exception_ptr。</li>
-<li>协调者按完成顺序消费。要全部就统计至总数，要首个成功就逐项验证。</li>
+<li>协调者按结果入队顺序消费。要全部就统计至总数，要首个成功就逐项验证。</li>
 <li>找到答案后按协议请求停止，并让未退出的任务继续持有必要资源。when_any 本身不会取消剩余任务。</li>
 </ol>
 <p>空集合在实验版里有专门语义。when_all 立即得到空集合，when_any 立即得到空集合与无有效候选的索引，不能解引用。工程接口可以更早返回“无候选”。</p>
 <p>参考 · <a href="https://en.cppreference.com/w/cpp/experimental/concurrency">Concurrency TS</a> · <a href="https://en.cppreference.com/w/cpp/experimental/future/then">then</a> · <a href="https://en.cppreference.com/w/cpp/experimental/when_all">when_all</a> · <a href="https://en.cppreference.com/w/cpp/experimental/when_any">when_any</a></p>
-<footer><a href="ch4-06.html">← 上一篇</a><a href="chapter4.html">本章目录</a><a href="ch4-08.html">下一篇 →</a></footer></main></body></html>
+<nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="ch4-06.html">← 06</a><a href="chapter4.html#catalog-4">专题目录</a><a href="ch4-08.html">08 →</a></nav></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="ch4-06.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>用返回值和消息组织并发</a><a href="ch4-08.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>一次倒计时与多轮会合</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

@@ -1,20 +1,23 @@
-# myNotes · C++ Concurrency in Action 第二版
+# myNotes · 云川的工程笔记
 
-## [第六章 · 用锁设计并发数据结构](chapter6/README.md)
+[打开笔记库](https://notes.yunchuan.dev/) · [全部专题](https://notes.yunchuan.dev/topics.html) · [实验室与源码](https://notes.yunchuan.dev/labs.html) · [章节自测](https://notes.yunchuan.dev/review.html)
 
-[在线精读](https://notes.yunchuan.dev/chapter6.html) · [30 题自测](https://notes.yunchuan.dev/chapter6-review.html)
+## C++ / 并发编程
 
-## [第五章 · C++ 内存模型与原子操作](chapter5/README.md)
+一张买入 100 股的订单已经成交 40 股。客户申请撤单，网关在 100 ms 返回超时。第 101 ms，交易场所确认撤掉了 45 股。其余的 15 股去了哪里？
 
-[在线精读](https://notes.yunchuan.dev/chapter5.html) · [30 题自测](https://notes.yunchuan.dev/chapter5-review.html)
+先[按事件推演 O-1042](https://notes.yunchuan.dev/cpp-concurrency.html#case)，再沿《C++ Concurrency in Action》第二版第三到六章读下去。导读交代问题，主线专题逐步解决，其他专题按需查阅。
 
-## [第四章 · 并发操作的同步](chapter4/README.md)
+| 原稿 | 本章要回答的问题 | 阅读与练习 |
+| --- | --- | --- |
+| [第三章 · 共享数据](chapter3.md) | 两个线程都查到可以撤，如何只发一条指令？ | [导读](https://notes.yunchuan.dev/chapter3.html) · [自测](https://notes.yunchuan.dev/chapter3-review.html) |
+| [第四章 · 同步](chapter4/README.md) | 本地已经超时，晚到的确认还要处理吗？ | [导读](https://notes.yunchuan.dev/chapter4.html) · [自测](https://notes.yunchuan.dev/chapter4-review.html) |
+| [第五章 · 内存模型](chapter5/README.md) | 各字段都用原子变量，为什么监控还能读出 145 股？ | [导读](https://notes.yunchuan.dev/chapter5.html) · [自测](https://notes.yunchuan.dev/chapter5-review.html) |
+| [第六章 · 并发数据结构](chapter6/README.md) | 确认已经入队，为什么客服仍然看到待撤？ | [导读](https://notes.yunchuan.dev/chapter6.html) · [自测](https://notes.yunchuan.dev/chapter6-review.html) |
 
-[在线精读](https://notes.yunchuan.dev/chapter4.html) · [30 题自测](https://notes.yunchuan.dev/chapter4-review.html)
+[跨章复盘 · 145 股报警日志](https://notes.yunchuan.dev/review.html#incident) · [第三章工程补充](supplement.md) · [订单断言测试](docs/order-demo.cpp) · [互斥与线程安全示例](docs/chapter3-examples.cpp)
 
-## [第三章 · 在线程间共享数据](chapter3.md)
-
-[在线精读](https://notes.yunchuan.dev/chapter3.html) · [工程补充](supplement.md) · [配套 C++17 示例](docs/chapter3-examples.cpp) · [30 题自测](https://notes.yunchuan.dev/chapter3-review.html)
+按 `/` 或 `Ctrl/⌘ K` 搜索标题和正文。阅读主题、上次阅读的文章与自测进度保存在当前浏览器。可直接分享文章或小节地址。
 
 <details>
 <summary>第三章 · 22 篇专题目录</summary>
@@ -24,7 +27,7 @@
 ### 锁与接口设计
 
 1. [一把锁保护什么？](notes/01.md) — §3.2.1–3.2.3 · Mutex、RAII 与接口设计
-2. [选用锁管理器](notes/02.md) — §3.2.1、3.2.6、3.2.8 · RAII 与临界区
+2. [选用锁管理器](notes/02.md) — §3.2.1、3.2.6、3.2.8 · RAII 与临界区 · lock_guard / unique_lock / scoped_lock
 3. [死锁与多锁算法](notes/03.md) — §3.2.4–3.2.5 · Deadlock
 4. [跨作用域传锁与 NRVO](notes/04.md) — §3.2.7 · Transferring mutex ownership between scopes
 
@@ -60,6 +63,30 @@
 
 </details>
 
-## 更新网站
+## 从其他主题切入
 
-修改 chapter3.md、notes、chapter4、chapter5 或 chapter6 中的笔记后，使用 Python 3 和 Pandoc 运行 `python3 build.py`，将原稿与 docs 一起提交。
+- [系统设计](https://notes.yunchuan.dev/system-design.html)沿着订单的归属、超时、查询一致性与扩容收益阅读。
+- [流式系统](https://notes.yunchuan.dev/streaming-systems.html)关注队列背压、按键分区、消息交接和关停。
+
+这两个入口复用并发笔记中的工程讨论。加入独立系列的方式见[编辑手册](editorial/README.md)。
+
+## 本地验证
+
+从仓库根目录运行。构建需要 Python 3.10+ 和 Pandoc 3，静态检查使用 Python 3.11+ 的 `tomllib`。发布目录为 `docs/`，自定义域名由 `docs/CNAME` 保留。
+
+~~~sh
+python3 -B build.py
+python3 -B tests/check_site.py
+python3 -m http.server 8000 --bind 127.0.0.1 --directory docs
+~~~
+
+检查网页交互用 Python Playwright 和 Chromium。示例测试需要支持 C++20 的 G++，可用 `CXX` 指定兼容的编译器。
+
+~~~sh
+python3 -m pip install playwright
+python3 -m playwright install chromium
+python3 -B tests/browser.py
+python3 -B tests/examples.py
+~~~
+
+[仓库协作说明](AGENTS.md) · [Codex 团队配置](.codex/agents) · [技术审校与复现方法](editorial/cpp-review.md)

@@ -1,6 +1,38 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>一次等待，只有一份时间预算 · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 04　/　05 OF 09</b><h1>一次等待，只有一份时间预算</h1><div>§4.3.1–4.3.4 · Clocks / durations / time points / timeouts</div></header><p>“最多等 100 ms”有两个不同含义。是每次进入等待函数都能再等 100 ms，还是从请求进入系统开始，总共只有 100 ms？后者需要在入口计算一次截止时间，并把它传到每个阶段。</p>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>一次等待，只有一份时间预算 · myNotes</title>
+<meta name="description" content="§4.3.1–4.3.4 · Clocks / durations / time points / timeouts">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script><script defer src="assets/ch4-dbca68ed609e23d4.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter4.html">第四章</a></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第四章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter4.html">章节导读</a><a href="ch4-01.html"><span class="ordinal">01</span>条件变量到底在等什么？</a><a href="ch4-04.html"><span class="ordinal">04</span>一次性结果、异常与多个等待者</a><a href="ch4-05.html" aria-current="page"><span class="ordinal">05</span>一次等待，只有一份时间预算</a><a href="ch4-09.html"><span class="ordinal">09</span>一笔请求，三条完成路径</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter4.html#catalog-4"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-4"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter4-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#431-选对时钟">§4.3.1 选对时钟</a><a href="#432-duration-是带单位的计数">§4.3.2 duration 是带单位的计数</a><a href="#433-time_point-是时钟上的位置">§4.3.3 time_point 是时钟上的位置</a><a href="#434-相对时间与绝对截止时间">§4.3.4 相对时间与绝对截止时间</a></nav></details>
+<main id="main" class="reader" data-chapter="4" data-read="一次等待，只有一份时间预算">
+<header class="reader-head"><div class="kicker">第四章 / 主线 3/4 · 专题 05 · <a href="chapter4.html#group-03">异步结果与截止时间</a></div><h1>一次等待，只有一份时间预算</h1>
+<p class="subtitle">§4.3.1–4.3.4 · Clocks / durations / time points / timeouts</p></header>
+<div class="prose"><p>假设 <code>R1</code> 在队列里等了 35 ms，编码和发送又用了 20 ms。假如接着写 <code>f.wait_for(100ms)</code>，正常调度下最早也要到第 155 ms 才会把这段等待判为超时。调用方给的是<strong>从入口开始的 100 ms</strong>。第 55 ms 应该只剩下 45 ms。</p>
+<p>这一篇先选计时方式，再把这份预算穿过多次等待。</p>
 <h2 id="431-选对时钟">§4.3.1　选对时钟</h2>
 <div class="scroll"><table>
 <thead>
@@ -44,11 +76,12 @@
 <span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> remaining <span class="op">=</span> deadline <span class="op">-</span> Clock<span class="op">::</span>now<span class="op">();</span></span></code></pre></div>
 <p>时间点加时长得到新时间点，同一时钟上两个时间点相减得到时长。不要把两个不同时钟的 time_since_epoch().count() 相减。传给下游前检查预算是否已耗尽，让队列等待、锁等待、计算和网络步骤共用一份预算。</p>
 <h2 id="434-相对时间与绝对截止时间">§4.3.4　相对时间与绝对截止时间</h2>
-<div class="sourceCode" id="cb3"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co">// 反例：每次醒来但条件仍为假，都会拿到全新的预算</span></span>
+<div class="sourceCode" id="cb3"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co">// 反例，每次醒来但条件仍为假，都会拿到全新的预算</span></span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="cf">while</span> <span class="op">(!</span>done<span class="op">)</span> <span class="op">{</span></span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>cv<span class="op">.</span>wait_for<span class="op">(</span>lock<span class="op">,</span> <span class="dv">100</span><span class="bu">ms</span><span class="op">)</span> <span class="op">==</span> <span class="bu">std::</span>cv_status::timeout<span class="op">)</span></span>
 <span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> done<span class="op">;</span> <span class="co">// 已重新持锁，最后检查一次</span></span>
 <span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>把实验设为 100 ms、唤醒 3 次。模拟器在第 25、50、75 ms 各唤醒一次，每次检查时业务条件都没满足。先猜最后一次等待会停在第 100 ms 还是第 175 ms，再把唤醒次数调到零对照。</p>
 <div class="lab4" id="budgetlab">
 <b>时间线　/　条件一直为假</b>
 <label>初始预算 <output id="limitVal"></output><input id="limit" type="range" min="50" max="250" step="10" value="100"></label>
@@ -57,12 +90,12 @@
 <p>假设唤醒均匀分布在初始预算内，最后一次唤醒后没有新事件。竖线标记提前唤醒，忽略调度和重锁成本。</p>
 <button id="again">恢复默认</button>
 </div>
-<script src="ch4.js" defer></script>
+
 
 <p>一次谓词等待可以直接写 <code>cv.wait_for(lock, 100ms, pred)</code>，它内部不会因虚假唤醒无限重置预算。跨多个操作或自行循环时使用同一截止点。</p>
-<div class="sourceCode" id="cb4"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="at">const</span> <span class="kw">auto</span> until <span class="op">=</span> <span class="bu">std::</span>chrono::steady_clock::now<span class="op">()</span> <span class="op">+</span> <span class="dv">100</span><span class="bu">ms</span><span class="op">;</span></span>
+<div class="sourceCode" id="cb4"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="co">// deadline 是入口处算好的截止时间，不能在这里重新计算</span></span>
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock lock<span class="op">(</span>m<span class="op">);</span></span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="dt">bool</span> ok <span class="op">=</span> cv<span class="op">.</span>wait_until<span class="op">(</span>lock<span class="op">,</span> until<span class="op">,</span> <span class="op">[&amp;]</span> <span class="op">{</span> <span class="cf">return</span> done<span class="op">;</span> <span class="op">});</span></span></code></pre></div>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="dt">bool</span> ok <span class="op">=</span> cv<span class="op">.</span>wait_until<span class="op">(</span>lock<span class="op">,</span> deadline<span class="op">,</span> <span class="op">[&amp;]</span> <span class="op">{</span> <span class="cf">return</span> done<span class="op">;</span> <span class="op">});</span></span></code></pre></div>
 <p>返回值说明最后一次持锁检查的结果，不能证明 done 一定在截止前变真。若业务要求严格判断事件是否按时发生，应在事件提交时记录可信时间，并定义边界相等如何裁决。普通 mutex 的初次加锁、等待后的重锁都可能超出预算。</p>
 <div class="scroll"><table>
 <thead>
@@ -100,7 +133,7 @@
 </tr>
 </tbody>
 </table></div>
-<p>下面把三种 future 状态分开处理。示例的 f 是有效的 future<int>，假设延迟任务允许在当前线程执行。若此线程是事件循环，应当改为转交给其他执行者，或在提交时就明确要求后台执行。</p>
+<p>下面把三种 future 状态分开处理。示例的 f 是有效的 <code>future&lt;int&gt;</code>，假设延迟任务允许在当前线程执行。若此线程是事件循环，应当改为转交给其他执行者，或在提交时就明确要求后台执行。</p>
 <div class="sourceCode" id="cb5"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="cf">switch</span> <span class="op">(</span>f<span class="op">.</span>wait_for<span class="op">(</span><span class="dv">0</span><span class="bu">ms</span><span class="op">))</span> <span class="op">{</span></span>
 <span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="cf">case</span> <span class="bu">std::</span>future_status::ready<span class="op">:</span></span>
 <span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>    consume<span class="op">(</span>f<span class="op">.</span>get<span class="op">());</span>  <span class="co">// 仍可能抛出任务中保存的异常</span></span>
@@ -114,4 +147,12 @@
 <span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
 <p><strong>超时只结束这次等待。</strong> future 的生产者可能仍在工作，迟来的回报仍需处理。特别是最后一个 async 句柄的析构可能继续等待。若要取消计算，需要单独定义协作停止、资源回收以及已经发出的请求如何对账。</p>
 <p>参考 · <a href="https://eel.is/c++draft/time">chrono 时间库</a> · <a href="https://eel.is/c++draft/thread.req.timing">定时等待的标准要求</a></p>
-<footer><a href="ch4-04.html">← 上一篇</a><a href="chapter4.html">本章目录</a><a href="ch4-06.html">下一篇 →</a></footer></main></body></html>
+<nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="ch4-04.html">← 04</a><a href="chapter4.html#catalog-4">专题目录</a><a href="ch4-06.html">06 →</a></nav></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="ch4-04.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>一次性结果、异常与多个等待者</a><a href="ch4-09.html"><small>下一篇主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>一笔请求，三条完成路径</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

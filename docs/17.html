@@ -1,6 +1,37 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>分片锁与线程封闭 · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">第三章</a>　<a href="chapter4.html">第四章</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 03　/　<a href="chapter3.html#group-15">可扩展性与并发架构</a>　/　17 OF 22</b><h1>分片锁与线程封闭</h1><div>架构设计 · Lock striping / Thread confinement</div></header><p>八个线程分别写八个账户，却在同一把锁前排队。可以按键分开保护数据，也可以让每份数据只由固定线程修改。</p>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>分片锁与线程封闭 · myNotes</title>
+<meta name="description" content="架构设计 · Lock striping / Thread confinement">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter3.html">第三章</a></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第三章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter3.html">章节导读</a><a href="01.html"><span class="ordinal">01</span>一把锁保护什么？</a><a href="02.html"><span class="ordinal">02</span>选用锁管理器</a><a href="03.html"><span class="ordinal">03</span>死锁与多锁算法</a><a href="20.html"><span class="ordinal">20</span>线性一致性与接口设计</a><span class="rail-label">正在查阅</span><a href="17.html" aria-current="page">分片锁与线程封闭</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter3.html#catalog-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 22 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter3-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#方案一--锁和容器一起分片">方案一 · 锁和容器一起分片</a><a href="#方案二--让数据归一个线程管理">方案二 · 让数据归一个线程管理</a><a href="#迁移练习">迁移练习</a></nav></details>
+<main id="main" class="reader" data-chapter="3" data-read="分片锁与线程封闭">
+<header class="reader-head"><div class="kicker">第三章 / 拓展 · 专题 17 · <a href="chapter3.html#group-15">可扩展性与架构</a></div><h1>分片锁与线程封闭</h1>
+<p class="subtitle">架构设计 · Lock striping / Thread confinement</p></header>
+<div class="prose"><p>八个线程分别写八个账户，却在同一把锁前排队。每次更新只涉及一个账户，能否让不同账户同时前进？先列出哪些更新必须保持顺序。对单一订单，一笔成交和一份撤销确认要进同一个处理序列。对一整个撮合簿，同一品种的多张订单也会互相影响。分区键要覆盖这条业务边界。</p>
 <h2 id="方案一--锁和容器一起分片">方案一 · 锁和容器一起分片</h2>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">template</span><span class="op">&lt;</span><span class="kw">class</span> K<span class="op">,</span> <span class="kw">class</span> V<span class="op">,</span> <span class="bu">std::</span>size_t N <span class="op">=</span> <span class="dv">64</span><span class="op">&gt;</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> StripedMap <span class="op">{</span></span>
@@ -30,10 +61,22 @@
 <p>只分锁却让所有线程向同一个 unordered_map 插入，仍可能并发修改桶、元素计数和 rehash 状态。上例中每片有独立容器，返回副本，避免把内部引用带出锁。</p>
 <p>跨账户转账时先比较分片索引。同片取一次锁，异片用 scoped_lock 同时获取。逐片求和得到的总数可能来自不同时刻。若需要一致快照，要额外协调。热点键偏斜和相邻锁的伪共享也会限制收益。</p>
 <h2 id="方案二--让数据归一个线程管理">方案二 · 让数据归一个线程管理</h2>
-<p>订单按品种路由到队列，每个订单簿只由对应消费者修改。生产者提交消息，消费者按队列顺序维护不变量。锁的压力转移到了消息传递，队列必须安全，还要决定积压时限流、拒绝还是等待。跨品种操作仍需协调。</p>
+<p>在订单网关中，<code>R1</code> 是请求号，<code>O-1042</code> 是稳定订单号。若按请求号分区，重试、成交和撤销确认可能去了不同 worker。应先把外部消息关联回同一订单，再按稳定键投递。不同连接的到达顺序未必等于业务顺序，仍需检查执行标识、序号与缺口。</p>
+<p>若进入撮合簿这一层，订单改按品种路由到队列，每个订单簿只由对应消费者修改。生产者提交消息，消费者按队列顺序维护不变量。锁的压力转移到了消息传递，队列必须安全，还要决定积压时限流、拒绝还是等待。跨品种操作仍需协调。</p>
 <div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="at">thread_local</span> <span class="dt">unsigned</span> <span class="dt">long</span> <span class="dt">long</span> processed <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> on_request<span class="op">()</span> <span class="op">{</span> <span class="op">++</span>processed<span class="op">;</span> <span class="op">}</span></span></code></pre></div>
 <p>thread_local 让每个线程有独立实例，适合统计和临时缓冲。线程池会跨任务保留这些值，不能当成请求私有状态。线程退出前应安排汇总，不能随意把其地址交给别的线程。</p>
+<h2 id="迁移练习">迁移练习</h2>
+<p>把 worker 数从 4 改成 8。假设某订单键的哈希值为 13，旧路由将它交给 <code>13 % 4 = 1</code> 号线程，新路由则交给 <code>13 % 8 = 5</code> 号线程。如果队列 1 里还留着一笔成交，新来的撤单确认已被 5 号处理，单写者约定就被打破了。</p>
+<p>可先对该分区暂停投递或暂存消息。让旧所有者处理到明确的交接位置，移交状态、去重信息和剩余消息，新所有者确认后再恢复投递。交接期间也要限制等待队列的增长。</p>
 <p>延伸案例 · <a href="supplement.html#identity">线程 ID 能证明什么？</a> · <a href="supplement.html#route">按订单还是按品种分派？</a></p>
 <p>参考 · <a href="https://eel.is/c++draft/container.requirements.dataraces">容器的数据竞争规则</a></p>
-<footer><a href="16.html">← Amdahl 定律实验室</a><a href="18.html">RCU 与安全回收 →</a></footer></main></body></html>
+<nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="16.html">← 16</a><a href="chapter3.html#catalog-3">专题目录</a><a href="18.html">18 →</a></nav></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="16.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>Amdahl 定律实验室</a><a href="18.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>RCU 与安全回收</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

@@ -1,6 +1,63 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>用 TSan 和 perf 排查问题 · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">第三章</a>　<a href="chapter4.html">第四章</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 03　/　<a href="chapter3.html#group-19">正确性验证、诊断与自测</a>　/　21 OF 22</b><h1>用 TSan 和 perf 排查问题</h1><div>诊断工具 · 从可复现的数据竞争到缓存热点</div></header><p>如果偶尔少计一次，先查正确性。如果结果正确但加线程变慢，再做性能分析。两类实验要用不同的构建。</p>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>用 TSan 和 perf 排查问题 · myNotes</title>
+<meta name="description" content="诊断工具 · 从可复现的数据竞争到缓存热点">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter3.html">第三章</a></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第三章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter3.html">章节导读</a><a href="01.html"><span class="ordinal">01</span>一把锁保护什么？</a><a href="02.html"><span class="ordinal">02</span>选用锁管理器</a><a href="03.html"><span class="ordinal">03</span>死锁与多锁算法</a><a href="20.html"><span class="ordinal">20</span>线性一致性与接口设计</a><span class="rail-label">正在查阅</span><a href="21.html" aria-current="page">用 TSan 和 perf 排查问题</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter3.html#catalog-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 22 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter3-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#一个最小的-tsan-实验">一个最小的 TSan 实验</a><a href="#如何读报告">如何读报告</a><a href="#怎样验证伪共享猜想">怎样验证伪共享猜想？</a></nav></details>
+<main id="main" class="reader" data-chapter="3" data-read="用 TSan 和 perf 排查问题">
+<header class="reader-head"><div class="kicker">第三章 / 拓展 · 专题 21 · <a href="chapter3.html#group-19">正确性验证与诊断</a></div><h1>用 TSan 和 perf 排查问题</h1>
+<p class="subtitle">诊断工具 · 从可复现的数据竞争到缓存热点</p></header>
+<div class="prose"><p>先判断线上报错指向哪类证据。撤单重复发送、已成交量少记和加线程后吞吐下降，看起来都与并发有关，却需要三种不同的检查。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>症状</th>
+<th>先取得的证据</th>
+<th>能排除什么误判</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>相同 R1 出现两次发送</td>
+<td>按请求键收集每次调用区间、返回值与实际发送次数</td>
+<td>区分重复投递与重复取得发送资格</td>
+</tr>
+<tr class="even">
+<td>成交总量偶尔变小</td>
+<td>保留执行 ID、输入顺序，检查共享写入的同步关系</td>
+<td>先排除缺失事件，再查数据竞争或丢更新</td>
+</tr>
+<tr class="odd">
+<td>结果正确但增加线程更慢</td>
+<td>在无插桩构建测吞吐、锁等待和缓存热点</td>
+<td>避免把检测工具开销计入性能基线</td>
+</tr>
+</tbody>
+</table></div>
 <h2 id="一个最小的-tsan-实验">一个最小的 TSan 实验</h2>
 <p>将下面程序保存为 main.cpp。它故意让两个线程无同步地修改普通整数。即使偶尔打印出 200000，程序也有未定义行为。</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;iostream&gt;</span></span>
@@ -21,13 +78,21 @@
 <div class="sourceCode" id="cb3"><pre class="sourceCode cmake"><code class="sourceCode cmake"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="kw">target_compile_options</span>(<span class="bn">my_app</span> <span class="ot">PRIVATE</span> -g -O1 -fsanitize=thread -fno-omit-frame-pointer)</span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="kw">target_link_options</span>(<span class="bn">my_app</span> <span class="ot">PRIVATE</span> -fsanitize=thread)</span></code></pre></div>
 <h2 id="如何读报告">如何读报告</h2>
-<p>先找到冲突地址和访问大小，再对照两条调用栈、线程创建位置和对象生命周期。这里 join 只让主线程等待，并没有给两个工作线程之间排序。给 counter 换成 atomic<int>，用 fetch_add(1, memory_order_relaxed) 统计，再运行并验证最终值。若多个字段要一起更新，考虑用同一把锁。</p>
-<p>TSan 动态检查执行到的行为。未覆盖路径、自定义同步和未插桩依赖都可能影响诊断。第 20 页的原子丢更新通常不会触发报告。怀疑释放后使用时另建 AddressSanitizer 版本。</p>
+<p>先找到冲突地址和访问大小，再对照两条调用栈、线程创建位置和对象生命周期。这里 join 只让主线程等待，并没有给两个工作线程之间排序。给 counter 换成 <code>std::atomic&lt;int&gt;</code>，用 <code>fetch_add(1, std::memory_order_relaxed)</code> 统计，再运行并验证最终值。若多个字段要一起更新，考虑用同一把锁。</p>
+<p>TSan 动态检查执行到的行为。未覆盖路径、自定义同步和未插桩依赖都可能影响诊断。第 20 篇的原子丢更新通常不会触发报告。怀疑释放后使用时另建 AddressSanitizer 版本。</p>
 <h2 id="怎样验证伪共享猜想">怎样验证伪共享猜想？</h2>
-<p>对已经修复且未启用 Sanitizer 的优化构建执行：</p>
+<p>对已经修复且未启用 Sanitizer 的优化构建执行以下命令。</p>
 <div class="sourceCode" id="cb4"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">perf</span> stat <span class="at">-e</span> cycles,instructions,cache-misses,context-switches ./app</span>
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="ex">perf</span> c2c record <span class="at">--</span> ./app</span>
 <span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="ex">perf</span> c2c report</span></code></pre></div>
 <p>先比较吞吐与上下文切换，再查看 HITM 等缓存行争用线索。定位同一行的字节偏移和源代码。不同字段被不同线程写时尝试分离，同一字段则优先减少更新次数。仅靠 cache-misses 总数不能断言伪共享。perf c2c 依赖硬件采样能力和系统权限。</p>
 <p>参考 · <a href="https://clang.llvm.org/docs/ThreadSanitizer.html">LLVM ThreadSanitizer</a> · <a href="https://man7.org/linux/man-pages/man1/perf-c2c.1.html">perf c2c</a></p>
-<footer><a href="20.html">← 线性一致性与接口设计</a><a href="22.html">并发面试自测 →</a></footer></main></body></html>
+<nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="20.html">← 20</a><a href="chapter3.html#catalog-3">专题目录</a><a href="22.html">22 →</a></nav></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="20.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>线性一致性与接口设计</a><a href="22.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>并发面试自测</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

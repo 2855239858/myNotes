@@ -1,6 +1,38 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>线程安全与可扩展性 · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">第三章</a>　<a href="chapter4.html">第四章</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 03　/　<a href="chapter3.html#group-15">可扩展性与并发架构</a>　/　15 OF 22</b><h1>线程安全与可扩展性</h1><div>性能分析 · Throughput / Latency / Scalability</div></header><p>一个受全局锁保护的计数器可以完全正确。若每个请求都在同一临界区占用 10 微秒，单看这段串行服务，吞吐量上限就是每秒约 10 万次。增加工作线程不会增加这把锁的容量。</p>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>线程安全与可扩展性 · myNotes</title>
+<meta name="description" content="性能分析 · Throughput / Latency / Scalability">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter3.html">第三章</a></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第三章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter3.html">章节导读</a><a href="01.html"><span class="ordinal">01</span>一把锁保护什么？</a><a href="02.html"><span class="ordinal">02</span>选用锁管理器</a><a href="03.html"><span class="ordinal">03</span>死锁与多锁算法</a><a href="20.html"><span class="ordinal">20</span>线性一致性与接口设计</a><span class="rail-label">正在查阅</span><a href="15.html" aria-current="page">线程安全与可扩展性</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter3.html#catalog-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 22 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter3-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#先确定要测什么">先确定要测什么</a><a href="#设计一次对照实验">设计一次对照实验</a><a href="#读懂曲线">读懂曲线</a></nav></details>
+<main id="main" class="reader" data-chapter="3" data-read="线程安全与可扩展性">
+<header class="reader-head"><div class="kicker">第三章 / 拓展 · 专题 15 · <a href="chapter3.html#group-15">可扩展性与架构</a></div><h1>线程安全与可扩展性</h1>
+<p class="subtitle">性能分析 · Throughput / Latency / Scalability</p></header>
+<div class="prose"><p>一个受全局锁保护的计数器可以完全正确。若每个请求都在同一临界区占用 10 微秒，单看这段串行服务，吞吐量上限就是每秒约 10 万次。增加工作线程不会增加这把锁的容量。</p>
+<p>如果入口每秒到达 12 万个请求，且全部接受，在这个模型下每秒最少积压 2 万个。半秒后，至少有约 1 万个请求还没处理完。此时即使新请求只需持锁 10 微秒，若它在 FIFO 队尾，光等前面的工作就可能用完 100 ms。实际 mutex 不承诺 FIFO，这里用顺序服务模型估算排队代价。</p>
 <h2 id="先确定要测什么">先确定要测什么</h2>
 <div class="scroll"><table>
 <thead>
@@ -42,6 +74,14 @@
 <li>CPU 很忙但有效工作减少，检查自旋、缓存行争用、内存带宽和负载不均。</li>
 <li>分片有效但最终汇总缓慢，检查汇总是否引入串行瓶颈。</li>
 </ul>
-<p>局部汇总改变了实时可见性。做性能对比前先说明业务能否接受这种差异。</p>
+<p>局部汇总改变了实时可见性。做性能对比前先说明业务能否接受这种差异。压测若采用“收到上一个回复再发下一个”的客户端，服务越慢，客户端发送得反而越少。想观察过载时的队列增长，应额外做一组按固定到达速率发压的实验，把无法接收的请求也记下来。</p>
 <p>参考 · <a href="https://github.com/google/benchmark/blob/main/docs/user_guide.md">Google Benchmark 使用指南</a></p>
-<footer><a href="14.html">← 优先级反转与锁队列</a><a href="16.html">Amdahl 定律实验室 →</a></footer></main></body></html>
+<nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="14.html">← 14</a><a href="chapter3.html#catalog-3">专题目录</a><a href="16.html">16 →</a></nav></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="14.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>优先级反转与锁队列</a><a href="16.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>Amdahl 定律实验室</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

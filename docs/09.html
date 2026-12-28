@@ -1,6 +1,39 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Mutex 与锁管理器速查 · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">第三章</a>　<a href="chapter4.html">第四章</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 03　/　<a href="chapter3.html#group-05">初始化、读写锁与锁选型</a>　/　09 OF 22</b><h1>Mutex 与锁管理器速查</h1><div>第三章复习 · C++11–20</div></header><h2 id="六种-mutex">六种 mutex</h2>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mutex 与锁管理器速查 · myNotes</title>
+<meta name="description" content="第三章复习 · C++11–20">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter3.html">第三章</a></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第三章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter3.html">章节导读</a><a href="01.html"><span class="ordinal">01</span>一把锁保护什么？</a><a href="02.html"><span class="ordinal">02</span>选用锁管理器</a><a href="03.html"><span class="ordinal">03</span>死锁与多锁算法</a><a href="20.html"><span class="ordinal">20</span>线性一致性与接口设计</a><span class="rail-label">正在查阅</span><a href="09.html" aria-current="page">Mutex 与锁管理器速查</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter3.html#catalog-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 22 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter3-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#六种-mutex">六种 mutex</a><a href="#四种-raii-管理器">四种 RAII 管理器</a><a href="#三个标签在接手什么">三个标签在接手什么？</a><a href="#泛型接口要求">泛型接口要求</a><a href="#面试自测">面试自测</a></nav></details>
+<main id="main" class="reader" data-chapter="3" data-read="Mutex 与锁管理器速查">
+<header class="reader-head"><div class="kicker">第三章 / 拓展 · 专题 09 · <a href="chapter3.html#group-05">初始化、读写锁与锁选型</a></div><h1>Mutex 与锁管理器速查</h1>
+<p class="subtitle">第三章复习 · C++11–20</p></header>
+<div class="prose"><p>先看调用点。保护订单数量，通常只需 <code>mutex</code> 加 <code>lock_guard</code>。要让接单线程在队列为空时等待，用 <code>unique_lock&lt;mutex&gt;</code> 交给条件变量。账户与订单必须同时被修改，可用 <code>scoped_lock</code> 一起获取两把不同的锁。共享配置只查不改，才考虑 <code>shared_lock</code> 与读写锁。</p>
+<p><strong>选底层类型时看它能提供哪种访问，选管理器时看要把锁持有到哪一步。</strong> 表中的版本号都是 C++ 标准版本。</p>
+<h2 id="六种-mutex">六种 mutex</h2>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
@@ -198,7 +231,35 @@
 </tr>
 </tbody>
 </table></div>
-<p>四者均不可复制，持锁时析构自动释放。限时操作需要底层支持。shared_lock 的 lock、try_lock、unlock 以及两个限时函数会转发到共享接口。scoped_lock 可接收零个参数，一个参数直接 lock，多个参数用 std::lock 协调。</p>
+<p>四者均不可复制，持锁时析构自动释放。与 <code>std::condition_variable</code> 配合时，<code>unique_lock</code> 的模板实参必须是 <code>std::mutex</code>。限时操作需要底层支持。shared_lock 的 lock、try_lock、unlock 以及两个限时函数会转发到共享接口。scoped_lock 可接收零个参数，一个参数直接 lock，多个参数用 std::lock 协调。</p>
+<h2 id="三个标签在接手什么">三个标签在接手什么？</h2>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>标签</th>
+<th>构造时的动作</th>
+<th>继续访问共享数据前</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>adopt_lock</code></td>
+<td>接管本线程已经获得的锁</td>
+<td>先保证前置条件成立，不得重复托管</td>
+</tr>
+<tr class="even">
+<td><code>defer_lock</code></td>
+<td>只关联锁</td>
+<td>另行调用 <code>lock()</code> 或交给多锁算法</td>
+</tr>
+<tr class="odd">
+<td><code>try_to_lock</code></td>
+<td>立即尝试一次</td>
+<td>用 <code>owns_lock()</code> 或布尔转换检查是否取得</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>lock_guard</code>、<code>unique_lock</code>、<code>shared_lock</code> 在锁之后写标签。<code>scoped_lock</code> 接管多把锁时把 <code>std::adopt_lock</code> 写在最前面。共享模式接管的必须是已有的共享所有权。</p>
 <h2 id="泛型接口要求">泛型接口要求</h2>
 <ul>
 <li>BasicLockable 提供符合语义的 lock 和 unlock，满足 lock_guard 和单锁 scoped_lock 的基本需求。</li>
@@ -254,4 +315,12 @@
 </tbody>
 </table></div>
 <p>参考 · <a href="https://en.cppreference.com/w/cpp/thread">标准库线程支持</a> · <a href="https://www.manning.com/books/c-plus-plus-concurrency-in-action-second-edition">C++ Concurrency in Action 第二版</a></p>
-<footer><a href="08.html">← 递归锁与不变量</a><a href="10.html">缓存一致性与 MESI →</a></footer></main></body></html>
+<nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="08.html">← 08</a><a href="chapter3.html#catalog-3">专题目录</a><a href="10.html">10 →</a></nav></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="08.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>递归锁与不变量</a><a href="10.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>缓存一致性与 MESI</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

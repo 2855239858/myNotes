@@ -1,10 +1,42 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>六种内存序与两次都读到零的实验 · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter5.html">本章目录</a>　<a href="chapter5-review.html">自测</a>　<a href="chapter6.html">第六章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 05　/　<a href="chapter5.html#group-05">同步关系与内存序</a>　/　06 OF 09</b><h1>六种内存序与两次都读到零的实验</h1><div>§5.3.3 · Memory ordering / Store buffering</div></header><p>两个线程各自表示“我准备好了”，随后检查对方。初始 <code>x = y = 0</code>，两者均为原子整数，r1 和 r2 分别由一个线程写，主线程 join 后检查。</p>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>六种内存序与两次都读到零的实验 · myNotes</title>
+<meta name="description" content="§5.3.3 · Memory ordering / Store buffering">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script><script defer src="assets/ch56-e610d02a09bd7fbd.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter5.html">第五章</a></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第五章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter5.html">章节导读</a><a href="ch5-01.html"><span class="ordinal">01</span>从一个对象里找出发生冲突的位置</a><a href="ch5-04.html"><span class="ordinal">04</span>原子指针、复合值与对象寿命</a><a href="ch5-05.html"><span class="ordinal">05</span>看到 ready，能读价格了吗？</a><a href="ch5-09.html"><span class="ordinal">09</span>从一次发布到可复用的行情槽</a><span class="rail-label">正在查阅</span><a href="ch5-06.html" aria-current="page">六种内存序与两次都读到零的实验</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter5.html#catalog-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter5-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#为什么-acquirerelease-也可能得到-0-0">为什么 acquire/release 也可能得到 (0, 0)？</a><a href="#consume-和依赖">consume 和依赖</a><a href="#为什么全用-sc-也修不了订单总数-145">为什么全用 SC 也修不了订单总数 145？</a></nav></details>
+<main id="main" class="reader" data-chapter="5" data-read="六种内存序与两次都读到零的实验">
+<header class="reader-head"><div class="kicker">第五章 / 拓展 · 专题 06 · <a href="chapter5.html#group-05">同步关系与内存序</a></div><h1>六种内存序与两次都读到零的实验</h1>
+<p class="subtitle">§5.3.3 · Memory ordering / Store buffering</p></header>
+<div class="prose"><p>既然一写一读能通过 release 和 acquire 交接，能否让两个线程各发一个信号，据此判断对方有没有开始工作？</p>
+<p>两个线程各自表示“我准备好了”，随后检查对方。初始 <code>x = y = 0</code>，两者均为原子整数，r1 和 r2 分别由一个线程写，主线程 join 后检查。</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co">// A                              // B</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>x<span class="op">.</span>store<span class="op">(</span><span class="dv">1</span><span class="op">,</span> store_order<span class="op">);</span>          y<span class="op">.</span>store<span class="op">(</span><span class="dv">1</span><span class="op">,</span> store_order<span class="op">);</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>r1 <span class="op">=</span> y<span class="op">.</span>load<span class="op">(</span>load_order<span class="op">);</span>          r2 <span class="op">=</span> x<span class="op">.</span>load<span class="op">(</span>load_order<span class="op">);</span></span></code></pre></div>
-<div class="lab4 lab56" id="buffer" data-experiment="buffer"><noscript>启用 JavaScript 进行双零实验，下文有完整推导。</noscript></div><script defer src="ch56.js"></script>
+<div class="lab4 lab56" id="buffer" data-experiment="buffer"><noscript>启用 JavaScript 进行推演，或继续阅读下文。</noscript></div>
 
 <h2 id="为什么-acquirerelease-也可能得到-0-0">为什么 acquire/release 也可能得到 (0, 0)？</h2>
 <p>若两次都读到初始值，就都没有从对方的 release 取值。没有跨线程同步边要求读取对方的新值。两份对象各自的修改顺序都可以满足。这个例子全用原子，不涉及普通数据竞争。</p>
@@ -52,7 +84,17 @@
 </table></div>
 <p>单独 store 不能传 acquire、consume、acq_rel。单独 load 不能传 release、acq_rel。普通 load/store 默认 seq_cst。表中不包括栅栏的参数规则。</p>
 <h2 id="consume-和依赖">consume 和依赖</h2>
-<p>在书中讨论的 C++17 语义里，读到指针再沿指针读字段，可能形成数据依赖。碰巧在同一分支读取无关统计量不能据此保证可见。<code>std::kill_dependency</code> 用于切断这种依赖传播。主流实现通常将 consume 加强到 acquire，C++26 已弃用 consume。工程代码直接用 acquire，证明更清楚。</p>
+<p>在书中讨论的 C++17 语义里，读到指针再沿指针读字段，可能形成数据依赖。碰巧在同一分支读取无关统计量不能据此保证可见。<code>std::kill_dependency</code> 用于切断这种依赖传播。主流实现通常将 consume 加强到 acquire。<a href="https://eel.is/c++draft/depr.atomics.order">C++26 的兼容性条款</a>将 consume 列为弃用项，规定它与 acquire 同义，<code>kill_dependency</code> 直接返回传入的值。新代码直接用 acquire，证明更清楚。</p>
 <p><strong>迁移练习</strong>　两位写者各把一个标志设真，两位读者分别等到自己的标志后检查另一个。若全部 SC，两个检查不能同时为假，理由仍是总序成环。若各自只 acquire 到不同写者的 release，就缺少比较两次独立发布的统一顺序。</p>
-<p>实验显示标准允许的结果集合，不预测某台 CPU 的输出频率。无论使用哪种内存序，<code>if (stock.load() &gt; 0) --stock;</code> 仍由两个独立步骤组成。</p>
-<footer><a href="ch5-05.html">← 上一篇</a><a href="chapter5.html">本章目录</a><a href="ch5-07.html">下一篇 →</a></footer></main></body></html>
+<h2 id="为什么全用-sc-也修不了订单总数-145">为什么全用 SC 也修不了订单总数 145？</h2>
+<p>双零案例要成立，必须把四步排成一个环。订单案例却可以排出合法的直线。监控线程先读有效量 45，订单线程依次把有效量改为 0、撤销量改为 45，监控线程再读到撤销量 45。和成交量 55 相加得到 145，这个交错完全符合 SC。</p>
+<p>实验显示标准允许的结果集合，不预测某台 CPU 的输出频率。无论使用哪种内存序，<code>if (stock.load() &gt; 0) --stock;</code> 仍由两个独立步骤组成。若两个线程都看见最后一个名额，仍可能一起扣减。</p>
+<nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="ch5-05.html">← 05</a><a href="chapter5.html#catalog-5">专题目录</a><a href="ch5-07.html">07 →</a></nav></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="ch5-05.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>看到 ready，能读价格了吗？</a><a href="ch5-07.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>一次发布，多个线程如何接力领取？</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

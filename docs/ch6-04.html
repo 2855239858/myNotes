@@ -1,6 +1,38 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>为什么双锁队列需要一个空尾节点？ · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter6.html">本章目录</a>　<a href="chapter6-review.html">自测</a>　<a href="chapter5.html">第五章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 06　/　<a href="chapter6.html#group-03">队列、拆锁与等待</a>　/　04 OF 09</b><h1>为什么双锁队列需要一个空尾节点？</h1><div>§6.2.3 · Fine-grained queue / Dummy node</div></header><p>最直观的单链队列有一个 head 和一个 tail。空队列第一次插入会同时改两者，只有一个节点时最后一次弹出也需要重置 tail。直接给两个指针各配一把锁，恰好在这两个边界上最难证明。</p>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>为什么双锁队列需要一个空尾节点？ · myNotes</title>
+<meta name="description" content="§6.2.3 · Fine-grained queue / Dummy node">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter6.html">第六章</a></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第六章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter6.html">章节导读</a><a href="ch6-01.html"><span class="ordinal">01</span>先定义一次操作，再决定锁放在哪里</a><a href="ch6-03.html"><span class="ordinal">03</span>单锁队列如何等待、限流和关停？</a><a href="ch6-05.html"><span class="ordinal">05</span>双锁队列为什么有数据却睡着了？</a><a href="ch6-06.html"><span class="ordinal">06</span>分桶查找表，让不同订单并发更新</a><a href="ch6-07.html"><span class="ordinal">07</span>每个桶都加锁，快照为何还会少钱？</a><a href="ch6-09.html"><span class="ordinal">09</span>如何验收一个并发容器？</a><span class="rail-label">正在查阅</span><a href="ch6-04.html" aria-current="page">为什么双锁队列需要一个空尾节点？</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter6.html#catalog-6"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-6"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter6-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#让空队列也拥有节点">让空队列也拥有节点</a><a href="#两把锁之间如何建立可见性">两把锁之间如何建立可见性</a><a href="#为什么不能先读尾再锁头">为什么不能先读尾，再锁头？</a></nav></details>
+<main id="main" class="reader" data-chapter="6" data-read="为什么双锁队列需要一个空尾节点？">
+<header class="reader-head"><div class="kicker">第六章 / 拓展 · 专题 04 · <a href="chapter6.html#group-03">队列、拆锁与等待</a></div><h1>为什么双锁队列需要一个空尾节点？</h1>
+<p class="subtitle">§6.2.3 · Fine-grained queue / Dummy node</p></header>
+<div class="prose"><p>入队和出队分别操作队尾和队首。如果测得大多数时间都花在等同一把队列锁，可以尝试让接收线程追加回报时，工作线程同时取走较早的回报。先只讨论链表结构和互斥，容量、等待与关闭要另外设计。</p>
+<p>最直观的单链队列有一个 head 和一个 tail。空队列第一次插入会同时改两者，只有一个节点时最后一次弹出也需要重置 tail。直接给两个指针各配一把锁，恰好在这两个边界上最难证明。</p>
 <h2 id="让空队列也拥有节点">让空队列也拥有节点</h2>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">struct</span> Node <span class="op">{</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>shared_ptr<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> data<span class="op">;</span></span>
@@ -55,8 +87,16 @@
 <span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="bu">std::</span>move<span class="op">(</span>old<span class="op">-&gt;</span>data<span class="op">);</span></span>
 <span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
 <p>生产者在 tail_m 内先写旧尾的 data 和 next，再更新 tail，随后释放锁。消费者持有 head_m 时，短暂获取 tail_m 观察尾指针。若已非空，这次锁交接让消费者能看到之前写好的节点。生产者以后只填充新的空尾。其他消费者因 head_m 无法摘走当前头。</p>
-<p>若判断为空后立刻有新元素入队，返回空仍然合法，可把失败操作放在观察到空的瞬间。若判断非空，摘取老头时另一端可以继续追加。</p>
+<p>若判断为空后立刻有新元素入队，返回空仍然合法，可把失败操作放在观察到空的瞬间。若判断非空，摘取旧头节点时另一端可以继续追加。</p>
 <h2 id="为什么不能先读尾再锁头">为什么不能先读尾，再锁头？</h2>
-<p>假设某线程先记住空尾 A 就停下。别人先 push，让 A 成为实节点，再 pop 删除 A。该线程恢复时头尾都已经是新的空节点 B，却拿旧地址 A 判断 B 不等于 A，可能误删哨兵。<strong>先固定头节点，再获取用于判断的尾部快照</strong>，同时始终保持头到尾的嵌套顺序。</p>
-<p>双锁要多做一次加锁，多分配节点，缓存局部性也可能变差。低竞争场景先用单锁队列。下一篇把阻塞等待加回来，检查一个纯粹的互斥证明遗漏的窗口。</p>
-<footer><a href="ch6-03.html">← 上一篇</a><a href="chapter6.html">本章目录</a><a href="ch6-05.html">下一篇 →</a></footer></main></body></html>
+<p>假设某线程先记住空尾 A 就停下。别人先 push，让 A 成为实节点，再 pop 删除 A。该线程恢复时头尾都指向新空节点 B，保存的旧指针已经失效。即使在某个平台上能够比较地址，B 不等于 A 的结论也可能让线程误删空哨兵。<strong>先固定头节点，再获取用于判断的尾部快照</strong>，同时始终保持头到尾的嵌套顺序。</p>
+<p>相对于基于 deque 的单锁队列，链式双锁版本有额外的加锁和节点分配，缓存局部性也可能变差。低竞争场景先用单锁队列。下一篇把阻塞等待加回来，检查一个纯粹的互斥证明遗漏的窗口。</p>
+<nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="ch6-03.html">← 03</a><a href="chapter6.html#catalog-6">专题目录</a><a href="ch6-05.html">05 →</a></nav></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="ch6-03.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>单锁队列如何等待、限流和关停？</a><a href="ch6-05.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>双锁队列为什么有数据却睡着了？</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

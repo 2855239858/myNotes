@@ -1,6 +1,38 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>一次发布，多个线程如何接力领取？ · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter5.html">本章目录</a>　<a href="chapter5-review.html">自测</a>　<a href="chapter6.html">第六章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 05　/　<a href="chapter5.html#group-07">释放序列、栅栏与槽位复用</a>　/　07 OF 09</b><h1>一次发布，多个线程如何接力领取？</h1><div>§5.3.4 · Release sequence</div></header><p>生产者先填好一批只读订单，再发布剩余数量 3。先设想三个消费者各做一次 <code>fetch_sub</code>，分别取走旧值 3、2、1。只有第一人直接读到了生产者写的 3，后两人凭什么能读取普通数组？</p>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>一次发布，多个线程如何接力领取？ · myNotes</title>
+<meta name="description" content="§5.3.4 · Release sequence">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter5.html">第五章</a></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第五章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter5.html">章节导读</a><a href="ch5-01.html"><span class="ordinal">01</span>从一个对象里找出发生冲突的位置</a><a href="ch5-04.html"><span class="ordinal">04</span>原子指针、复合值与对象寿命</a><a href="ch5-05.html"><span class="ordinal">05</span>看到 ready，能读价格了吗？</a><a href="ch5-09.html"><span class="ordinal">09</span>从一次发布到可复用的行情槽</a><span class="rail-label">正在查阅</span><a href="ch5-07.html" aria-current="page">一次发布，多个线程如何接力领取？</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter5.html#catalog-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter5-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#沿着同一个原子对象的修改顺序看">沿着同一个原子对象的修改顺序看</a><a href="#数量归零是领完还是做完">数量归零是“领完”还是“做完”？</a></nav></details>
+<main id="main" class="reader" data-chapter="5" data-read="一次发布，多个线程如何接力领取？">
+<header class="reader-head"><div class="kicker">第五章 / 拓展 · 专题 07 · <a href="chapter5.html#group-07">释放序列、栅栏与复用</a></div><h1>一次发布，多个线程如何接力领取？</h1>
+<p class="subtitle">§5.3.4 · Release sequence</p></header>
+<div class="prose"><p>收盘后要给一批订单生成报表。每笔订单的输入都已冻结，工作线程各领一笔独立计算。这里可以并行处理不同订单，同一笔订单的多条状态变更仍要按业务顺序处理。</p>
+<p>生产者先填好一批只读订单，再发布剩余数量 3。先设想三个消费者各做一次 <code>fetch_sub</code>，分别取走旧值 3、2、1。只有第一人直接读到了生产者写的 3，后两人凭什么能读取普通数组？</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>array<span class="op">&lt;</span><span class="dt">int</span><span class="op">,</span> <span class="dv">3</span><span class="op">&gt;</span> jobs<span class="op">{};</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> left<span class="op">{</span><span class="dv">0</span><span class="op">};</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a></span>
@@ -17,7 +49,7 @@
 <span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>        <span class="cf">break</span><span class="op">;</span></span>
 <span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
-<p>片段本身是 try 操作，批次尚未到达会直接返回。完整实验把初值设为 −1 表示未发布，消费者等到非负数才尝试领取。单独一个 relaxed 开始标志无法排除读到计数初始值 0 的可能。用 CAS 限制下界，避免空队列仍递减、无符号下溢或在新批次误领。</p>
+<p>片段本身是 try 操作，批次尚未到达会直接返回。完整实验把初值设为 −1 表示未发布，消费者等到非负数才尝试领取。单独一个 relaxed 开始标志无法排除读到计数初始值 0 的可能。只有在 n 大于 0 时才尝试递减，能守住计数下界。它不能区分两个不同批次里相同的计数值。</p>
 <p>示例把无条件递减改成了条件 CAS。领取成功时它与递减一样是 RMW，因而适用下面的分析。</p>
 <h2 id="沿着同一个原子对象的修改顺序看">沿着同一个原子对象的修改顺序看</h2>
 <div class="scroll"><table>
@@ -52,8 +84,18 @@
 </tbody>
 </table></div>
 <p>只要后续修改是连续的原子 RMW，它们就能延续该释放序列。中间的 load 或失败 CAS 没有修改原子对象，不会截断序列。中间某个 RMW 即使用 relaxed 也能延续序列，不过执行该 relaxed 操作的线程不能仅凭它读取数组。</p>
-<p><strong>版本区别</strong>　C++17 还允许头部发布线程自己的普通原子 store 在连续序列中延续原发布。C++20 起，头部之后只有连续 RMW 才能延续它。另一个线程的普通 relaxed store 在两种规则下都会截断原序列，即使写入相同数字。</p>
+<p><strong>版本区别</strong>　<a href="https://timsong-cpp.github.io/cppwp/n4659/intro.races#5">C++17</a> 还允许头部发布线程自己的普通原子 store 在连续序列中延续原发布。<a href="https://timsong-cpp.github.io/cppwp/n4861/intro.races#5">C++20</a> 起，头部之后只有连续 RMW 才能延续它。另一个线程的普通 relaxed store 在两种规则下都会截断原序列，即使写入相同数字。</p>
 <h2 id="数量归零是领完还是做完">数量归零是“领完”还是“做完”？</h2>
-<p>C 取走最后一项时，A 可能仍在处理。不能在 left 为 0 时销毁或重填 jobs。下一批应等所有消费者 join、完成计数归零并正确同步，或使用独立所有权的批次对象。若要把 A 自己写的结果交给 B，A 还需要在写完结果后发布，前面的 acquire 不会自动传递之后的工作。</p>
-<p><a href="ch5-batch.cpp" download>下载双消费者实验</a>　观察其中检查 −1 的 load 为何可以是 relaxed，再指出真正发布数组的操作。</p>
-<footer><a href="ch5-06.html">← 上一篇</a><a href="chapter5.html">本章目录</a><a href="ch5-08.html">下一篇 →</a></footer></main></body></html>
+<p>C 取走最后一项时，A 可能仍在读取数组。此时销毁或重填 jobs 会破坏读取。若要把 A 自己写的结果交给 B，A 还需要在写完结果后发布，前面的 acquire 不会自动传递之后的工作。</p>
+<p>还有一种容易忽略的 <a href="ch5-03.html">ABA</a>。线程 D 读到 n = 2 后暂停，别人领完整批并开始下一批，计数又变成 2。D 的 CAS 仍可能成功，拿走新批次的一项。即使原先领到工作的线程都完成了，D 这样的旧领取者仍可能存在。</p>
+<p>最简单的协议是等上批所有消费者 join 后再复用。若批次需要重叠，给每批独立的计数与存储，让消费者持有所属批次的强引用。也可以把代次和计数一起比较，但版本校验之外仍要解决旧数据的回收。</p>
+<p><a href="ch5-batch.cpp" download>下载双消费者实验</a>　检查 −1 的 load 只用来判断要不要尝试领取。真正发布数组的是写入批量大小的 release，成功领取时的 acquire CAS 才把处理线程接上这次发布。</p>
+<nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="ch5-06.html">← 06</a><a href="chapter5.html#catalog-5">专题目录</a><a href="ch5-08.html">08 →</a></nav></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="ch5-06.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>六种内存序与两次都读到零的实验</a><a href="ch5-08.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>栅栏、普通变量与互斥量</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

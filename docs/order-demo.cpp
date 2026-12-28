@@ -59,6 +59,31 @@ public:
 
 void run() {
     auto expect = [](bool result) { assert(result); };
+    // O-1042. These are logical event times, not real-time scheduling guarantees.
+    Order order;
+    expect(order.fill(40));
+    expect(order.request(1));  // 0 ms, accept R1 locally
+    expect(!order.request(1)); // a duplicate cannot reserve a second command
+    order.verify(40,60,0);
+    expect(order.fill(15));
+    order.verify(55,45,0);
+    enum class Result { Waiting, TimedOut, Confirmed };
+    Result local = Result::Waiting;
+    auto finish = [&](Result value) {
+        if (local != Result::Waiting) return false;
+        local = value;
+        return true;
+    };
+    expect(finish(Result::TimedOut)); // 100 ms, no change to the order
+    order.verify(55,45,0);
+    expect(order.reply(1,true));      // 101 ms, verified cancel confirmation
+    expect(!finish(Result::Confirmed));
+    expect(local == Result::TimedOut);
+    expect(!order.reply(1,true));    // duplicate confirmation
+    order.verify(55,0,45);
+    std::cout << "O-1042: TimedOut / Canceled (55, 0, 45)\n";
+
+    // Alternative path: R1 rejected, R2 pending, stale R1 confirmation.
     Order a;
     expect(a.fill(40));
     expect(a.request(1));

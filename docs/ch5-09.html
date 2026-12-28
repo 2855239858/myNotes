@@ -1,6 +1,38 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>从一次发布到可复用的行情槽 · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter5.html">本章目录</a>　<a href="chapter5-review.html">自测</a>　<a href="chapter6.html">第六章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 05　/　<a href="chapter5.html#group-07">释放序列、栅栏与槽位复用</a>　/　09 OF 09</b><h1>从一次发布到可复用的行情槽</h1><div>§5.4 · 章节总结与工程练习 / SPSC</div></header><p>一名生产者连续写入报价，一名消费者逐笔计算。只能容纳一笔，不能跳过中间值。用一个原子布尔量表示槽位所有权。<strong>空时生产者可以写，满时消费者可以读。</strong></p>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>从一次发布到可复用的行情槽 · myNotes</title>
+<meta name="description" content="§5.4 · 章节总结与工程练习 / SPSC">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter5.html">第五章</a></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第五章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter5.html">章节导读</a><a href="ch5-01.html"><span class="ordinal">01</span>从一个对象里找出发生冲突的位置</a><a href="ch5-04.html"><span class="ordinal">04</span>原子指针、复合值与对象寿命</a><a href="ch5-05.html"><span class="ordinal">05</span>看到 ready，能读价格了吗？</a><a href="ch5-09.html" aria-current="page"><span class="ordinal">09</span>从一次发布到可复用的行情槽</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter5.html#catalog-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter5-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#需要证明两个方向">需要证明两个方向</a><a href="#把忙等换成阻塞">把忙等换成阻塞</a><a href="#改一个条件再选一次结构">改一个条件，再选一次结构</a></nav></details>
+<main id="main" class="reader" data-chapter="5" data-read="从一次发布到可复用的行情槽">
+<header class="reader-head"><div class="kicker">第五章 / 主线 4/4 · 专题 09 · <a href="chapter5.html#group-07">释放序列、栅栏与复用</a></div><h1>从一次发布到可复用的行情槽</h1>
+<p class="subtitle">§5.4 · 章节总结与工程练习 / SPSC</p></header>
+<div class="prose"><p>监控屏可以略过中间版本，但负责逐笔处理的线程需要看到每次变化。假设订单线程先交出 O-1042 的 <code>(55, 45, 0)</code>，随后交出确认后的 <code>(55, 0, 45)</code>。写者什么时候才可以复用第一份数据的存储？</p>
+<p>用更小的行情结构做实验。一个生产者连续写入报价，一个消费者逐笔计算，槽位只容纳一笔。SPSC 表示单生产者、单消费者。用一个原子布尔量表示槽位所有权。<strong>空时生产者可以写，满时消费者可以读。</strong></p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">struct</span> Quote <span class="op">{</span> <span class="dt">int</span> seq<span class="op">;</span> <span class="dt">int</span> price<span class="op">;</span> <span class="op">};</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>Quote slot<span class="op">{};</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic<span class="op">&lt;</span><span class="dt">bool</span><span class="op">&gt;</span> full<span class="op">{</span><span class="kw">false</span><span class="op">};</span></span>
@@ -42,7 +74,8 @@
 </tbody>
 </table></div>
 <p>第一轮空槽来自线程启动前的初始化。之后，每方自己上一次写 full 都先于它下一次检查。依靠同一原子对象的一致性，检查不能退回该写之前的旧值。加上只有对方能写出期待的状态，每次成功交接都能定位到对应轮次。</p>
-<p>不要返回 <code>const Quote&amp;</code> 再清空 full。清空后的第一次覆盖就可能与调用方读引用冲突。这里提前复制，且 Quote 只含两个整数。若复制的是指向可变缓冲区的裸指针，还要交代缓冲区的所有权。</p>
+<p>不要在 take 里清空 full 后把 <code>const Quote&amp;</code> 交给调用方。清空后的第一次覆盖就可能与调用方读引用冲突。这里在归还前先复制，且 Quote 只含两个整数。若复制的是指向可变缓冲区的裸指针，还要交代缓冲区的所有权。</p>
+<p><strong>验收时试两个暂停位置。</strong> 让读者在复制旧版前停住，写者不应能覆盖。再让读者复制完并归还槽位，在业务处理前停住，写者此时应能交付新版。这两次停顿把“原始存储能被复用”和“旧任务已处理完”区分开来。</p>
 <h2 id="把忙等换成阻塞">把忙等换成阻塞</h2>
 <p>C++20 可把生产者等待写成 <code>full.wait(true, std::memory_order_acquire)</code>，消费者用 <code>full.wait(false, std::memory_order_acquire)</code>。每次 store 改值后调用 <code>full.notify_one()</code>。wait 在值与旧值相同时等待，通知本身不保存事件。一般协议里 A→B→A 的短暂变化可能被漏掉，本例每次反向翻转必须由正在等待的一方完成。</p>
 <p>若消费者异常退出，生产者可能永久等待。只调用 notify 而不改被等待的值并不能可靠关闭它。实际系统可采用带关闭状态的队列，明确停止接收、排空和 join 顺序。</p>
@@ -53,4 +86,12 @@
 <li>性能不足时测量吞吐、空转占用和 p99 延迟。原子状态在核心间迁移，relaxed 无法消除缓存行争用。</li>
 </ul>
 <p><a href="ch5-slot.cpp" download>下载可运行的单槽实验</a>　程序约定双方次数相同，属于教学模型。运行后尝试解释为什么只有主线程在 join 之后汇总结果。</p>
-<footer><a href="ch5-08.html">← 上一篇</a><a href="chapter5.html">本章目录</a><a href="chapter5-review.html">30 题自测 →</a></footer></main></body></html>
+<nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="ch5-08.html">← 08</a><a href="chapter5.html#catalog-5">专题目录</a></nav></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="ch5-05.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>看到 ready，能读价格了吗？</a><a href="chapter6.html"><small>下一章 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>用锁设计并发数据结构</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

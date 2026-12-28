@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>章节自测 · myNotes</title>
+<meta name="description" content="C++ 并发编程各章自测、答案与复习进度。">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script>
+</head><body class="" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html">笔记库</a><a href="labs.html">实验室</a><a href="review.html" aria-current="page">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<main id="main" class="wrap hub">
+<header class="page-title"><div class="kicker">C++ 并发编程</div><h1>章节自测</h1>
+<p>独立说出原理和工程例子后，再展开答案核对。可按章模拟面试，也可以直接<a href="#incident">从一份报警日志复盘四章</a>。</p></header>
+<div class="review-grid"><div class="review-tile" data-review="3">
+<div class="tile-head"><span class="kicker">第三章</span><span data-score>30 题</span></div>
+<h2>在线程间共享数据</h2><p>两次撤单同时到达，怎样只接纳一次？</p><progress max="30" value="0" aria-label="第三章已掌握题数"></progress>
+<div class="tile-links"><a href="chapter3.html">回顾本章</a><a href="chapter3-review.html">进入自测 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></div><div class="review-tile" data-review="4">
+<div class="tile-head"><span class="kicker">第四章</span><span data-score>30 题</span></div>
+<h2>并发操作的同步</h2><p>请求在 100 ms 超时，晚到 1 ms 的确认还有效吗？</p><progress max="30" value="0" aria-label="第四章已掌握题数"></progress>
+<div class="tile-links"><a href="chapter4.html">回顾本章</a><a href="chapter4-review.html">进入自测 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></div><div class="review-tile" data-review="5">
+<div class="tile-head"><span class="kicker">第五章</span><span data-score>30 题</span></div>
+<h2>C++ 内存模型与原子操作</h2><p>明明只有 100 股，为什么监控读出了 145 股？</p><progress max="30" value="0" aria-label="第五章已掌握题数"></progress>
+<div class="tile-links"><a href="chapter5.html">回顾本章</a><a href="chapter5-review.html">进入自测 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></div><div class="review-tile" data-review="6">
+<div class="tile-head"><span class="kicker">第六章</span><span data-score>30 题</span></div>
+<h2>用锁设计并发数据结构</h2><p>回报已经入队，为什么订单还在等待撤销？</p><progress max="30" value="0" aria-label="第六章已掌握题数"></progress>
+<div class="tile-links"><a href="chapter6.html">回顾本章</a><a href="chapter6-review.html">进入自测 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></div></div>
+<p class="muted" id="progress-note">掌握进度仅保存在当前浏览器。勾选和阅读记录彼此独立。</p>
+<section class="incident" id="incident" aria-labelledby="incident-title">
+  <div class="kicker">跨章复盘　/　O-1042</div>
+  <h2 id="incident-title">一笔 100 股的订单，为什么报警说有 145 股？</h2>
+  <p>把<a href="cpp-concurrency.html#case">订单推演</a>重放一次，这次人为延迟工作线程领取回报的时间。起初已成交 40 股，仍有 60 股可成交。下面是同一进程、同一单调时钟记录的事件，三个数量依次为已成交、仍有效、已撤销。</p>
+  <ol class="logbook" aria-label="本次重放的事件顺序">
+    <li><span>0 ms</span><div>两个入口收到相同的 R1，网关仅派发一次撤单。</div></li>
+    <li><span>63 ms</span><div>又成交 15 股，订单表提交版本 V7 <b>55 / 45 / 0</b>。</div></li>
+    <li><span>100 ms</span><div>定时器取得完成权，调用方收到超时。</div></li>
+    <li><span>101 ms</span><div>交易场所确认撤销余量，回报 E18 成功入队。</div></li>
+    <li><span>142 ms</span><div>工作线程取出 E18。</div></li>
+    <li><span>143 ms</span><div>工作线程核验 R1 并提交版本 V8 <b>55 / 0 / 45</b>。</div></li>
+    <li><span>144 ms</span><div>监控完成一次采样，触发报警 <b>55 + 45 + 45 = 145</b>。</div></li>
+  </ol>
+  <p>先写下能确定的事实，再展开推理。四个问题共用这份日志，独立于各章的掌握进度。</p>
+  <div class="checkpoint">
+    <details><summary>第三章　只看到一条派发记录，能证明不会重复发送吗？</summary>
+      <p>这一次执行只派发了一条。要覆盖并发重试，还得检查代码。若查询与登记分别加锁，两个入口仍可先后查到空位。把同一订单的余量检查、请求号去重和待撤登记放入同一个临界区，只有成功者能派发。再让两个线程同时提交 R1，核对接纳次数。崩溃后重放还需要持久化与幂等处理。<a href="01.html">回看锁的保护范围</a></p>
+    </details>
+    <details><summary>第四章　100 ms 时可以把剩余的 45 股直接记为已撤吗？</summary>
+      <p>此时只知道调用方已结束等待。订单表仍应保留 R1 的待撤关联，数量保持 55 / 45 / 0。确认来临后更新业务状态，调用方已经收到的超时结果保持不变。若把删除等待记录等同于删除业务关联，工作线程会认不出 E18。<a href="ch4-09.html">回看两张表的职责</a></p>
+    </details>
+    <details><summary>第五章　假设每一列都用顺序一致的原子操作，仍会报警吗？</summary>
+      <p>可能。让监控在提交 V8 前读取已成交 55 和仍有效 45，提交后再读取已撤销 45。日志里的 144 ms 是采样完成时刻，三次读取可以跨越提交点。分别记录各列版本即可验证这个猜想。修复时一次取得整份不可变视图，用它绘制三列。<a href="ch5-04.html">回看完整快照</a></p>
+    </details>
+    <details><summary>第六章　41 ms 花在哪里？能凭这份日志断定漏通知吗？</summary>
+      <p>入队到领取用了 142 − 101 = 41 ms，领取到提交用了 1 ms。最值得追查的是前一段。先看当时的队列深度和消费者是不是在忙，再核对谓词检查、进入等待、通知和实际获得 CPU 的时刻。现有记录无法区分排队、调度延迟和漏通知。<a href="ch6-05.html#wake">亲手制造漏通知</a></p>
+    </details>
+  </div>
+</section>
+
+</main>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

@@ -1,8 +1,123 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>第六章 · 用锁设计并发数据结构 · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter6.html">本章目录</a>　<a href="chapter6-review.html">自测</a>　<a href="chapter5.html">第五章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 06　/　OVERVIEW</b><h1>第六章 · 用锁设计并发数据结构</h1><div>C++ Concurrency in Action · 第二版 / Designing lock-based concurrent data structures</div></header><p>接单线程、风控线程和撤单线程都在运行。订单从待处理队列移到活动订单表时，查询线程能否短暂地在两处都找不到它？即使两个容器各自完全线程安全，答案也可能是“能”。第六章要练习的是从调用方需要的语义划定操作边界。</p>
-<p class="shortcuts"><a href="ch6-05.html#wake">漏通知推演</a><a href="ch6-07.html#snapshot">转账快照</a><a href="chapter6-review.html">第六章自测 · 30 题 →</a></p><details class="catalog"><summary>第六章 · 9 篇专题目录</summary><h2 id="group-01">接口与异常安全</h2><a href="ch6-01.html"><section><b>01</b><div>先定义一次操作，再决定锁放在哪里</div>→</section></a><a href="ch6-02.html"><section><b>02</b><div>线程安全栈怎样做到异常时不丢元素？</div>→</section></a><h2 id="group-03">队列、拆锁与等待</h2><a href="ch6-03.html"><section><b>03</b><div>单锁队列如何等待、限流和关停？</div>→</section></a><a href="ch6-04.html"><section><b>04</b><div>为什么双锁队列需要一个空尾节点？</div>→</section></a><a href="ch6-05.html"><section><b>05</b><div>双锁队列为什么有数据却睡着了？</div><span class="lab-tag">互动实验</span>→</section></a><h2 id="group-06">查找表、链表与工程验收</h2><a href="ch6-06.html"><section><b>06</b><div>分桶查找表，让不同订单并发更新</div>→</section></a><a href="ch6-07.html"><section><b>07</b><div>每个桶都加锁，快照为何还会少钱？</div><span class="lab-tag">互动实验</span>→</section></a><a href="ch6-08.html"><section><b>08</b><div>链表逐节点加锁，什么时候能销毁节点？</div>→</section></a><a href="ch6-09.html"><section><b>09</b><div>如何验收一个并发容器？</div>→</section></a></details>
-
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>第六章 · 用锁设计并发数据结构 · myNotes</title>
+<meta name="description" content="回报已经入队，为什么订单还在等待撤销？">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><span>第六章</span></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第六章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter6.html" aria-current="page">章节导读</a><a href="ch6-01.html"><span class="ordinal">01</span>先定义一次操作，再决定锁放在哪里</a><a href="ch6-03.html"><span class="ordinal">03</span>单锁队列如何等待、限流和关停？</a><a href="ch6-05.html"><span class="ordinal">05</span>双锁队列为什么有数据却睡着了？</a><a href="ch6-06.html"><span class="ordinal">06</span>分桶查找表，让不同订单并发更新</a><a href="ch6-07.html"><span class="ordinal">07</span>每个桶都加锁，快照为何还会少钱？</a><a href="ch6-09.html"><span class="ordinal">09</span>如何验收一个并发容器？</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="#catalog-6"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-6"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter6-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#1-从四个观测点缩小范围">1 从四个观测点缩小范围</a><a href="#2-先设计最小可用版本">2 先设计最小可用版本</a><a href="#3-根据瓶颈选择拆分方式">3 根据瓶颈选择拆分方式</a><a href="#4-把关停当成最后一道验收题">4 把关停当成最后一道验收题</a><a href="#原书主线与设计取舍">原书主线与设计取舍</a><a href="#四个可运行的-c17-实验">四个可运行的 C++17 实验</a><a href="#path">主线阅读</a><a href="#catalog-6">全部专题</a></nav></details>
+<main id="main" class="reader" data-chapter="6" data-read="用锁设计并发数据结构">
+<header class="reader-head"><div class="kicker">第六章　/　导读</div><h1>用锁设计并发数据结构</h1>
+<p class="question">回报已经入队，为什么订单还在等待撤销？</p></header>
+<div class="prose"><p>回到 O-1042 的第 101 ms。前面的推演把收到有效撤单确认和提交订单更新合在了一步。现在把两件事拆开。接收线程已把确认放入队列，几秒后客服查单，仍显示已成交 55 股、还有 45 股可成交。日志里有“入队成功”，却找不到“更新完成”。你会先查哪把锁？</p>
+<p>第五章保证了读者能拿到完整的一版数据。如果工作线程还睡着，这份完整数据就可能一直停在旧版。本章沿着一条回报走过入队、领取、提交和查询，最后检查服务关停时谁来处理剩余的消息。</p>
+<h2 id="1-从四个观测点缩小范围">1　从四个观测点缩小范围</h2>
+<p>先按订单号、撤单请求号 R1 和回报标识关联日志。仅按线程号搜索容易漏掉接收线程与处理线程之间的交接。以下假定接收方已经校验过回报格式。同一进程内可用单调时钟记录各步耗时。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>记录到的最后一步</th>
+<th>下一步查什么</th>
+<th>可能的解释</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>收到回报</td>
+<td>有无成功入队记录？</td>
+<td>队已满或正在关闭，接收方没有明确处理失败</td>
+</tr>
+<tr class="even">
+<td>入队成功</td>
+<td>消费者是否仍睡着，队首停了多久？</td>
+<td>漏通知、前面的慢任务或一个拥堵的分片</td>
+</tr>
+<tr class="odd">
+<td>取到回报</td>
+<td>同一事件有没有提交到订单表？</td>
+<td>处理异常、等锁、误把本地超时当成业务终结</td>
+</tr>
+<tr class="even">
+<td>更新完成</td>
+<td>查询拿到哪一版，旧快照在哪里缓存？</td>
+<td>读了旧副本，或较旧的异步结果覆盖了新版</td>
+</tr>
+</tbody>
+</table></div>
+<p>这些都是待验证的假设。保留队列深度、线程栈和事件序号，才能区分“还没处理”和“处理后又退回去了”。消费者甚至可能在生产者写下成功日志之前就把任务取走，日志打印顺序本身不能确定队列顺序。</p>
+<h2 id="2-先设计最小可用版本">2　先设计最小可用版本</h2>
+<p>在这个教学系统中，<strong>订单表保留当前状态，队列只负责交付待处理事件</strong>。包括终态在内，订单在约定的查询期内一直留在表里。接收线程复制回报内容，送进一条有界队列。一个工作线程取出事件，在订单表的锁内核对身份、顺序与去重记录，更新订单，再解锁。查询线程在相同保护下复制一整份视图。</p>
+<p>为什么不把订单从队列移到表里？如果查询要先找队列、再找表，处理线程恰好已从队列摘走订单、还没插入表，查询就可能两处都找不到它。即使两个容器单独看都线程安全，这个间隙也存在。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>操作</th>
+<th>成功时可以告诉调用方什么？</th>
+<th>仍然不能承诺什么？</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>push(event)</code></td>
+<td>队列已接收一份拥有独立寿命的事件</td>
+<td>状态已更新、进程崩溃后仍可恢复</td>
+</tr>
+<tr class="even">
+<td><code>pop()</code></td>
+<td>这份队列元素交给了一名处理者</td>
+<td>上游没有发送重复消息、处理必然成功</td>
+</tr>
+<tr class="odd">
+<td><code>apply(event)</code></td>
+<td>该次业务转换已在表中提交，或已识别为重复</td>
+<td>所有外部订阅者都收到了结果</td>
+</tr>
+<tr class="even">
+<td><code>find(id)</code></td>
+<td>得到该单在查询期间某一瞬间的副本</td>
+<td>包含仍在队列里等待处理的事件</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>暂停工作线程试两次。</strong> 第一次让它停在 <code>pop()</code> 成功后、<code>apply(event)</code> 开始前。队列可能已经空了，查询仍应得到旧版 <code>(55, 45, 0)</code>，三项依次为已成交、仍有效、已撤销。第二次让它停在成功提交后。若没有后续变更，直接查同一张订单表就应得到 <code>(55, 0, 45)</code>。即使再投递一次同样的确认，也不能多撤 45 股。</p>
+<p>若调用方要求“这次查询必须包含刚才那条回报”，应等待<strong>订单更新提交</strong>，或明确要求读到指定版本，并给等待设置期限。第四章里已经超时的调用方不会因此得到第二个结果。</p>
+<h3 id="两个锁不要相互等待">两个锁不要相互等待</h3>
+<p>队满时 <code>push</code> 可能等待空位。若调用方拿着订单表锁去等，唯一的工作线程又要先拿表锁才能处理完手上的消息、继续出队，双方就会互相等待。让工作线程取出事件后先释放队列锁，再进入订单表。让提交者在表锁外排队，显式处理队满或关闭。</p>
+<p>这也带来新的失败窗口。若一份请求已在表中登记，派发却失败，需依据请求标识重试或补偿。进程崩溃也不能丢的消息还要靠持久化与恢复协议。单靠一把内存锁无法覆盖网络和进程故障。</p>
+<h2 id="3-根据瓶颈选择拆分方式">3　根据瓶颈选择拆分方式</h2>
+<p>先记录从收到回报到查到新版的延迟，再按阶段定位等待。假设上游每秒产生 12,000 条任务，单个工作线程每秒处理 10,000 条。从空队列开始，按均匀速率估算，两秒内新增约 4,000 条处理需求。容量为 1,000 的队列约 0.5 秒就满了，另外约 3,000 条只能在上游等待、被拒绝或转存到别处。把容量增至 4,000 可以把队满推迟到约 2 秒，处理速率并没有增加。</p>
+<ul>
+<li><strong>头尾锁争用突出</strong>　考虑<a href="ch6-04.html">双锁队列</a>。验证空队列第一次入队和最后一次出队，还要检查<a href="ch6-05.html">谓词判断与睡眠之间的窗口</a>。</li>
+<li><strong>不同订单在等同一把表锁</strong>　试用<a href="ch6-06.html">分桶查找表</a>。若主要成本是处理任务本身，可按稳定的内部订单号分发到多个工作队列。同一单的事件交给同一处理者，不同订单才有机会并行。</li>
+<li><strong>一笔热点订单占了多数工作</strong>　多加几个桶无法拆开同一笔状态转换。把可独立运行的计算和外部通知移到临界区外，提交结果时核对版本。</li>
+<li><strong>全表对账拖慢写入</strong>　区分容许跨版本的巡检与必须一致的<a href="ch6-07.html">对账快照</a>。在得到一致副本后再格式化、写文件。</li>
+</ul>
+<p>同一队列里先取出的消息，若交给两名消费者，未必先提交。同一订单的事件如果来自不同连接，实际入队顺序也未必等于业务先后。分片仍需校验业务序号、去重，并处理缺失和乱序。涉及整个订单簿的规则，分片边界还要扩大到相关订单共同所属的范围。</p>
+<h2 id="4-把关停当成最后一道验收题">4　把关停当成最后一道验收题</h2>
+<p>试着在确认已入队、还没出队时发出关停请求。应先停止接收新的工作，明确处理接收途中的消息，关闭队列并唤醒两侧等待者。让消费者排空成功接收的任务，等待处理者和仍在访问队列的生产者退出，最后销毁共享对象。</p>
+<p>在销毁订单表前，重新查询 O-1042。若确认已成功处理，应得到 <code>(55, 0, 45)</code>。若处理失败，能否找出失败记录和负责重试的人？若还有线程无法退出，分别查看它在等数据、空位、互斥量，还是另一名已退出的处理者。<strong>队列空了只能说明没有待领取的元素，最后一份任务可能仍在执行。</strong></p>
 <h2 id="原书主线与设计取舍">原书主线与设计取舍</h2>
 <div class="scroll"><table>
 <thead>
@@ -58,13 +173,30 @@
 </tr>
 </tbody>
 </table></div>
-<p>读每个结构时，试着指出成功、失败和异常三条路径各在哪个瞬间决定结果。只在代码里数 mutex 的个数，无法回答“跨桶统计见过同一个时刻的数据吗”。</p>
-<h2 id="三个可运行的-c17-实验">三个可运行的 C++17 实验</h2>
+<p>栈和链表可以单独练习。用栈推敲“取出一项时复制失败怎么办”，用链表推敲“正在被遍历的节点何时能释放”。这两条规则同样适用于订单队列和订阅者管理。</p>
+<h2 id="四个可运行的-c17-实验"><span id="三个可运行的-c17-实验">四个可运行的 C++17 实验</span></h2>
 <ul>
 <li><a href="ch6-bounded.cpp" download>能排空的有界队列</a>　容量为 1 时制造背压，检查关闭后拒绝新任务、已接收任务恰好被取一次。</li>
 <li><a href="ch6-split.cpp" download>带哨兵节点的双锁队列</a>　两名生产者、两名消费者。对比入队后的通知和关闭时的广播。</li>
 <li><a href="ch6-table.cpp" download>分桶查找表与一致快照</a>　两个写者反向转账，读者反复核对总量。试着说明锁顺序和同桶分支的作用。</li>
+<li><a href="ch6-list.cpp" download>逐节点删除</a>　三个线程同时删除匹配项。再让谓词在中途抛出异常，检查剩余节点的顺序和锁的释放。</li>
 </ul>
 <p>运行方式为 <code>g++ -std=c++17 -O2 -pthread 文件名.cpp -o demo &amp;&amp; ./demo</code>。保留断言。示例假定线程正常创建、同步原语成功、工作线程未抛出未处理异常。锁拆分和快照基于书中原理重新设计，关闭协议、背压和压测是工程延伸。</p>
 <p><a href="chapter6-review.html">本章自测</a> · <a href="https://www.manning.com/books/c-plus-plus-concurrency-in-action-second-edition">出版社目录</a> · <a href="https://eel.is/c++draft/thread.mutex.requirements">互斥量要求</a> · <a href="https://eel.is/c++draft/thread.condition.condvar">条件变量</a></p>
-<footer><a href="chapter5.html">← 第五章</a><a href="ch6-01.html">开始阅读 →</a></footer></main></body></html>
+<div id="path" class="end-route"><h2>沿主线继续读</h2>
+<p>区分入队、领取、提交和查询。先证明单锁版本，再检查拆锁后的通知、跨桶快照和关停。</p><ol class="route"><li><a href="ch6-01.html"><span>规定一次操作的边界</span><small>专题 01 · 先定义一次操作，再决定锁放在哪里</small></a></li><li><a href="ch6-03.html"><span>让队列可以排空</span><small>专题 03 · 单锁队列如何等待、限流和关停？</small></a></li><li><a href="ch6-05.html"><span>堵住检查与入睡的空隙</span><small>专题 05 · 双锁队列为什么有数据却睡着了？</small></a></li><li><a href="ch6-06.html"><span>在订单表中核验并提交 R1</span><small>专题 06 · 分桶查找表，让不同订单并发更新</small></a></li><li><a href="ch6-07.html"><span>验证多个分片的一致视图</span><small>专题 07 · 每个桶都加锁，快照为何还会少钱？</small></a></li><li><a href="ch6-09.html"><span>核对记录与关停路径</span><small>专题 09 · 如何验收一个并发容器？</small></a></li></ol></div>
+<details class="catalog" id="catalog-6"><summary aria-label="第六章 · 9 篇专题目录"><span>第六章 · 9 篇专题目录</span><span class="less">收起</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><div class="topics"><div id="group-01" class="topic-label">接口与异常安全</div><a class="topic" href="ch6-01.html"><span class="ordinal">01</span><span>先定义一次操作，再决定锁放在哪里</span><span class="route-badge">主线</span></a><a class="topic" href="ch6-02.html"><span class="ordinal">02</span><span>线程安全栈怎样做到异常时不丢元素？</span></a><div id="group-03" class="topic-label">队列、拆锁与等待</div><a class="topic" href="ch6-03.html"><span class="ordinal">03</span><span>单锁队列如何等待、限流和关停？</span><span class="route-badge">主线</span></a><a class="topic" href="ch6-04.html"><span class="ordinal">04</span><span>为什么双锁队列需要一个空尾节点？</span></a><a class="topic" href="ch6-05.html"><span class="ordinal">05</span><span>双锁队列为什么有数据却睡着了？</span><span class="route-badge">主线</span><span class="lab-badge" title="互动实验"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg><span>实验</span></span></a><div id="group-06" class="topic-label">查找表、快照与链表</div><a class="topic" href="ch6-06.html"><span class="ordinal">06</span><span>分桶查找表，让不同订单并发更新</span><span class="route-badge">主线</span></a><a class="topic" href="ch6-07.html"><span class="ordinal">07</span><span>每个桶都加锁，快照为何还会少钱？</span><span class="route-badge">主线</span><span class="lab-badge" title="互动实验"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg><span>实验</span></span></a><a class="topic" href="ch6-08.html"><span class="ordinal">08</span><span>链表逐节点加锁，什么时候能销毁节点？</span></a><div id="group-09" class="topic-label">工程验收</div><a class="topic" href="ch6-09.html"><span class="ordinal">09</span><span>如何验收一个并发容器？</span><span class="route-badge">主线</span></a></div></details>
+<div class="chapter-exits">
+<a href="labs.html#labs-6"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>做本章实验</a>
+<a href="chapter6-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a>
+
+
+</div></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="cpp-concurrency.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>并发编程目录</a><a href="ch6-01.html"><small>开始主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>先定义一次操作，再决定锁放在哪里</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

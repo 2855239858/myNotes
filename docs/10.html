@@ -1,7 +1,39 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>缓存一致性与 MESI · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">第三章</a>　<a href="chapter4.html">第四章</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 03　/　<a href="chapter3.html#group-10">缓存、锁竞争与线程调度</a>　/　10 OF 22</b><h1>缓存一致性与 MESI</h1><div>硬件原理 · Cache coherence</div></header><p>两个核心都读到 x = 42。核心 0 随后写入 100，核心 1 为什么不能继续使用旧副本？先看一条缓存行（cache line）的状态。</p>
-<div id="lab" data-page="10"><a href="https://notes.yunchuan.dev/10.html">启用 JavaScript 体验交互实验</a></div><script defer src="labs.js"></script>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>缓存一致性与 MESI · myNotes</title>
+<meta name="description" content="硬件原理 · Cache coherence">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script><script defer src="assets/labs-710378211e683fba.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter3.html">第三章</a></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第三章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter3.html">章节导读</a><a href="01.html"><span class="ordinal">01</span>一把锁保护什么？</a><a href="02.html"><span class="ordinal">02</span>选用锁管理器</a><a href="03.html"><span class="ordinal">03</span>死锁与多锁算法</a><a href="20.html"><span class="ordinal">20</span>线性一致性与接口设计</a><span class="rail-label">正在查阅</span><a href="10.html" aria-current="page">缓存一致性与 MESI</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter3.html#catalog-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 22 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter3-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#四种状态">四种状态</a><a href="#手推一次状态转换">手推一次状态转换</a><a href="#为什么还需要内存模型">为什么还需要内存模型？</a></nav></details>
+<main id="main" class="reader" data-chapter="3" data-read="缓存一致性与 MESI">
+<header class="reader-head"><div class="kicker">第三章 / 拓展 · 专题 10 · <a href="chapter3.html#group-10">缓存、竞争与调度</a></div><h1>缓存一致性与 MESI</h1>
+<p class="subtitle">硬件原理 · Cache coherence</p></header>
+<div class="prose"><p>网关给每个请求累加一次计数。即使把全局锁换成一个原子计数器，更新仍可能在几个核心之间来回争用。先看一条缓存行（cache line）要付出的代价。</p>
+<p>两个核心都读到 x = 42。核心 0 加一，拿到整行的写权限。等这次写在一致性协议中生效后，核心 1 还能沿用原来那份 42 吗？依次点击“读 0”“读 1”“写 0”。观察另一个核心的副本是立即变成 43，还是先失去有效性。</p>
+<div id="lab" data-page="10"><noscript>启用 JavaScript 进行交互实验，或继续阅读下方推导。</noscript></div>
 
 <h2 id="四种状态">四种状态</h2>
 <div class="scroll"><table>
@@ -37,8 +69,52 @@
 </table></div>
 <p>典型处理器有私有 L1、L2 和共享末级缓存，具体层级依微架构而异。核心 1 读取核心 0 修改过的行时，可以从其他缓存取得最新数据，无须每次绕道 DRAM。</p>
 <h2 id="手推一次状态转换">手推一次状态转换</h2>
-<p>从 I/I 出发，依次执行读 0、读 1、写 0、读 1、写 1，得到 E/I → S/S → M/I → S/S → I/M。这里假设没有驱逐、预取或第三个核心。现代处理器也可能使用 MESIF 或 MOESI。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>操作</th>
+<th>核 0 / 核 1</th>
+<th>此时能读到什么</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>读 0</td>
+<td>E / I</td>
+<td>核 0 独占一份干净的 42</td>
+</tr>
+<tr class="even">
+<td>读 1</td>
+<td>S / S</td>
+<td>两边都持有 42</td>
+</tr>
+<tr class="odd">
+<td>写 0</td>
+<td>M / I</td>
+<td>核 0 写入 43，核 1 的旧副本失效</td>
+</tr>
+<tr class="even">
+<td>读 1</td>
+<td>S / S</td>
+<td>核 1 重新取得 43，核 0 放弃独占</td>
+</tr>
+<tr class="odd">
+<td>写 1</td>
+<td>I / M</td>
+<td>核 1 写入 44，核 0 的副本失效</td>
+</tr>
+</tbody>
+</table></div>
+<p>这里从 I/I 出发，假设没有驱逐、预取、第三个核心，也省略协议的过渡状态。现代处理器还可能使用 MESIF 或 MOESI。图中展示的是一次可能的硬件过程，不能据此让两条 C++ 线程无同步地修改普通整数。</p>
 <h2 id="为什么还需要内存模型">为什么还需要内存模型？</h2>
-<p>一致性协议协调同一地址的写入，内存模型还要说明不同地址的操作能以什么顺序被观察。假设两个原子变量初值均为 0，线程 A 先写 data=42，再写 ready=1。如果四次访问全是 relaxed，B 看到 ready=1 后仍可能读到 data=0。把 ready 用作发布信号，详见第 19 页。</p>
+<p>一致性协议协调同一地址的写入，内存模型还要说明不同地址的操作能以什么顺序被观察。假设两个原子变量初值均为 0，线程 A 先写 data=42，再写 ready=1。如果四次访问全是 relaxed，B 看到 ready=1 后仍可能读到 data=0。要用 <code>ready</code> 发布其他内容，得在语言层面证明同步关系，详见第 19 篇。若核心 0 和核心 1 各改一份独立的计数，仍可能有相同的失效过程。下一篇检查两个变量是不是落在同一行。</p>
 <p>参考 · <a href="https://eel.is/c++draft/atomics.order">C++ 原子操作顺序</a></p>
-<footer><a href="09.html">← Mutex 与锁管理器速查</a><a href="11.html">缓存行争用与伪共享 →</a></footer></main></body></html>
+<nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="09.html">← 09</a><a href="chapter3.html#catalog-3">专题目录</a><a href="11.html">11 →</a></nav></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="09.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>Mutex 与锁管理器速查</a><a href="11.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>缓存行争用与伪共享</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

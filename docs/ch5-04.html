@@ -1,30 +1,81 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>原子指针、复合值与对象寿命 · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter5.html">本章目录</a>　<a href="chapter5-review.html">自测</a>　<a href="chapter6.html">第六章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 05　/　<a href="chapter5.html#group-01">内存位置与原子类型</a>　/　04 OF 09</b><h1>原子指针、复合值与对象寿命</h1><div>§5.2.4、§5.2.6–7 · atomic<T*> / 主模板 / shared_ptr</div></header><p>配置中心把 <code>Config*</code> 放入原子变量。读线程 load 得到旧地址后，写线程 exchange 到新地址并删除旧对象。读者接着解引用就可能访问已释放的存储。<strong>发布、修改、回收要分别证明。</strong></p>
-<h2 id="指针算术按元素移动">指针算术按元素移动</h2>
-<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> <span class="ex">slots</span><span class="op">[</span><span class="dv">8</span><span class="op">]{};</span></span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic<span class="op">&lt;</span><span class="dt">int</span><span class="op">*&gt;</span> cursor<span class="op">{</span><span class="ex">slots</span><span class="op">};</span></span>
-<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> first <span class="op">=</span> cursor<span class="op">.</span>fetch_add<span class="op">(</span><span class="dv">2</span><span class="op">);</span> <span class="co">// first == slots</span></span>
-<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> now <span class="op">=</span> cursor<span class="op">.</span>load<span class="op">();</span>         <span class="co">// 单线程示例中为 slots + 2</span></span></code></pre></div>
-<p><code>atomic&lt;T*&gt;</code> 的指针加减以 T 为单位。分配固定数量槽位时要证明边界，尾后指针不能解引用。原子指针运算得到不可用地址也不会自动扩容。发布 cursor 和填好槽位是两个动作，先分配再填充时需要另一个完成标志。</p>
-<h2 id="能把整个结构做成原子吗">能把整个结构做成原子吗？</h2>
-<div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="kw">struct</span> Quote <span class="op">{</span> <span class="dt">int</span> bid<span class="op">;</span> <span class="dt">int</span> ask<span class="op">;</span> <span class="op">};</span></span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="kw">static_assert</span><span class="op">(</span><span class="bu">std::</span>is_trivially_copyable_v<span class="op">&lt;</span>Quote<span class="op">&gt;);</span></span>
-<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic<span class="op">&lt;</span>Quote<span class="op">&gt;</span> best<span class="op">{</span>Quote<span class="op">{</span><span class="dv">99</span><span class="op">,</span> <span class="dv">101</span><span class="op">}};</span></span>
-<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> pair <span class="op">=</span> best<span class="op">.</span>load<span class="op">();</span>  <span class="co">// 两个字段来自同一次快照</span></span></code></pre></div>
-<p>主模板要求可平凡复制等条件，选简单、可复制赋值的值类型。不能直接把 <code>std::string</code> 塞进去。通用类型有 load/store、exchange 和 CAS，整数的 fetch_add 不会自动出现。大对象操作可能用内部锁，某些工具链还要链接 <code>-latomic</code>。</p>
-<p>两次 <code>best.load()</code> 分别取 bid 和 ask 仍可能拼出不同版本。CAS 也不会调用自定义 <code>operator==</code>。C++17 比较对象表示，C++20 转为值表示。填充位、多种浮点表示和联合体都值得谨慎，业务相等不保证 CAS 匹配。</p>
-<h2 id="一份可以安全持有的快照">一份可以安全持有的快照</h2>
-<div class="sourceCode" id="cb3"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co">// C++20，初始为空</span></span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic<span class="op">&lt;</span><span class="bu">std::</span>shared_ptr<span class="op">&lt;</span><span class="at">const</span> Quote<span class="op">&gt;&gt;</span> current<span class="op">{};</span></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> publish<span class="op">(</span>Quote q<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    current<span class="op">.</span>store<span class="op">(</span><span class="bu">std::</span>make_shared<span class="op">&lt;</span><span class="at">const</span> Quote<span class="op">&gt;(</span>q<span class="op">),</span></span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>                  <span class="bu">std::</span>memory_order_release<span class="op">);</span></span>
-<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
-<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> read<span class="op">()</span> <span class="op">{</span></span>
-<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">auto</span> snap <span class="op">=</span> current<span class="op">.</span>load<span class="op">(</span><span class="bu">std::</span>memory_order_acquire<span class="op">);</span></span>
-<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>snap<span class="op">)</span> consume<span class="op">(</span>snap<span class="op">-&gt;</span>bid<span class="op">,</span> snap<span class="op">-&gt;</span>ask<span class="op">);</span></span>
-<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
-<p>load 取得强引用，局部副本活着时旧版本仍然有效。只读约定还要覆盖嵌套指针指向的内容。多写者都从同一版复制再 store 仍可能丢更新，按业务选择写者串行化或 CAS 重算。</p>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>原子指针、复合值与对象寿命 · myNotes</title>
+<meta name="description" content="§5.2.4、§5.2.6–7 · atomic&lt;T*&gt; / 主模板 / shared_ptr">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter5.html">第五章</a></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第五章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter5.html">章节导读</a><a href="ch5-01.html"><span class="ordinal">01</span>从一个对象里找出发生冲突的位置</a><a href="ch5-04.html" aria-current="page"><span class="ordinal">04</span>原子指针、复合值与对象寿命</a><a href="ch5-05.html"><span class="ordinal">05</span>看到 ready，能读价格了吗？</a><a href="ch5-09.html"><span class="ordinal">09</span>从一次发布到可复用的行情槽</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter5.html#catalog-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter5-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#一次复制三个字段">一次复制三个字段</a><a href="#只拿一个地址谁保证旧版还在">只拿一个地址，谁保证旧版还在？</a><a href="#扩展--多个写者能直接替换版本吗">扩展 · 多个写者能直接替换版本吗？</a><a href="#扩展--指针算术按元素移动">扩展 · 指针算术按元素移动</a></nav></details>
+<main id="main" class="reader" data-chapter="5" data-read="原子指针、复合值与对象寿命">
+<header class="reader-head"><div class="kicker">第五章 / 主线 2/4 · 专题 04 · <a href="chapter5.html#group-01">内存位置与原子类型</a></div><h1>原子指针、复合值与对象寿命</h1>
+<p class="subtitle">§5.2.4、§5.2.6–7 · atomic&lt;T*&gt; / 主模板 / shared_ptr</p></header>
+<div class="prose"><p>监控屏要同时显示 O-1042 的三项数量。先假设只有一个订单线程生成新版本，读者可以跳过中间更新。若读者已经拿到旧版，写者可以立刻把它换掉吗？答案取决于读者拿到的是独立的值、一个地址，还是持有旧版的强引用。</p>
+<h2 id="一次复制三个字段"><span id="能把整个结构做成原子吗">一次复制三个字段</span></h2>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">struct</span> View <span class="op">{</span> <span class="dt">int</span> filled<span class="op">,</span> working<span class="op">,</span> canceled<span class="op">;</span> <span class="op">};</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="kw">static_assert</span><span class="op">(</span><span class="bu">std::</span>is_trivially_copyable_v<span class="op">&lt;</span>View<span class="op">&gt;);</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic<span class="op">&lt;</span>View<span class="op">&gt;</span> latest<span class="op">{</span>View<span class="op">{</span><span class="dv">55</span><span class="op">,</span> <span class="dv">45</span><span class="op">,</span> <span class="dv">0</span><span class="op">}};</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> publish<span class="op">(</span>View v<span class="op">)</span> <span class="op">{</span> latest<span class="op">.</span>store<span class="op">(</span>v<span class="op">);</span> <span class="op">}</span>  <span class="co">// 订单线程</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>View read<span class="op">()</span> <span class="op">{</span> <span class="cf">return</span> latest<span class="op">.</span>load<span class="op">();</span> <span class="op">}</span>      <span class="co">// 监控线程</span></span></code></pre></div>
+<p>写者一次存入 <code>{55, 0, 45}</code>。监控线程取一次 <code>auto v = read();</code>，三列都用这份局部副本。写者随后换掉整版也不影响它。若分别调用三次 <code>read()</code> 取三列，仍可能拼出 145 股。报价也一样，<code>std::atomic&lt;Quote&gt;</code> 需要一次取回买价和卖价。</p>
+<p>这里的 <code>View</code> 只含整数，满足原子主模板对可平凡复制等性质的要求。<code>std::string</code> 不能直接放进去。整版操作可能使用内部锁，某些工具链还要链接 <code>-latomic</code>。当视图很大，或者包含字符串等非平凡成员时，可以让读者保留同一份只读对象。</p>
+<h2 id="只拿一个地址谁保证旧版还在"><span id="一份可以安全持有的快照">只拿一个地址，谁保证旧版还在？</span></h2>
+<p>考虑 <code>std::atomic&lt;const View*&gt;</code>。即使全部使用默认的顺序一致性，下面三步仍然可以依次发生。</p>
+<ol type="1">
+<li>读者通过 <code>load()</code> 取到旧地址，暂停。</li>
+<li>写者通过 <code>exchange()</code> 把指针换到新版，取得旧地址并删除旧对象。</li>
+<li>读者恢复执行，沿旧地址访问 <code>working</code>，此时对象的寿命已经结束，行为未定义。</li>
+</ol>
+<p>换成原子共享指针后，读者取到地址时一并获得强引用。下面保留同一份 <code>View</code> 定义，改用 C++20 的写法。</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic<span class="op">&lt;</span><span class="bu">std::</span>shared_ptr<span class="op">&lt;</span><span class="at">const</span> View<span class="op">&gt;&gt;</span> current<span class="op">{};</span>  <span class="co">// 初始为空</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> publish_snapshot<span class="op">(</span>View v<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    current<span class="op">.</span>store<span class="op">(</span><span class="bu">std::</span>make_shared<span class="op">&lt;</span><span class="at">const</span> View<span class="op">&gt;(</span>v<span class="op">),</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>                  <span class="bu">std::</span>memory_order_release<span class="op">);</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>shared_ptr<span class="op">&lt;</span><span class="at">const</span> View<span class="op">&gt;</span> read_snapshot<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> current<span class="op">.</span>load<span class="op">(</span><span class="bu">std::</span>memory_order_acquire<span class="op">);</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>读者用 <code>auto snap = read_snapshot();</code> 取一次，先检查非空，再用 <code>snap-&gt;working</code> 等字段绘制。让它再次停在第一步。只要 <code>snap</code> 仍持有旧版，写者替换指针后旧对象依然有效。最后一份强引用释放时，旧对象才会销毁。</p>
+<p>还有一层保证。读者的 <code>acquire</code> 读取到写者用 <code>release</code> 发布的指针时，能够看到发布前完成的构造。<a href="ch5-05.html">下一篇</a>用四个动作推导这个顺序。强引用解决对象寿命问题，发布顺序解决内容可见性问题。若视图中还有指向可变数据的指针，需要另行保护那部分数据。</p>
 <p>C++17 可对同一个普通 <code>shared_ptr</code> 变量始终使用 <code>std::atomic_load_explicit</code> / <code>std::atomic_store_explicit</code> 等专用自由函数。这组 shared_ptr 重载在 C++20 弃用，C++26 移除。不同 shared_ptr 副本共享引用计数的安全性，不能替代对同一变量的同步。引用计数也有争用成本，可与<a href="07.html">不可变快照</a>对照。</p>
-<footer><a href="ch5-03.html">← 上一篇</a><a href="chapter5.html">本章目录</a><a href="ch5-05.html">下一篇 →</a></footer></main></body></html>
+<h2 id="扩展--多个写者能直接替换版本吗">扩展 · 多个写者能直接替换版本吗？</h2>
+<p>前面的单写者只需要整版 <code>store</code> 和 <code>load</code>。若两个写者都从同一版计算出下一版，再依次覆盖，较早提交的更新就可能丢失。可以把写者串行化，也可用<a href="ch5-03.html">比较交换（CAS）</a>检查当前版本是否仍匹配预期，失败后取新版本重新计算。</p>
+<p><strong>哪些变化会让计算失效？</strong> 接纳 R1 时三个数量都没变，待撤标记却变了。只比较 <code>View</code> 中的数量，CAS 仍可能成功。如果决策依赖待撤状态，需将关联的请求号和状态放进同一次比较与提交。若还要识别中间发生过修改再恢复原值的情况，可以一并比较每次提交都更新、观察期间不会回绕的版本号，或用锁保护整个判断。</p>
+<p>对 <code>std::atomic&lt;View&gt;</code> 这样的主模板，CAS 不调用自定义 <code>operator==</code>。C++17 比较对象表示，C++20 转为值表示。填充位、多种浮点表示和联合体都值得谨慎，业务相等不保证 CAS 匹配。若用的是原子共享指针特化，比较的则是所存指针及所有权关系，两个独立创建、字段相同的对象也会被区分。</p>
+<h2 id="扩展--指针算术按元素移动"><span id="指针算术按元素移动">扩展 · 指针算术按元素移动</span></h2>
+<div class="sourceCode" id="cb3"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> <span class="ex">slots</span><span class="op">[</span><span class="dv">8</span><span class="op">]{};</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic<span class="op">&lt;</span><span class="dt">int</span><span class="op">*&gt;</span> cursor<span class="op">{</span><span class="ex">slots</span><span class="op">};</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> first <span class="op">=</span> cursor<span class="op">.</span>fetch_add<span class="op">(</span><span class="dv">2</span><span class="op">);</span> <span class="co">// first == slots</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> now <span class="op">=</span> cursor<span class="op">.</span>load<span class="op">();</span>         <span class="co">// 单线程示例中为 slots + 2</span></span></code></pre></div>
+<p><code>atomic&lt;T*&gt;</code> 的指针加减以 T 为单位，通用的 <code>atomic&lt;View&gt;</code> 没有这种 <code>fetch_add</code> 操作。分配固定数量槽位时要证明边界，尾后指针不能解引用。原子指针运算得到不可用地址也不会自动扩容。推进游标和填好槽位是两个动作，先分配再填充时需要另一个完成标志。</p>
+<nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="ch5-03.html">← 03</a><a href="chapter5.html#catalog-5">专题目录</a><a href="ch5-05.html">05 →</a></nav></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="ch5-01.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>从一个对象里找出发生冲突的位置</a><a href="ch5-05.html"><small>下一篇主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>看到 ready，能读价格了吗？</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

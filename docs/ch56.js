@@ -2,7 +2,7 @@
 (() => {
   const root = document.querySelector('[data-experiment]');
   function setup(title, intro, choices) {
-    root.innerHTML = '<h3>'+title+'</h3><p>'+intro+'</p><div class="modes"></div>'+
+    root.innerHTML = '<strong class="lab-title">'+title+'</strong><p>'+intro+'</p><div class="modes"></div>'+
       '<div class="model" aria-live="polite"></div>';
     const controls = root.querySelector('.modes');
     for (const label of choices) {

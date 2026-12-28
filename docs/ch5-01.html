@@ -1,6 +1,37 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>从一个对象里找出发生冲突的位置 · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter5.html">本章目录</a>　<a href="chapter5-review.html">自测</a>　<a href="chapter6.html">第六章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 05　/　<a href="chapter5.html#group-01">内存位置与原子类型</a>　/　01 OF 09</b><h1>从一个对象里找出发生冲突的位置</h1><div>§5.1.1–5.1.3 · Memory locations / Data race / Modification order</div></header><p>假设两个线程各管订单的一项状态。能不能同时写，第一步要看 C++ 把这些字段划成几个 <strong>memory location</strong>。</p>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>从一个对象里找出发生冲突的位置 · myNotes</title>
+<meta name="description" content="§5.1.1–5.1.3 · Memory locations / Data race / Modification order">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter5.html">第五章</a></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第五章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter5.html">章节导读</a><a href="ch5-01.html" aria-current="page"><span class="ordinal">01</span>从一个对象里找出发生冲突的位置</a><a href="ch5-04.html"><span class="ordinal">04</span>原子指针、复合值与对象寿命</a><a href="ch5-05.html"><span class="ordinal">05</span>看到 ready，能读价格了吗？</a><a href="ch5-09.html"><span class="ordinal">09</span>从一次发布到可复用的行情槽</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter5.html#catalog-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter5-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#数据竞争的检查顺序">数据竞争的检查顺序</a><a href="#每个原子对象有自己的一条顺序">每个原子对象有自己的一条顺序</a><a href="#三个层面别混淆">三个层面别混淆</a></nav></details>
+<main id="main" class="reader" data-chapter="5" data-read="从一个对象里找出发生冲突的位置">
+<header class="reader-head"><div class="kicker">第五章 / 主线 1/4 · 专题 01 · <a href="chapter5.html#group-01">内存位置与原子类型</a></div><h1>从一个对象里找出发生冲突的位置</h1>
+<p class="subtitle">§5.1.1–5.1.3 · Memory locations / Data race / Modification order</p></header>
+<div class="prose"><p>O-1042 的接收线程负责登记回报，发送线程负责记录命令。两边都说“我只改自己的字段”。审查时，先看这些字段在 C++ 中占几个<strong>内存位置（memory location）</strong>。以下结构省略订单数量分解，只比较标量与位域的区别。</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">struct</span> Order <span class="op">{</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> quantity<span class="op">;</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> price<span class="op">;</span></span>
@@ -9,7 +40,7 @@
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    <span class="dt">unsigned</span>      <span class="op">:</span> <span class="dv">0</span><span class="op">;</span></span>
 <span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    <span class="dt">unsigned</span> paid <span class="op">:</span> <span class="dv">1</span><span class="op">;</span></span>
 <span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span></code></pre></div>
-<p><code>quantity</code> 和 <code>price</code> 是两个独立的标量位置。在对象稳定存活、没有其他访问时可以分开修改。<code>sent</code> 和 <code>ack</code> 属于一段相邻、宽度非零的位域，合在一个内存位置里。两线程各写一位也会冲突。零宽位域把 <code>paid</code> 隔开了。类似地，<code>vector&lt;bool&gt;</code> 可能把多个元素打包，不能依赖不同下标就能并发写。</p>
+<p><code>quantity</code> 和 <code>price</code> 是两个独立的标量位置。在对象稳定存活、没有其他访问时可以分开修改。<code>sent</code> 和 <code>ack</code> 属于一段相邻、宽度非零的位域，合在一个内存位置里。两个线程各写一位也会冲突。零宽位域把 <code>paid</code> 隔开了。类似地，<code>vector&lt;bool&gt;</code> 可能把多个元素打包，不能依赖不同下标就能并发写。</p>
 <h2 id="数据竞争的检查顺序">数据竞争的检查顺序</h2>
 <ol type="1">
 <li>两个动作是否访问同一位置且至少一个修改它？对象生命周期的开始或结束与重叠存储上的访问也可能冲突。</li>
@@ -19,12 +50,21 @@
 <p>这也解释了为何从容器里拿到指针后释放锁，再访问时可能出事。另一个线程此时可以销毁对象。即使地址上的比特仍保持原样，旧生命周期也已经结束。</p>
 <h2 id="每个原子对象有自己的一条顺序">每个原子对象有自己的一条顺序</h2>
 <p>设原子版本号 <code>v</code> 初值为 0，两名写者分别存入 1 和 2。若两次写没有其他约束，修改顺序（MO）可以是 0→1→2，也可以是 0→2→1。<strong>顺序与数值大小无关</strong>。普通 load 不写入这条序列，成功的读改写只占一个修改位置，读到的是该位置的直接前驱。</p>
-<p>若 MO 是 0→1→2，同一读者先后执行两次 relaxed load，第一次读到写 2，第二次不能倒退到此前的写 1。这是读读一致性。若另一次新写又存入 1，第二次读到数字 1 仍可能合法。</p>
+<p>若 MO 是 0→1→2，同一读者先后执行两次 relaxed load，第一次读到 2，第二次不能倒退到此前写入的 1。这是读读一致性。若另一次新写又存入 1，第二次读到数字 1 仍可能合法。</p>
+<p>这一条规则能解释为什么订单的三个计数各自都有序，查询仍然可能拼错数据。先读到变更前的有效量 45，再读到变更后的撤销量 45，两个读取针对<strong>不同对象</strong>，没有违反任何一个对象的读读一致性。</p>
 <h2 id="三个层面别混淆">三个层面别混淆</h2>
 <ul>
 <li><code>price</code> 和 <code>quantity</code> 分开写可以没有数据竞争，但合并起来未必是同一笔报价。用同一把锁或一次发布完整快照。</li>
 <li>独立字段若同处缓存行，仍可能出现<a href="11.html">伪共享</a>。对齐优化解决的是性能问题。</li>
 <li>不同原子对象分别有 MO。要推断先写价格再写标志的跨对象效果，还需要<a href="ch5-05.html">同步边</a>。</li>
 </ul>
-<p><strong>自查</strong>　两个线程在对象析构时都只读取它的字段，是否一定安全？把析构导致的生命周期结束也画进去，再看是否有 join 或所有权保证。</p>
-<footer><a href="chapter5.html">← 第五章总览</a><a href="chapter5.html">本章目录</a><a href="ch5-02.html">下一篇 →</a></footer></main></body></html>
+<p><strong>自查</strong>　两个线程都只读取订单字段，回收线程能直接删除对象吗？读者之间可以没有冲突，但删除会结束对象生命周期。只有确认读者不再访问，例如已 join 所有读者，或读者各自保留强引用并由最后一位持有者负责回收，才能安全销毁。</p>
+<nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="chapter5.html#catalog-5">专题目录</a><a href="ch5-02.html">02 →</a></nav></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="chapter5.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>章节导读</a><a href="ch5-04.html"><small>下一篇主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>原子指针、复合值与对象寿命</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

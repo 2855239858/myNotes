@@ -1,6 +1,38 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>条件变量到底在等什么？ · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 04　/　01 OF 09</b><h1>条件变量到底在等什么？</h1><div>§4.1.1 · Waiting for a condition with condition variables</div></header><p>行情处理线程发现队列为空。它可以反复加锁检查，也可以每隔 1 ms 再看一次。前者在无事可做时消耗核心，后者把轮询间隔带进了响应延迟。条件变量让线程在条件不成立时睡眠，由可能改变条件的线程通知它重新检查。</p>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>条件变量到底在等什么？ · myNotes</title>
+<meta name="description" content="§4.1.1 · Waiting for a condition with condition variables">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script><script defer src="assets/ch4-dbca68ed609e23d4.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter4.html">第四章</a></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第四章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter4.html">章节导读</a><a href="ch4-01.html" aria-current="page"><span class="ordinal">01</span>条件变量到底在等什么？</a><a href="ch4-04.html"><span class="ordinal">04</span>一次性结果、异常与多个等待者</a><a href="ch4-05.html"><span class="ordinal">05</span>一次等待，只有一份时间预算</a><a href="ch4-09.html"><span class="ordinal">09</span>一笔请求，三条完成路径</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter4.html#catalog-4"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-4"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter4-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#先写谓词再写通知">先写谓词，再写通知</a><a href="#wait-的三个阶段">wait 的三个阶段</a><a href="#三种很像原因不同的故障">三种很像、原因不同的故障</a><a href="#notify_one-还是-notify_all">notify_one 还是 notify_all？</a><a href="#两个接口的区别">两个接口的区别</a></nav></details>
+<main id="main" class="reader" data-chapter="4" data-read="条件变量到底在等什么？">
+<header class="reader-head"><div class="kicker">第四章 / 主线 1/4 · 专题 01 · <a href="chapter4.html#group-01">等待与唤醒</a></div><h1>条件变量到底在等什么？</h1>
+<p class="subtitle">§4.1.1 · Waiting for a condition with condition variables</p></header>
+<div class="prose"><p>处理 <code>O-1042</code> 的线程暂时没有新消息。反复加锁查队列可能耗尽一颗核心的算力，每隔 1 ms 检查一次又会让刚到的成交回报多等。能不能让它睡到<strong>队列非空，或入口已经关闭</strong>？</p>
+<p>这句话中能得到真假的部分叫谓词。通知只是催人重新检查。先把问题缩到最小，只等一份数据准备好，再看一条消息只能被一个人取走的情形。</p>
 <h2 id="先写谓词再写通知">先写谓词，再写通知</h2>
 <p>下面只发布一次数据，允许多个消费者分别复制同一份结果。所有人都遵守同一把 mutex 的协议。</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>mutex m<span class="op">;</span></span>
@@ -42,7 +74,7 @@
 <p id="event" aria-live="polite"></p>
 <button id="back">上一步</button><button id="next">下一步</button><button id="again">重置</button>
 </div>
-<script src="ch4.js" defer></script>
+
 
 <h2 id="三种很像原因不同的故障">三种很像、原因不同的故障</h2>
 <div class="scroll"><table>
@@ -56,7 +88,7 @@
 <tbody>
 <tr class="odd">
 <td>丢失唤醒</td>
-<td>消费者读到 false，生产者绕开互斥量写 true 并通知，消费者才睡下</td>
+<td>在这个反例中单独改用 <code>atomic&lt;bool&gt;</code>。消费者读到 false，生产者绕开互斥量写 true 并通知，消费者才睡下</td>
 <td>将检查与发布纳入同一互斥协议</td>
 </tr>
 <tr class="even">
@@ -71,13 +103,21 @@
 </tr>
 </tbody>
 </table></div>
-<p>即使把 ready 换成 atomic，也仅解决该变量的原子访问。若生产者不参与等待者的 mutex 协议，检查到入睡之间仍可能漏掉通知。C++20 等待<strong>一个原子值发生变化</strong>可以另用 atomic::wait 与 notify，但值先变化又改回时可能观察不到中间变化，不能用它代替完整事件队列。</p>
+<p>反例刻意把 <code>ready</code> 改成原子标志，隔离出等待窗口的问题。若沿用普通 bool 又绕过锁写入，还会有数据竞争。若生产者不参与等待者的 mutex 协议，检查到入睡之间仍可能漏掉通知。C++20 等待<strong>一个原子值发生变化</strong>可以另用 atomic::wait 与 notify，但值先变化又改回时可能观察不到中间变化，不能用它代替完整事件队列。</p>
 <h2 id="notify_one-还是-notify_all">notify_one 还是 notify_all？</h2>
 <p>一个新元素通常只允许一个消费者前进，适合 notify_one。一次性初始化完成或系统关闭时，多人都能前进，适合 notify_all。若不同等待者使用不同条件，notify_one 可能选中错误的一类线程，导致真正能前进的人仍睡着。可分离条件变量，或在可接受的开销下广播。</p>
 <p>修改状态时持锁，通常可在解锁后通知，减少刚唤醒又阻塞的机会。持锁通知也合法。如果解锁后对象可能立即被其他线程销毁，需要先保证条件变量的寿命。唤醒顺序没有 FIFO 承诺。</p>
 <h2 id="两个接口的区别">两个接口的区别</h2>
 <p><code>std::condition_variable</code> 要求 <code>std::unique_lock&lt;std::mutex&gt;</code>，且并发等待同一条件变量的线程须使用同一个底层 mutex。<code>lock_guard</code> 没有等待所需的解锁和重锁接口。<code>condition_variable_any</code> 支持满足要求的其他锁，包括合适的 shared_lock，灵活性可能有额外代价。C++20 后者还提供带 stop_token 的等待重载，停止请求需要和业务谓词一起处理。</p>
 <p>还有一个特殊接口 <code>std::notify_all_at_thread_exit(cv, std::move(lock))</code>。它接管已持有的 unique_lock，让线程在退出、清理线程局部对象后才释放锁并通知。调用后不能再依赖原管理器持锁。线程会继续持有底层锁直到退出，应避免在这段时间再等待依赖该锁的任务。</p>
-<p><strong>自查</strong>　如果通知先于消费者发生，这段程序还会阻塞吗？在本例里 ready 一旦为真就不会复位，所以后来者直接读值。若要求逐条消费每次更新，一个布尔标记就不够了。</p>
-<p>参考 · <a href="https://eel.is/c++draft/thread.condition">条件变量规范</a> · <a href="https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rconc-wait">C++ Core Guidelines CP.42</a></p>
-<footer><a href="chapter4.html">← 第四章总览</a><a href="chapter4.html">本章目录</a><a href="ch4-02.html">下一篇 →</a></footer></main></body></html>
+<p><strong>回到收件箱。</strong> 如果先来了“成交 15 股”，又来了“撤销剩余股数”，工作线程才醒，单个 <code>ready = true</code> 无法表示这两条消息。必须把事件本身存起来。<a href="ch4-02.html">队列专题</a>把谓词改成 <code>closed || !q.empty()</code>，再讨论队列满时轮到谁等待。若只想等撤单本身的结果，接下来需要另一种只完成一次的共享状态。</p>
+<p>参考 · <a href="https://eel.is/c++draft/thread.condition">条件变量规范</a> · <a href="https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#rconc-wait">C++ Core Guidelines CP.42</a></p>
+<nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="chapter4.html#catalog-4">专题目录</a><a href="ch4-02.html">02 →</a></nav></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="chapter4.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>章节导读</a><a href="ch4-04.html"><small>下一篇主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>一次性结果、异常与多个等待者</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

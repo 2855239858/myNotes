@@ -1,11 +1,43 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Linux mutex 如何等待 · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">第三章</a>　<a href="chapter4.html">第四章</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 03　/　<a href="chapter3.html#group-10">缓存、锁竞争与线程调度</a>　/　12 OF 22</b><h1>Linux mutex 如何等待</h1><div>操作系统 · Futex / Fast path / Slow path</div></header><p>无竞争时每次 lock 都要进内核吗？Linux 上常见的 pthread mutex 可以在用户态通过原子操作完成快速路径。C++ 标准没有指定 std::mutex 的实现。</p>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linux mutex 如何等待 · myNotes</title>
+<meta name="description" content="操作系统 · Futex / Fast path / Slow path">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter3.html">第三章</a></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第三章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter3.html">章节导读</a><a href="01.html"><span class="ordinal">01</span>一把锁保护什么？</a><a href="02.html"><span class="ordinal">02</span>选用锁管理器</a><a href="03.html"><span class="ordinal">03</span>死锁与多锁算法</a><a href="20.html"><span class="ordinal">20</span>线性一致性与接口设计</a><span class="rail-label">正在查阅</span><a href="12.html" aria-current="page">Linux mutex 如何等待</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter3.html#catalog-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 22 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter3-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#从一次-cas-到休眠">从一次 CAS 到休眠</a><a href="#为什么等待前必须再比较">为什么等待前必须再比较？</a><a href="#被唤醒就持锁了吗">被唤醒就持锁了吗？</a></nav></details>
+<main id="main" class="reader" data-chapter="3" data-read="Linux mutex 如何等待">
+<header class="reader-head"><div class="kicker">第三章 / 拓展 · 专题 12 · <a href="chapter3.html#group-10">缓存、竞争与调度</a></div><h1>Linux mutex 如何等待</h1>
+<p class="subtitle">操作系统 · Futex / Fast path / Slow path</p></header>
+<div class="prose"><p>采样显示网关每秒执行很多次 <code>lock()</code>，系统调用跟踪里却几乎看不到 <code>futex</code>。这两个观察可以同时成立。Linux 上常见的普通 pthread mutex 在无竞争时可以在用户态通过原子操作完成快速路径。C++ 标准没有指定 <code>std::mutex</code> 的实现。</p>
 <h2 id="从一次-cas-到休眠">从一次 CAS 到休眠</h2>
+<p>假设用 0 表示空闲，1 表示持有，2 表示持有且可能有人在等。这里的 0、1、2 只为演示一种实现，不应依赖 <code>std::mutex</code> 的内部布局。</p>
 <ol type="1">
 <li>线程 A 用原子比较交换把空闲状态改成已持有，成功时取得 acquire 语义。</li>
 <li>B 竞争失败，可能短暂自旋，再按协议标记存在等待者。</li>
-<li>B 调用 FUTEX_WAIT，传入锁字地址和预期值。若值已改变，返回 EAGAIN，B 重新检查。</li>
+<li>B 调用 FUTEX_WAIT，传入锁字地址和预期值 2。若值已改变，返回 EAGAIN，B 重新检查。</li>
 <li>A 以 release 语义解锁，必要时调用 FUTEX_WAKE。醒来的 B 还需按锁协议重试。</li>
 </ol>
 <h2 id="为什么等待前必须再比较">为什么等待前必须再比较？</h2>
@@ -35,8 +67,17 @@
 </tr>
 </tbody>
 </table></div>
-<p>如果 B 无条件睡下去，下一次唤醒可能永远不来。Futex 将比较锁字与进入等待原子地协调起来。此处值已不同，B 就不会按旧状态入睡。</p>
+<p>如果 B 无条件睡下去，下一次唤醒可能永远不来。Futex 将比较锁字与进入等待原子地协调起来。此处 A 已将锁字从 2 改为 0，B 对 2 的等待条件不成立，调用返回 <code>EAGAIN</code>。若 B 先完成比较并开始阻塞，A 在解锁后就能通过唤醒操作找到等待者。</p>
 <h2 id="被唤醒就持锁了吗">被唤醒就持锁了吗？</h2>
 <p>普通 FUTEX_WAKE 只是让等待者重新有机会运行。另一个线程可能先取得锁。返回还可能与信号、超时或虚假唤醒有关。正确实现必须重新检查状态，并处理等待者标记和内存顺序。不能把一次 WAIT/WAKE 当作完整的 C++ mutex。</p>
+<p><strong>怎样判断是不是该调锁？</strong> 在 Linux 上，可用 <code>strace -f -c -e futex ./app</code> 粗看进程各线程的调用量。条件变量、线程退出和其他库操作也可能用到 futex。把采样与业务锁的等待时间、调度记录放在一起看。跟踪工具本身会影响时延，性能基线应单独测量。</p>
 <p>参考 · <a href="https://man7.org/linux/man-pages/man2/futex.2.html">futex(2)</a> · <a href="https://man7.org/linux/man-pages/man2/FUTEX_WAIT.2const.html">FUTEX_WAIT</a></p>
-<footer><a href="11.html">← 缓存行争用与伪共享</a><a href="13.html">自旋锁的成本 →</a></footer></main></body></html>
+<nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="11.html">← 11</a><a href="chapter3.html#catalog-3">专题目录</a><a href="13.html">13 →</a></nav></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="11.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>缓存行争用与伪共享</a><a href="13.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>自旋锁的成本</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

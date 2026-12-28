@@ -1,6 +1,38 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>一次倒计时与多轮会合 · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 04　/　08 OF 09</b><h1>一次倒计时与多轮会合</h1><div>§4.4.7–4.4.10 · Latch / barrier / flex_barrier</div></header><p>四个 worker 都要加载自己的参数。启动时主线程只关心“所有分片是否已经准备好”；多轮批处理时，每个 worker 还要等同一轮的其他人完成，才能使用本轮全局结果。两者对应不同的同步协议。</p>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>一次倒计时与多轮会合 · myNotes</title>
+<meta name="description" content="§4.4.7–4.4.10 · Latch / barrier / flex_barrier">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter4.html">第四章</a></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第四章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter4.html">章节导读</a><a href="ch4-01.html"><span class="ordinal">01</span>条件变量到底在等什么？</a><a href="ch4-04.html"><span class="ordinal">04</span>一次性结果、异常与多个等待者</a><a href="ch4-05.html"><span class="ordinal">05</span>一次等待，只有一份时间预算</a><a href="ch4-09.html"><span class="ordinal">09</span>一笔请求，三条完成路径</a><span class="rail-label">正在查阅</span><a href="ch4-08.html" aria-current="page">一次倒计时与多轮会合</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter4.html#catalog-4"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-4"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter4-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#447-先把书里的实验接口和当前标准分开">§4.4.7 先把书里的实验接口和当前标准分开</a><a href="#448-latch-的计数归零只有一次">§4.4.8 latch 的计数归零只有一次</a><a href="#449-barrier-将计算划分成阶段">§4.4.9 barrier 将计算划分成阶段</a><a href="#4410-参与者会改变怎么办">§4.4.10 参与者会改变怎么办？</a></nav></details>
+<main id="main" class="reader" data-chapter="4" data-read="一次倒计时与多轮会合">
+<header class="reader-head"><div class="kicker">第四章 / 拓展 · 专题 08 · <a href="chapter4.html#group-06">任务依赖与协作</a></div><h1>一次倒计时与多轮会合</h1>
+<p class="subtitle">§4.4.7–4.4.10 · Latch / barrier / flex_barrier</p></header>
+<div class="prose"><p>网关启动时，各分片要先装载路由配置。运行后，每轮对账要等各分片交齐本轮统计。第一次只需把“未完成的装载数”减到零，第二次却要反复计算，还得保证旧数据没读完时下一轮不能覆盖。</p>
+<p>这里处理的是启动与批量对账。单笔 <code>R1</code> 只有一个最终答复，为它等待所有分片会让最慢的一片决定每笔订单的延迟。</p>
 <h2 id="447-先把书里的实验接口和当前标准分开">§4.4.7　先把书里的实验接口和当前标准分开</h2>
 <div class="scroll"><table>
 <thead>
@@ -52,9 +84,18 @@
 <span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
 <p>每轮到达前的写入对完成步骤可见，完成步骤结束先于被释放的等待者继续执行。完成函数要满足不抛异常要求，避免阻塞，并且不要依赖固定的执行线程。标准版可先 arrive 获取 token，做不依赖本阶段结果的工作，再 wait(std::move(token))。</p>
 <p><strong>一道屏障够吗？</strong> 若汇总放在屏障之后由一个普通 worker 读取共享槽，其他线程可能已经开始覆盖下一轮数据。可把汇总移入完成函数，或在读取结束后再设一道屏障，也可使用双缓冲。若各线程在下一轮依然需要读取上一轮槽位，同样要保护读取窗口。</p>
+<p><strong>到齐之后，总额一定对吗？</strong> 若两个分片截取数据的业务时间不同，屏障只能让两份结果同时可读，不能把它们变成同一时刻的快照。例如左边还按“待撤 45 股”统计，右边已把同样的 45 股归入“已撤”。对账要额外约定批次边界、截止序号和迟到回报的处理方式。</p>
 <h2 id="4410-参与者会改变怎么办">§4.4.10　参与者会改变怎么办？</h2>
 <p>实验版 flex_barrier 允许在阶段结束时返回下一轮参与策略。返回 −1 沿用参与集合，否则按返回的新数量组织后续一轮。C++20 std::barrier 的完成步骤不能用同样方式增加计数。</p>
 <p><code>arrive_and_drop()</code> 为本阶段贡献一次到达，同时减少后续阶段的预期计数。适合永久退出的参与者。若任务数每轮任意增减，可在阶段之间由协调者安全地更换同步对象，或改用按轮次计数的任务调度。旧参与者离开之前不能销毁屏障。</p>
 <p><strong>工程检查</strong>　某个 worker 提前 return、发生异常或没被线程池调度时，其他参与者还能到齐吗？一个只有两个 worker 的池里，三个都要抵达才放行的阻塞任务可能永远无法完成。std::latch 和 std::barrier 本身也没有标准的定时等待或强制打破接口。</p>
 <p><a href="ch4-phases.cpp" download>下载 C++20 两轮汇总示例</a> · <a href="https://eel.is/c++draft/thread.latch">latch 规范</a> · <a href="https://eel.is/c++draft/thread.barrier">barrier 规范</a> · <a href="https://en.cppreference.com/w/cpp/experimental/flex_barrier">实验版 flex_barrier</a></p>
-<footer><a href="ch4-07.html">← 上一篇</a><a href="chapter4.html">本章目录</a><a href="ch4-09.html">下一篇 →</a></footer></main></body></html>
+<nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="ch4-07.html">← 07</a><a href="chapter4.html#catalog-4">专题目录</a><a href="ch4-09.html">09 →</a></nav></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="ch4-07.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>任务完成后，下一步由谁执行？</a><a href="ch4-09.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>一笔请求，三条完成路径</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

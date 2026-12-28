@@ -1,0 +1,36 @@
+progress { width:100%; height:12px; }
+.quiz .line,.quiz nav:not(.crumbs),.quiz article { display:flex; align-items:center; gap:12px; }
+.quiz .line { justify-content:space-between; margin:22px 0 8px; }
+.quiz .line h1 { font-size:clamp(23px,3.4vw,34px); }
+.quiz output { color:var(--link); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.quiz p { color:var(--muted); }
+.quiz nav:not(.crumbs) { flex-wrap:wrap; gap:8px; margin:10px 0; }
+.quiz button { font-size:14px; padding:8px 15px; border-radius:28px; }
+.quiz #interview { background:var(--selected); color:var(--on-selected); }
+.quiz h2 { font-size:20px; margin:30px 0 9px; }
+.quiz h2 span { float:right; font:15px var(--mono); color:var(--muted); padding-top:9px; }
+.quiz article { align-items:flex-start; border-bottom:1px solid var(--line); gap:6px; }
+.quiz details { flex:1; min-width:0; }
+.quiz summary { display:flex; gap:13px; padding:16px 0; align-items:baseline; font-size:17px; }
+.quiz summary:hover { color:var(--link); }
+.quiz summary i { font:13px var(--mono); color:var(--muted); white-space:nowrap; }
+.quiz summary::after { content:"＋"; color:var(--link); margin-left:auto; }
+.quiz details[open] summary::after { content:"−"; }
+.quiz label { display:flex; padding:20px 7px 14px 0; cursor:pointer; }
+.quiz input { appearance:none; width:22px; height:22px; border-radius:50%; border:1px solid var(--edge); margin:0; cursor:pointer; }
+.quiz input:checked { background:var(--selected); border-color:var(--selected); }
+.quiz input:checked::after { content:"✓"; display:block; color:var(--on-selected); text-align:center; line-height:20px; font-weight:700; }
+.quiz .answer { background:var(--panel); border-radius:10px; padding:18px; border-left:3px solid var(--link); margin-bottom:18px; }
+.quiz .answer b { color:var(--warm); }
+.quiz .answer a { font-size:14px; text-decoration:underline; }
+.quiz textarea { width:100%; height:220px; }
+.quiz-end { font-size:14px; margin-top:28px; }
+@media(max-width:520px){
+  .quiz summary { gap:7px; font-size:16px; }
+  .quiz h2 { font-size:18px; }
+  .quiz .line { gap:6px; flex-wrap:wrap; }
+  .quiz nav:not(.crumbs) { gap:6px; }
+  .quiz button { padding:7px 11px; }
+  .quiz .answer { margin-left:-34px; }
+}
+@media(forced-colors:active){.quiz input{appearance:auto}}

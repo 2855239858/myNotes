@@ -1,6 +1,38 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>看到 ready，能读价格了吗？ · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter5.html">本章目录</a>　<a href="chapter5-review.html">自测</a>　<a href="chapter6.html">第六章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 05　/　<a href="chapter5.html#group-05">同步关系与内存序</a>　/　05 OF 09</b><h1>看到 ready，能读价格了吗？</h1><div>§5.3.1–2、§5.3.6 · Synchronizes-with / Happens-before</div></header><p>一个写者，一个读者，只发布一次。线程启动前 <code>ready</code> 为 false，<code>price</code> 为 0。先预测，把发布或读取中的任意一端改成 relaxed，会发生什么？</p>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>看到 ready，能读价格了吗？ · myNotes</title>
+<meta name="description" content="§5.3.1–2、§5.3.6 · Synchronizes-with / Happens-before">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script><script defer src="assets/ch56-e610d02a09bd7fbd.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter5.html">第五章</a></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第五章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter5.html">章节导读</a><a href="ch5-01.html"><span class="ordinal">01</span>从一个对象里找出发生冲突的位置</a><a href="ch5-04.html"><span class="ordinal">04</span>原子指针、复合值与对象寿命</a><a href="ch5-05.html" aria-current="page"><span class="ordinal">05</span>看到 ready，能读价格了吗？</a><a href="ch5-09.html"><span class="ordinal">09</span>从一次发布到可复用的行情槽</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter5.html#catalog-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter5-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#一条证明要交代四个动作">一条证明要交代四个动作</a><a href="#换回整份订单还能用同一条证明吗">换回整份订单，还能用同一条证明吗？</a><a href="#最常漏掉的是读自哪一次写">最常漏掉的是“读自哪一次写”</a><a href="#在日志上怎么画">在日志上怎么画</a></nav></details>
+<main id="main" class="reader" data-chapter="5" data-read="看到 ready，能读价格了吗？">
+<header class="reader-head"><div class="kicker">第五章 / 主线 3/4 · 专题 05 · <a href="chapter5.html#group-05">同步关系与内存序</a></div><h1>看到 ready，能读价格了吗？</h1>
+<p class="subtitle">§5.3.1–2、§5.3.6 · Synchronizes-with / Happens-before</p></header>
+<div class="prose"><p>订单有三个数量字段。先把它们缩成一个普通的价格字段，保留同一个问题。读者看到 <code>ready</code> 时，写者之前准备的数据对它可见吗？</p>
+<p>一个写者，一个读者，只发布一次。线程启动前 <code>ready</code> 为 false，<code>price</code> 为 0。写者用 release 发布，读者用 acquire 获取。若把一端改成只保证标志本身原子性和一致性的 relaxed，结果如何？</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> price <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic<span class="op">&lt;</span><span class="dt">bool</span><span class="op">&gt;</span> ready<span class="op">{</span><span class="kw">false</span><span class="op">};</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a></span>
@@ -12,19 +44,30 @@
 <span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>ready<span class="op">.</span>load<span class="op">(</span><span class="bu">std::</span>memory_order_acquire<span class="op">))</span> <span class="op">{</span> <span class="co">// L</span></span>
 <span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    <span class="ot">assert</span><span class="op">(</span>price <span class="op">==</span> <span class="dv">42</span><span class="op">);</span>                     <span class="co">// R</span></span>
 <span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
-<div class="lab4 lab56" id="publish" data-experiment="publish"><noscript>启用 JavaScript 进行发布与读取，下文有完整推导。</noscript></div><script defer src="ch56.js"></script>
+<div class="lab4 lab56" id="publish" data-experiment="publish"><noscript>启用 JavaScript 进行推演，或继续阅读下文。</noscript></div>
 
 <h2 id="一条证明要交代四个动作">一条证明要交代四个动作</h2>
 <ol type="1">
 <li>W <strong>sequenced-before</strong> S。写价格在本线程先于发布标志。</li>
 <li>L 读到 S 写的 true。本例只有 S 能写 true。相匹配的 release 和 acquire 在同一原子对象上建立 <strong>synchronizes-with</strong>。</li>
 <li>L <strong>sequenced-before</strong> R。读取价格发生在条件成立之后。</li>
-<li>对这里的普通 acquire/release，利用传递性得到 W <strong>happens-before</strong> R。初始写之后再无其他写，断言成立。</li>
+<li>对这里的普通 acquire/release，利用传递性得到 W <strong>happens-before</strong> R。W 写入 42 后再无其他写，断言成立。</li>
 </ol>
 <p>L 若读到 false，代码不会访问价格。这条路径安全，但没有保证本次一定看到 true。若 S 或 L 换成 relaxed，读到 true 仍然可能。此时没有其他同步，普通 W 与 R 缺少顺序，执行出现数据竞争。把价格也改成原子并使用 relaxed 可以消除这对访问的数据竞争，却仍可能看到初值。</p>
+<h2 id="换回整份订单还能用同一条证明吗">换回整份订单，还能用同一条证明吗？</h2>
+<p>可以。假设 O-1042 的终态只发布一次，W 是依次写入成交 55、仍有效 0、已撤销 45 三个普通字段，R 是读者在看到 true 后复制三项。只要三次写都在 S 前，三次读都在 L 后，且没有其他写者或重用，证明对每一对冲突访问都成立。</p>
+<p>若只写完前两项就先将 <code>ready</code> 设为 true，再写最后一项，读者可能与最后一次写发生数据竞争。把标志的 store 改成 seq_cst 也无法让最后一项进入已经完成的发布。</p>
 <h2 id="最常漏掉的是读自哪一次写">最常漏掉的是“读自哪一次写”</h2>
 <p>两个行情源都可以写 true 时，单看数值无法认定 L 读自哪位写者。即使两位写者都用 release，它们对同一份普通价格的写也需要彼此有序。可用每个源一份不可变版本，或者在同一把锁内完成更新。</p>
 <p>另一种情形是发布后马上覆盖价格。S→L 只覆盖 S 之前的动作，不能把之后的写放到 R 后面。循环复用需要<a href="ch5-09.html">反向确认</a>。</p>
 <h2 id="在日志上怎么画">在日志上怎么画</h2>
-<p>给同一请求的事件编 W、S、L、R 四个名字。先标每线程内的顺序，再根据协议标出 L 能读到的每个来源。若某条路径缺边，时间戳、睡眠和“机器上一直如此”都无法补上。可回看<a href="19.html">第三章的 happens-before</a>，用解锁和加锁替换中间两个动作。</p>
-<footer><a href="ch5-04.html">← 上一篇</a><a href="chapter5.html">本章目录</a><a href="ch5-06.html">下一篇 →</a></footer></main></body></html>
+<p>给同一请求的事件标上 W、S、L、R。先标每线程内的顺序，再根据协议标出 L 能读到的每个来源。若某条路径缺边，时间戳、睡眠和“机器上一直如此”都无法补上。可回看<a href="19.html">第三章的 happens-before</a>，用解锁和加锁替换中间两个动作。</p>
+<nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="ch5-04.html">← 04</a><a href="chapter5.html#catalog-5">专题目录</a><a href="ch5-06.html">06 →</a></nav></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="ch5-04.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>原子指针、复合值与对象寿命</a><a href="ch5-09.html"><small>下一篇主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>从一次发布到可复用的行情槽</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

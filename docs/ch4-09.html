@@ -1,6 +1,37 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>一笔请求，三条完成路径 · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter4.html">本章目录</a>　<a href="chapter4-review.html">自测</a>　<a href="chapter3.html">第三章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 04　/　09 OF 09</b><h1>一笔请求，三条完成路径</h1><div>工程案例 · FIX 回报、超时、断线与订单状态机</div></header><p>本地接纳了撤单 R1，调用者最多等 100 ms。第 101 ms 收到对端确认。应该向调用者返回超时，还是把订单标成已撤？这两个问题可以有不同答案，因为<strong>本地等待结果与订单业务状态各有自己的生命周期</strong>。</p>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>一笔请求，三条完成路径 · myNotes</title>
+<meta name="description" content="工程案例 · FIX 回报、超时、断线与订单状态机">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter4.html">第四章</a></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第四章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter4.html">章节导读</a><a href="ch4-01.html"><span class="ordinal">01</span>条件变量到底在等什么？</a><a href="ch4-04.html"><span class="ordinal">04</span>一次性结果、异常与多个等待者</a><a href="ch4-05.html"><span class="ordinal">05</span>一次等待，只有一份时间预算</a><a href="ch4-09.html" aria-current="page"><span class="ordinal">09</span>一笔请求，三条完成路径</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter4.html#catalog-4"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-4"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter4-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#把两种状态分开">把两种状态分开</a><a href="#两张订单都在等-r1回报该交给谁">两张订单都在等 R1，回报该交给谁？</a><a href="#注册发送竞争完成权">注册、发送、竞争完成权</a><a href="#精确推演截止时刻">精确推演截止时刻</a><a href="#失败与关停清单">失败与关停清单</a><a href="#两份源码分别验证什么">两份源码，分别验证什么？</a></nav></details>
+<main id="main" class="reader" data-chapter="4" data-read="一笔请求，三条完成路径">
+<header class="reader-head"><div class="kicker">第四章 / 主线 4/4 · 专题 09 · <a href="chapter4.html#group-09">回报与超时</a></div><h1>一笔请求，三条完成路径</h1>
+<p class="subtitle">工程案例 · FIX 回报、超时、断线与订单状态机</p></header>
+<div class="prose"><p>把整章缩成两条需要分别通过的测试。<strong>同一次调用只完成一次。有效成交和撤销确认不能因为无人等待而丢失。</strong> 订单 <code>O-1042</code> 刚成交 40 股，客户要撤剩下的 60 股。发出 <code>R1</code> 后又成交 15 股，调用者在 100 ms 得到超时，交易场所的有效确认在 101 ms 才来。怎样让两条测试同时通过？</p>
 <h2 id="把两种状态分开">把两种状态分开</h2>
 <div class="scroll"><table>
 <thead>
@@ -14,7 +45,7 @@
 <tr class="odd">
 <td>Pending 表中的一次性 promise</td>
 <td>这次本地调用以什么结果结束？</td>
-<td>回报、超时或断线中恰有一方取得完成权</td>
+<td>回报、超时或断线中取得完成权的一方把值或异常写入共享状态</td>
 </tr>
 <tr class="even">
 <td>Order 状态机</td>
@@ -23,10 +54,14 @@
 </tr>
 </tbody>
 </table></div>
-<p>先定义回报到底代表收到消息、接纳请求还是业务已完成。本例只模拟本地等待协议，没有连接交易系统。真实的 FIX 对应字段、请求关联与顺序规则取决于接入协议。</p>
+<p>先定义回报到底代表收到消息、接纳请求还是业务已完成。下面把 <code>Accepted</code> 约定为交易场所确认撤掉剩余数量。单纯的消息接收回执不触发这项更新。本例只模拟本地等待协议，没有连接交易系统。真实的 FIX 对应字段、请求关联与顺序规则取决于接入协议。</p>
+<h2 id="两张订单都在等-r1回报该交给谁">两张订单都在等 R1，回报该交给谁？</h2>
+<p>第三章给每张订单单独编号。<code>O-1042</code> 和 <code>O-1043</code> 的第一次撤单都叫 <code>R1</code>。如果等待表只用数字 1 做键，第二次登记就会冲突。更危险的是，第一张订单超时后复用了这个键，迟到的回报就可能错误地唤醒第二张订单的调用方。</p>
+<p>下方示例把一次调用的关联号简化成网关内不复用的 <code>int id</code>。实际接入时，若协议能还原原始请求身份，也可用 <strong>原请求的会话代次、订单号、订单内请求号</strong> 组合查表。断线重连后重放旧回报时，不能直接套用当前连接的代次。</p>
+<p><strong>超时取走的是等待表中这次调用的记录。</strong> 订单上的 <code>pending</code> 仍保留 <code>R1</code>。即使等待表已经为空，系统也要能把有效回报关联回原订单。</p>
 <h2 id="注册发送竞争完成权">注册、发送、竞争完成权</h2>
 <ol type="1">
-<li>生成不会与迟到回报冲突的请求键。示例用不复用的 int，实际可结合会话代次和业务请求 ID。</li>
+<li>接纳撤单后，建立调用关联号与业务请求的对应关系。</li>
 <li><strong>先注册，再发送</strong>。注册时获取 future 并将 promise 移入表中。不要拿着表锁做网络 I/O。</li>
 <li>响应回调和超时处理都尝试在同一把锁下删除记录。只有成功取出节点的一方负责兑现结果。</li>
 <li>断线时在锁内停止接收、交换出全部未完成记录，锁外统一兑现断线结果。新连接使用新一代状态。</li>
@@ -58,30 +93,47 @@
 <td>0 ms</td>
 <td>注册并发出撤单</td>
 <td>未就绪</td>
-<td>PendingCancel</td>
+<td>PendingCancel，仍有效 60 股</td>
 </tr>
 <tr class="even">
-<td>100 ms</td>
-<td>定时器赢得完成权</td>
-<td>TimedOut</td>
-<td>仍待核对</td>
+<td>等待中</td>
+<td>收到 15 股成交</td>
+<td>仍未就绪</td>
+<td>已成交 55，仍有效 45</td>
 </tr>
 <tr class="odd">
+<td>100 ms</td>
+<td>超时路径先取得并兑现结果</td>
+<td>TimedOut</td>
+<td>待撤标记保留，数量不变</td>
+</tr>
+<tr class="even">
 <td>101 ms</td>
-<td>对端确认剩余量已撤销</td>
+<td>收到有效撤销确认并提交更新</td>
 <td>保持 TimedOut</td>
-<td>核验关联后更新为 Canceled</td>
+<td>已成交 55，已撤销 45，仍有效 0</td>
 </tr>
 </tbody>
 </table></div>
-<p>另一种交错：99 ms 回调先移除节点，随后被调度器暂停。100 ms 时 wait_until 仍可能返回 timeout，但超时方无法再移除节点。若这时调用 get，就可能等过截止点。配套程序选择“谁先取得完成权就以谁为准”，它不提供硬实时的返回保证。</p>
-<p>若业务要求截止点后调用者立即返回，应将调用方放弃等待与后台清理分离，保留后续可查询的请求 ID。若需要按接收时间裁决，应记录明确来源的时间戳及边界规则。等待线程醒来的时间不能代替报文到达时间。</p>
+<p><strong>故障复盘。</strong> 若业务日志只有“等待者不存在，丢弃”，优先检查状态更新是否排在 <code>if (!pending.finish(id, result)) return;</code> 之后。这里提前返回会把第 101 ms 的有效确认一起吞掉。应该让去重后的业务事件沿订单路由继续处理。<code>finish</code> 的返回值只决定本地等待是否由当前路径完成。</p>
+<p>再把回调提前 2 ms。99 ms 回调先移除节点，随后被调度器暂停。100 ms 时 <code>wait_until</code> 仍可能返回 <code>timeout</code>，但超时方无法再移除节点。若这时调用 <code>get</code>，就可能等过截止点。配套程序选择“谁先取得完成权就以谁为准”，它不提供硬实时的返回保证。</p>
+<p>若业务要求到期后调用者不再继续等待，应将调用方结束等待与后台清理分离，保留后续可查询的请求 ID。若需要按接收时间裁决，应记录明确来源的时间戳及边界规则。等待线程醒来的时间不能代替报文到达时间。</p>
 <h2 id="失败与关停清单">失败与关停清单</h2>
 <ul>
-<li><strong>确定没有发送</strong>：撤销登记并显式报告发送失败。结果不确定时先对账，不能因为本地超时就重发非幂等命令。</li>
-<li><strong>队列堵塞</strong>：记录入队、出队、发送、接收与完成时间。按端到端预算控制排队，限制在途记录数。</li>
-<li><strong>线程池饥饿</strong>：别让唯一的 I/O 线程等待必须由自己读取才能完成的 future。异步续接或使用独立协调线程。</li>
-<li><strong>对象销毁</strong>：拒绝新请求，关闭队列并唤醒等待者，完成待处理请求，停止回调并 join 使用者，最后销毁表和锁。回调捕获的对象必须活到最后一次访问结束。</li>
+<li><strong>确定没有发送时</strong>，撤销登记并显式报告发送失败。结果不确定时先对账，不能因为本地超时就重发非幂等命令。</li>
+<li><strong>队列堵塞时</strong>，记录入队、出队、发送、接收与完成时间。按端到端预算控制排队，限制在途记录数。</li>
+<li><strong>防止执行资源耗尽。</strong> 别让唯一的 I/O 线程等待必须由自己读取才能完成的 future。异步续接或使用独立协调线程。</li>
+<li><strong>销毁对象前</strong>，拒绝新请求，让回调停止向队列投递或可靠保存后续事件，关闭队列并唤醒等待者，完成或结清在途请求，再 join 使用者，最后销毁表和锁。回调捕获的对象必须活到最后一次访问结束。</li>
 </ul>
-<p><a href="ch4-replies.cpp" download>下载 C++17 回报竞争示例</a> · <a href="supplement.html#cancel">第三章撤单数量不变量</a></p>
-<footer><a href="ch4-08.html">← 上一篇</a><a href="chapter4.html">本章目录</a><a href="chapter4-review.html">30 题自测 →</a></footer></main></body></html>
+<h2 id="两份源码分别验证什么">两份源码，分别验证什么？</h2>
+<p>下方回报竞争示例用 2 ms 缩短测试。它验证迟到者无法二次兑现、响应和超时只有一方赢、断线时剩余等待者能退出。它没有下单，也不维护订单股数。再运行第三章订单示例，检查两种结果能否同时成立。调用方的记录停在超时，订单状态则停在已成交 55 股、已撤销 45 股。</p>
+<p><a href="ch4-replies.cpp" download>下载 C++17 回报竞争示例</a> · <a href="supplement.html#cancel">第三章撤单数量不变量</a> · <a href="order-demo.cpp" download>下载订单状态机示例</a></p>
+<nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="ch4-08.html">← 08</a><a href="chapter4.html#catalog-4">专题目录</a></nav></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="ch4-05.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>一次等待，只有一份时间预算</a><a href="chapter5.html"><small>下一章 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>C++ 内存模型与原子操作</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

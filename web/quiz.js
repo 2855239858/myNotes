@@ -1,15 +1,6 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>第四章自测 · C++ 并发编程</title>
-<script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="review.css"><body>
-<header><small>C++ CONCURRENCY IN ACTION</small><a href="chapter4.html">第四章目录 ↗</a><div class="theme-picker" role="group" aria-label="阅读主题"></div></header>
-<div class="line"><h1>第四章 · 掌握进度</h1><output id="score" aria-live="polite">0 / 30</output></div>
-<progress max="30" value="0" aria-label="掌握进度"></progress>
-<p>点击题目查看或隐藏答案。能独立讲清原理并举出实例后，再勾选左侧圆圈。</p>
-<nav><button id="interview">开始模拟面试</button><button id="filter" aria-pressed="false">只看未掌握</button><button id="expand">全部展开</button><button id="copy">复制复习清单</button></nav>
-<p id="notice" role="status"></p><textarea hidden aria-label="复习清单"></textarea>
-<nav id="controls" hidden><button id="prev">上一题</button><output id="position"></output><button id="next">下一题</button></nav>
-<main><!-- questions --></main><footer><p id="save">进度仅保存在当前浏览器。模拟面试会打乱全部 30 题，每次显示一题。</p><button id="reset">重置掌握进度</button></footer>
-<script>
-const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)],rows=all('article'),checks=all('input'),key='yunchuan.cxx.ch4.v1';
+(() => {
+const quiz=document.querySelector('.quiz');
+const $=s=>quiz.querySelector(s),all=s=>[...quiz.querySelectorAll(s)],rows=all('article'),checks=all('input'),key=quiz.dataset.key;
 let order=[],pos=0,pending=false;
 function store(read=false){
  try{if(read){const saved=JSON.parse(localStorage.getItem(key)||'[]');checks.forEach((c,i)=>c.checked=saved[i]===true)}
@@ -34,6 +25,8 @@ function draw(){
  $('#position').textContent=(pos+1)+' / 30';caption()
 }
 store(true);draw();
+window.addEventListener('storage',e=>{ if(e.key===key || e.key===null){store(true);draw()} });
+window.addEventListener('pageshow',e=>{ if(e.persisted){store(true);draw()} });
 checks.forEach(c=>c.onchange=()=>{store();draw()});
 all('details').forEach(d=>d.ontoggle=caption);
 $('#filter').onclick=()=>{pending=!pending;closeAll();draw()};
@@ -51,4 +44,4 @@ $('#copy').onclick=async()=>{
  try{await navigator.clipboard.writeText(text);$('#notice').textContent='已复制 30 题及勾选状态。'}
  catch{const box=$('textarea');box.hidden=false;box.value=text;box.select();$('#notice').textContent='请手动复制已选中的清单。'}
 };
-</script></body></html>
+})();

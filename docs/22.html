@@ -1,33 +1,73 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>并发面试自测 · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter3.html">第三章</a>　<a href="chapter4.html">第四章</a>　<a href="09.html">速查</a>　<a href="22.html">自测</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 03　/　<a href="chapter3.html#group-19">正确性验证、诊断与自测</a>　/　22 OF 22</b><h1>并发面试自测</h1><div>复习 · 先回答，再展开核对</div></header><p><a href="chapter3-review.html">第三章自测 · 30 题与模拟面试 →</a></p><p>用一个计数服务串起第三章。第一轮解释结果为什么正确，第二轮预测增加线程的后果，第三轮设计验证方法。</p>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>并发面试自测 · myNotes</title>
+<meta name="description" content="复习 · 先回答，再展开核对">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter3.html">第三章</a></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第三章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter3.html">章节导读</a><a href="01.html"><span class="ordinal">01</span>一把锁保护什么？</a><a href="02.html"><span class="ordinal">02</span>选用锁管理器</a><a href="03.html"><span class="ordinal">03</span>死锁与多锁算法</a><a href="20.html"><span class="ordinal">20</span>线性一致性与接口设计</a><span class="rail-label">正在查阅</span><a href="22.html" aria-current="page">并发面试自测</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter3.html#catalog-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 22 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter3-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#正确性与生命周期">正确性与生命周期</a><a href="#硬件与调度">硬件与调度</a><a href="#架构与性能">架构与性能</a><a href="#复习路径">复习路径</a></nav></details>
+<main id="main" class="reader" data-chapter="3" data-read="并发面试自测">
+<header class="reader-head"><div class="kicker">第三章 / 拓展 · 专题 22 · <a href="chapter3.html#group-22">面试练习</a></div><h1>并发面试自测</h1>
+<p class="subtitle">复习 · 先回答，再展开核对</p></header>
+<div class="prose"><p>你正在评审订单网关的一次扩容。日志偶尔出现同一个请求号，计数有时少一笔，高峰期 P99 升高。先用三个问题给异常分类。看到的状态是否可靠？硬件和调度在哪里耗时？改变架构后如何验证？</p>
+<p>每道题先说出一段具体的线程交错或测量方案，再展开核对。以下十问侧重现场推理，可与第三章的 30 题基础自测分开练习。</p>
 <h2 id="正确性与生命周期">正确性与生命周期</h2>
-<details><summary>1　看到 ready 为真，为什么还可能读到旧数据？</summary>若两个原子都只用 relaxed，没有跨对象的发布保证。若 data 是普通整数，还可能产生数据竞争。用第 19 页的三条边证明单次发布。</details>
+<details><summary>1　看到 ready 为真，为什么还可能读到旧数据？</summary>若两个原子都只用 relaxed，没有跨对象的发布保证。若 data 是普通整数，还可能产生数据竞争。用第 19 篇的三条边证明单次发布。</details>
 
-<details><summary>2　TSan 没有报警，计数为什么仍然少了？</summary>两次原子 load/store 组合可能丢更新。试着写出两次递增都返回 1 的历史，再用 fetch_add 修复。见第 20、21 页。</details>
+<details><summary>2　TSan 没有报警，计数为什么仍然少了？</summary>两次原子 load/store 组合可能丢更新。试着写出两次递增都返回 1 的历史，再用 fetch_add 修复。见第 20、21 篇。</details>
 
-<details><summary>3　刚替换掉的旧指针能立即 delete 吗？</summary>旧读者可能还在解引用。用 shared_ptr 保持版本存活，或通过 RCU 等待宽限期结束。见第 7、18 页。</details>
+<details><summary>3　刚替换掉的旧指针能立即 delete 吗？</summary>旧读者可能还在解引用。用 shared_ptr 保持版本存活，或通过 RCU 等待宽限期结束。见第 7、18 篇。</details>
 
 <h2 id="硬件与调度">硬件与调度</h2>
-<details><summary>4　每线程独立计数，为什么仍会争用？</summary>不同字段落在同一缓存行，交替写导致写权限迁移。用 perf c2c 定位偏移，对比分离布局与局部累加。见第 10、11 页。</details>
+<details><summary>4　每线程独立计数，为什么仍会争用？</summary>不同字段落在同一缓存行，交替写导致写权限迁移。用 perf c2c 定位偏移，对比分离布局与局部累加。见第 10、11 篇。</details>
 
-<details><summary>5　为什么不把所有 mutex 换成自旋锁？</summary>无竞争的 mutex 通常已经走用户态快速路径。持锁者被抢占或阻塞时，自旋只消耗 CPU。TTAS 减少 RMW，但不保证公平。见第 12、13 页。</details>
+<details><summary>5　为什么不把所有 mutex 换成自旋锁？</summary>无竞争的 mutex 通常已经走用户态快速路径。持锁者被抢占或阻塞时，自旋只消耗 CPU。TTAS 减少 RMW，但不保证公平。见第 12、13 篇。</details>
 
-<details><summary>6　高优先级任务为什么在等一个无关任务？</summary>中优先级线程可能抢占低优先级持锁者，间接延迟高优先级等待者。检查调度轨迹与优先级继承支持。见第 14 页。</details>
+<details><summary>6　高优先级任务为什么在等一个无关任务？</summary>中优先级线程可能抢占低优先级持锁者，间接延迟高优先级等待者。检查调度轨迹与优先级继承支持。见第 14 篇。</details>
 
 <details><summary>7　慢 I/O 结束后为什么锁队列迟迟不消退？</summary>新到请求与锁交接、唤醒和调度持续占用容量。分别测量等待与持锁时间，尝试移出 I/O。</details>
 
 <h2 id="架构与性能">架构与性能</h2>
-<details><summary>8　串行比例 5%，64 核能到 32 倍吗？</summary>固定工作量的经典模型中上限为 20 倍，64 核约 15.42 倍。试试第 16 页的模拟器。</details>
+<details><summary>8　串行比例 5%，64 核能到 32 倍吗？</summary>固定工作量的经典模型中上限为 20 倍，64 核约 15.42 倍。试试第 16 篇的模拟器。</details>
 
-<details><summary>9　给一个 unordered_map 配 64 把锁，能并发插入吗？</summary>按键加锁无法隔离共享的桶和 rehash 元数据。分片应同时包含锁与容器。跨片操作先排除同片。见第 17 页。</details>
+<details><summary>9　给一个 unordered_map 配 64 把锁，能并发插入吗？</summary>按键加锁无法隔离共享的桶和 rehash 元数据。分片应同时包含锁与容器。跨片操作先排除同片。见第 17 篇。</details>
 
 <details><summary>10　单线程管理订单簿消除了哪些成本，又增加了什么？</summary>减少内部同步和缓存行转移，但需要消息队列、过载策略与跨分区协调。测试吞吐时也要看排队后的 P99 延迟。</details>
 
 <h2 id="复习路径">复习路径</h2>
 <ul>
-<li>程序偶尔出错：19 → 20 → 21，画同步边、写操作历史、跑工具。</li>
-<li>加线程反而更慢：15 → 16 → 11 → 14，从加速上限追到缓存与调度。</li>
-<li>需要重新设计共享状态：17 → 7 → 18，明确所有者、版本和回收时机。</li>
+<li>程序偶尔出错时，按 19 → 20 → 21 画同步边、写操作历史、跑工具。</li>
+<li>加线程反而更慢时，按 15 → 16 → 11 → 14 从加速上限追到缓存与调度。</li>
+<li>重新设计共享状态时，按 17 → 7 → 18 明确所有者、版本和回收时机。</li>
 </ul>
-<footer><a href="21.html">← 用 TSan 和 perf 排查问题</a><a href="chapter3.html">回到本章目录 →</a></footer></main></body></html>
+<nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="21.html">← 21</a><a href="chapter3.html#catalog-3">专题目录</a></nav></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="21.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>用 TSan 和 perf 排查问题</a><a href="chapter3-review.html"><small>检查理解 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>第三章 · 30 题自测</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

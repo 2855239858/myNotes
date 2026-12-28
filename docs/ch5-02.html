@@ -1,13 +1,44 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>原子类型、操作和返回值速查 · myNotes</title><script src="theme.js"></script><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="style.css"><body>
-<nav><a href="index.html">myNotes　/　C++ 并发</a><span><a href="chapter5.html">本章目录</a>　<a href="chapter5-review.html">自测</a>　<a href="chapter6.html">第六章</a>　<a href="https://github.com/2855239858/myNotes">GitHub ↗</a></span><div class="theme-picker" role="group" aria-label="阅读主题"></div></nav>
-<main><header><b>CHAPTER 05　/　<a href="chapter5.html#group-01">内存位置与原子类型</a>　/　02 OF 09</b><h1>原子类型、操作和返回值速查</h1><div>§5.2.1–5.2.3、§5.2.5、§5.2.7 · flag / bool / 整数 / 自由函数</div></header><p>收到一笔请求时要分配一个编号。以下两个实现只差一行，前者可能让两位调用者得到相同编号。</p>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>原子类型、操作和返回值速查 · myNotes</title>
+<meta name="description" content="§5.2.1–5.2.3、§5.2.5、§5.2.7 · flag / bool / 整数 / 自由函数">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-9dcd43b9a649d85c.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter5.html">第五章</a></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第五章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter5.html">章节导读</a><a href="ch5-01.html"><span class="ordinal">01</span>从一个对象里找出发生冲突的位置</a><a href="ch5-04.html"><span class="ordinal">04</span>原子指针、复合值与对象寿命</a><a href="ch5-05.html"><span class="ordinal">05</span>看到 ready，能读价格了吗？</a><a href="ch5-09.html"><span class="ordinal">09</span>从一次发布到可复用的行情槽</a><span class="rail-label">正在查阅</span><a href="ch5-02.html" aria-current="page">原子类型、操作和返回值速查</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter5.html#catalog-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter5-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#哪一个动作需要独占">哪一个动作需要独占？</a><a href="#flag-与-bool">flag 与 bool</a><a href="#自由函数与平台差异">自由函数与平台差异</a></nav></details>
+<main id="main" class="reader" data-chapter="5" data-read="原子类型、操作和返回值速查">
+<header class="reader-head"><div class="kicker">第五章 / 拓展 · 专题 02 · <a href="chapter5.html#group-01">内存位置与原子类型</a></div><h1>原子类型、操作和返回值速查</h1>
+<p class="subtitle">§5.2.1–5.2.3、§5.2.5、§5.2.7 · flag / bool / 整数 / 自由函数</p></header>
+<div class="prose"><p>给一批撤单请求分配进程内编号。假设下一个编号是 7，线程 A 和 B 都先读取 7，再分别写回 8。两次读取、两次写入各自都是原子的，仍发出两个相同编号。</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic<span class="op">&lt;</span><span class="dt">unsigned</span><span class="op">&gt;</span> next_id<span class="op">{</span><span class="dv">0</span><span class="op">};</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> id <span class="op">=</span> next_id<span class="op">.</span>load<span class="op">();</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>next_id<span class="op">.</span>store<span class="op">(</span>id <span class="op">+</span> <span class="dv">1</span><span class="op">);</span>       <span class="co">// 两次操作，中间可以插入另一次读取</span></span>
 <span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="co">// 独立的替代方案</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="co">// 替代上面两行，整个系统统一采用这一种分配方式</span></span>
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> unique <span class="op">=</span> next_id<span class="op">.</span>fetch_add<span class="op">(</span><span class="dv">1</span><span class="op">,</span> <span class="bu">std::</span>memory_order_relaxed<span class="op">);</span></span></code></pre></div>
-<p>第二种方案把读取旧值和加一做成一次 RMW（read-modify-write）。在计数器回绕或被重置前，每次拿到不同旧值。编号与请求完成顺序仍可能相反。若编号还负责发布订单内容，需要另做同步。</p>
+<p>第二种方案把读取旧值和加一做成一次 RMW（read-modify-write）。在计数器回绕或被重置前，每次拿到不同旧值。编号与请求完成顺序仍可能相反。A 取走 7 后停顿，B 取走 8 并先填好消息。因此观察到计数器已到 9，只能说明这两个编号都分配过，不能据此读取第 7 条消息的正文。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
@@ -50,6 +81,8 @@
 </tbody>
 </table></div>
 <p>整数特化（不含 bool）的有符号原子加减有定义的环绕语义。把运算拆到普通 <code>int</code> 上再存回去，普通有符号溢出依旧是未定义行为。<code>a = v</code> 返回存入的值，<code>a = b</code> 若两边同为原子对象会选中已删除的复制赋值。显式写 <code>a.store(b.load())</code> 也无法让两个对象一起变化。</p>
+<h2 id="哪一个动作需要独占">哪一个动作需要独占？</h2>
+<p>独立计数时用 <code>fetch_add</code>。若要在一组调用者中选出第一个将 false 改成 true 的人，可检查 <code>exchange(true)</code> 返回的旧值。若要在当前值符合条件时才写，就用 <a href="ch5-03.html">CAS</a>。一旦条件跨越“订单仍可成交”“没有别的待撤请求”“请登记 R1”三个事实，一把锁内完成状态转换通常更容易核对。</p>
 <h2 id="flag-与-bool">flag 与 bool</h2>
 <div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic_flag busy <span class="op">=</span> ATOMIC_FLAG_INIT<span class="op">;</span>   <span class="co">// C++17，初始清除</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="cf">while</span> <span class="op">(</span>busy<span class="op">.</span>test_and_set<span class="op">(</span><span class="bu">std::</span>memory_order_acquire<span class="op">))</span> <span class="op">{</span></span>
@@ -60,5 +93,13 @@
 <p><code>test_and_set</code> 置位并返回旧状态，返回 false 的线程获得进入权。<code>atomic_flag</code> 保证无锁，C++20 增加只读的 <code>test</code>，并使默认构造得到清除态。<code>atomic&lt;bool&gt;</code> 支持 load、store、exchange 和 CAS，标准没有保证它无锁。单次置位无锁也不保证这个自旋锁无锁，持有者被暂停会拖住所有等待者。实际代码还要保证异常路径释放锁。</p>
 <h2 id="自由函数与平台差异">自由函数与平台差异</h2>
 <p><code>std::atomic_fetch_add_explicit(&amp;next_id, 1u, std::memory_order_relaxed)</code> 与前面的成员形式等价。还有 <code>atomic_load</code>、<code>atomic_store</code>、<code>atomic_exchange</code>、<code>atomic_compare_exchange_weak</code> 等，CAS 的 expected 也按指针传递。省掉 <code>_explicit</code> 的这些基本操作默认 seq_cst。</p>
-<p>C++17 可用 <code>decltype(next_id)::is_always_lock_free</code> 查看编译期保证，用 <code>next_id.is_lock_free()</code> 查询实现。优先显式写 <code>{0}</code> 或 <code>{false}</code>，避免把 C++20 前默认构造的未初始化状态当成初值。完成构造后再向线程发布对象地址。</p>
-<footer><a href="ch5-01.html">← 上一篇</a><a href="chapter5.html">本章目录</a><a href="ch5-03.html">下一篇 →</a></footer></main></body></html>
+<p>C++17 可用 <code>decltype(next_id)::is_always_lock_free</code> 查看对该类型的编译期保证，用 <code>next_id.is_lock_free()</code> 查询当前对象的操作是否无锁。优先显式写 <code>{0}</code> 或 <code>{false}</code>，避免把 C++20 前默认构造的未初始化状态当成初值。完成构造后再向线程发布对象地址。</p>
+<nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="ch5-01.html">← 01</a><a href="chapter5.html#catalog-5">专题目录</a><a href="ch5-03.html">03 →</a></nav></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="ch5-01.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>从一个对象里找出发生冲突的位置</a><a href="ch5-03.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>CAS 失败后，谁更新了 expected？</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

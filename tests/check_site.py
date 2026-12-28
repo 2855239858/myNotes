@@ -1,0 +1,121 @@
+"""Run at the project root with Python 3.11+. No network or third-party libraries."""
+from collections import Counter
+from hashlib import sha256
+from html.parser import HTMLParser
+import json
+from pathlib import Path
+import re
+import sys
+import tomllib
+from urllib.parse import unquote, urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from web.library import CHAPTERS, LABS, SOURCES, load_articles, topic
+from web.bookmarks import ALIASES
+
+
+OUT = Path('docs')
+
+
+class Page(HTMLParser):
+    def __init__(self, doc):
+        super().__init__()
+        self.ids, self.refs, self.classes, self.tags = set(), [], Counter(), Counter()
+        self.styles, self.scripts, self.checks, self.index = [], [], 0, None
+        self.doc = doc
+        raw = doc.read_text()
+        assert not re.search(r'@[\w.-]+\.(?:css|js)@|<!-- (?:demo-|lab |stack-lab )', raw), doc
+        self.feed(raw)
+        self.close()
+        assert self.tags['h1'] == self.tags['main'] == self.tags['title'] == 1, doc
+        assert self.index and self.classes['theme-picker'] == 1, doc
+        assert len(self.styles) == 1 and self.scripts[0].startswith('assets/theme-'), doc
+        for url in self.scripts + self.styles + [self.index]:
+            match = re.fullmatch(r'assets/[\w-]+-([0-9a-f]{16})\.(?:css|js)', url)
+            assert match and sha256((OUT / url).read_bytes()).hexdigest()[:16] == match[1], (doc, url)
+
+    def handle_starttag(self, tag, attributes):
+        a = dict(attributes)
+        self.tags[tag] += 1
+        self.classes.update(a.get('class', '').split())
+        if 'id' in a:
+            assert a['id'] not in self.ids, ('duplicate id', self.doc, a['id'])
+            self.ids.add(a['id'])
+        for key in ('href','src','data-search'):
+            if key in a:
+                self.refs.append(a[key])
+        if tag == 'link' and a.get('rel') == 'stylesheet':
+            self.styles.append(a['href'])
+        if tag == 'script' and 'src' in a:
+            self.scripts.append(a['src'])
+        if 'data-search' in a:
+            self.index = a['data-search']
+        if tag == 'input' and a.get('type') == 'checkbox':
+            self.checks += 1
+        if 'data-key' in a:
+            self.key = a['data-key']
+
+
+def main():
+    docs = {f.name: Page(f) for f in OUT.glob('*.html')}
+    assert (OUT / 'CNAME').read_text().strip() == 'notes.yunchuan.dev'
+    assert len({d.index for d in docs.values()}) == len({d.styles[0] for d in docs.values()}) == 1
+    pages = load_articles()
+    assert docs['topics.html'].classes['topic'] == sum(map(len, pages.values()))
+    assert docs['topics.html'].classes['route-badge'] == sum(len(c.path) for c in CHAPTERS.values())
+    for n, ch in CHAPTERS.items():
+        overview = docs[f'chapter{n}.html']
+        assert overview.classes['topic'] == len(pages[n])
+        assert {topic(n,i) for i in ch.path} <= set(overview.refs)
+        quiz = docs[f'chapter{n}-review.html']
+        assert quiz.checks == quiz.classes['answer'] == quiz.tags['article'] == 30, n
+        assert quiz.key == f'yunchuan.cxx.ch{n}.v1'
+        assert {f'question-{i:02}' for i in range(1,31)} <= quiz.ids
+    for page, aliases in ALIASES.items():
+        assert set(aliases) | set(aliases.values()) <= docs[page].ids, page
+
+    seen, pending = set(), ['index.html']
+    while pending:
+        page = pending.pop()
+        if page in seen:
+            continue
+        seen.add(page)
+        for ref in docs[page].refs:
+            url = urlsplit(ref)
+            if url.scheme or url.netloc:
+                assert url.scheme in ('https','http','mailto'), (page,ref)
+                continue
+            target = unquote(url.path) or page
+            assert not target.startswith(('/', '../')) and (OUT / target).is_file(), (page,ref)
+            if url.fragment:
+                assert unquote(url.fragment) in docs[target].ids, (page,ref)
+            if target in docs:
+                pending.append(target)
+    assert seen == docs.keys(), ('unreachable', docs.keys()-seen)
+
+    index = (OUT / docs['index.html'].index).read_text()
+    assert index.startswith('window.notesIndex=')
+    entries = json.loads(index.removeprefix('window.notesIndex=').rstrip(';\n'))
+    assert len({row[0] for row in entries}) == len(entries)
+    for url, title, caption, body, *extra in entries:
+        name, _, fragment = url.partition('#')
+        assert name in docs and (not fragment or fragment in docs[name].ids), url
+        assert '-review.html' not in name or len(body) < 100
+    assert set(docs) - {row[0].split('#')[0] for row in entries} == {'index.html'}
+    for n, i, anchor, *_ in LABS:
+        assert topic(n,i)+'#'+anchor in docs['labs.html'].refs
+    sources = {name+'.cpp' for group in SOURCES.values() for name,_ in group}
+    assert sources == {p.name for p in OUT.glob('*.cpp')}
+    assert sources <= set(docs['labs.html'].refs)
+    roles = set()
+    for role in Path('.codex/agents').glob('*.toml'):
+        spec = tomllib.loads(role.read_text())
+        assert spec['name'] == role.stem and spec['description'] and spec['developer_instructions']
+        roles.add(spec['name'])
+    assert {'author','researcher','content_reviewer','technical_reviewer','reading_reviewer'} <= roles
+    print(f'{len(seen)} pages reachable, {sum(len(d.refs) for d in docs.values())} references, '
+          f'{len(entries)} search entries, {len(LABS)} labs, {len(sources)} downloads, {len(roles)} roles.')
+
+
+if __name__ == '__main__':
+    main()
