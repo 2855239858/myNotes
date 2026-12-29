@@ -8,6 +8,7 @@ import sys
 sys.dont_write_bytecode = True
 
 from web import hubs
+from web import playground
 from web.bookmarks import with_bookmarks
 from web.icons import LOGO
 from web.library import Article, CHAPTERS, GUIDES, LABS, load_articles, topic
@@ -36,6 +37,8 @@ def resources(search):
     icon = icon.replace('currentColor','#086b5d').replace('var(--paper)','#fff')
     refs = {'search.js':fingerprint('search.js',text), 'site.css':fingerprint('site.css',css),
             'book.svg':fingerprint('book.svg',icon)}
+    for name, text in playground.assets():
+        refs[name] = fingerprint(name, text)
     for filename in ['theme.js','site.js','quiz.js','order.js','ch4.js','ch56.js','labs.js']:
         src=WEB/filename
         refs[filename] = fingerprint(filename, (src if src.exists() else OUT/filename).read_text())
@@ -57,8 +60,14 @@ def build():
         'topics.html': hubs.directory(articles),
         'labs.html': hubs.labs(),
         'review.html': hubs.reviews(),
+        'system-design-lab.html': playground.workspace(),
+        'system-design-research.html': playground.research(),
     }
     search = [
+        ['system-design-lab.html', '系统设计实验室', '系统设计 · 互动实验',
+         'System Design Playground 架构 负载测试 故障恢复 QPS RPS P95 数据库 MySQL PostgreSQL SQLite ObjectDB MongoDB Cassandra DynamoDB Redis Memcached CDN 消息队列 Kafka RabbitMQ Pub/Sub SQS 流处理 Flink Spark S3 MinIO ClickHouse Elasticsearch'],
+        ['system-design-research.html', '40 篇架构案例与模拟方法', '系统设计 · 研究笔记',
+         '模型依据 延迟 容量估算 校准 排队 事件模拟 吞吐 扇出 论文 失效恢复'],
         ['topics.html', 'C++ 并发编程专题目录', '全部专题', '按章节 主题分类 速查'],
         ['labs.html', '实验室与 C++ 示例源码', '动手推演', '下载 运行 示例代码'],
         ['review.html', '章节自测', '复习进度', '自查 面试 试题'],

@@ -1,0 +1,82 @@
+{
+  "python": "3.12.14",
+  "sqlite": "3.53.1",
+  "os": "Windows",
+  "machine": "AMD64",
+  "rows": 100000,
+  "payloadBytes": 512,
+  "rounds": 9,
+  "plans": {
+    "SELECT payload FROM items WHERE id = ?": "SEARCH items USING INTEGER PRIMARY KEY (rowid=?)",
+    "SELECT payload FROM items WHERE code = ?": "SCAN items",
+    "UPDATE items SET flag = 3 - flag WHERE id = ?": "SEARCH items USING INTEGER PRIMARY KEY (rowid=?)"
+  },
+  "measurements": {
+    "point": {
+      "calls": 90000,
+      "meanMs": 0.001392,
+      "medianBatchMs": 0.001295,
+      "batchMeansMs": [
+        0.001295,
+        0.001305,
+        0.00154,
+        0.001293,
+        0.001278,
+        0.001927,
+        0.001311,
+        0.00129,
+        0.001285
+      ]
+    },
+    "scan": {
+      "calls": 180,
+      "meanMs": 3.335889,
+      "medianBatchMs": 3.101035,
+      "batchMeansMs": [
+        3.01121,
+        3.033165,
+        3.07147,
+        3.088165,
+        3.101035,
+        4.68678,
+        3.61856,
+        3.24667,
+        3.165945
+      ]
+    },
+    "write": {
+      "calls": 45000,
+      "meanMs": 0.002148,
+      "medianBatchMs": 0.002034,
+      "batchMeansMs": [
+        0.002014,
+        0.00202,
+        0.001872,
+        0.002245,
+        0.002034,
+        0.003034,
+        0.002041,
+        0.002107,
+        0.001967
+      ]
+    },
+    "mixed": {
+      "calls": 9000,
+      "meanMs": 0.037279,
+      "medianBatchMs": 0.033015,
+      "batchMeansMs": [
+        0.033015,
+        0.032696,
+        0.032648,
+        0.036792,
+        0.045805,
+        0.053908,
+        0.034914,
+        0.033003,
+        0.032732
+      ]
+    }
+  },
+  "predictedMixMs": 0.034744,
+  "measuredMixMs": 0.037279
+}

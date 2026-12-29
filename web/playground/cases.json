@@ -1,0 +1,322 @@
+[
+  {
+    "org": "Meta",
+    "title": "分布式 Memcache",
+    "url": "https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170.pdf",
+    "tags": "ACD",
+    "lesson": "网页层批量访问缓存，未命中再读持久层。租约减少同一键失效时的重复回源。",
+    "tryIt": "把 Memcached 命中率从 95% 降到 40%。数据库访问量会放大几倍？这里不模拟租约合并。"
+  },
+  {
+    "org": "Meta",
+    "title": "TAO 社交图",
+    "url": "https://engineering.fb.com/2013/06/25/core-infra/tao-the-power-of-the-graph/",
+    "tags": "CD",
+    "lesson": "两层缓存先后处理图查询，最后才访问 MySQL。第二层看到的请求已经过筛选。",
+    "tryIt": "第一级命中 80%，把第二级从 0% 提到 80%。预计只剩多少请求会到达数据库？"
+  },
+  {
+    "org": "Meta",
+    "title": "Haystack 照片存储",
+    "url": "https://engineering.fb.com/2009/04/30/core-infra/needle-in-a-haystack-efficient-storage-of-billions-of-photos/",
+    "tags": "ECO",
+    "lesson": "小文件的元数据寻址会带来额外 I/O。把图片放入大文件，用内存索引定位偏移。",
+    "tryIt": "把图片寻址开销从 2 ms 提到 16 ms。再放大图片，比较寻址与传输的影响。"
+  },
+  {
+    "org": "Meta",
+    "title": "HydraBase 消息存储",
+    "url": "https://engineering.fb.com/2014/06/05/core-infra/hydrabase-the-evolution-of-hbase-facebook/",
+    "tags": "D",
+    "lesson": "整集群切换可能放大局部故障。HydraBase 把复制和故障转移细化到区域分组。",
+    "tryIt": "先让两台存储中的一台停机，再中断整个组。比较中断请求数和停机期间的失败。"
+  },
+  {
+    "org": "Meta",
+    "title": "动态消息排序",
+    "url": "https://engineering.fb.com/2021/01/26/ml-applications/news-feed-ranking/",
+    "tags": "ADS",
+    "lesson": "聚合层取回候选、特征和摘要再分阶段排序。候选数同时影响读取量和打分工作量。",
+    "tryIt": "让每个入口请求从一次检索改为四次并行检索，看看瓶颈会从哪里移到哪里。"
+  },
+  {
+    "org": "Discord",
+    "title": "万亿条消息的冷热分区",
+    "url": "https://discord.com/blog/how-discord-stores-trillions-of-messages",
+    "tags": "AD",
+    "lesson": "热点频道会拖慢共享节点。数据服务按键路由，合并同一时刻对同一消息的多次读取。",
+    "tryIt": "提高 A 分片的权重，使约 95% 的请求集中到它。总容量是否还能按两台机器相加？"
+  },
+  {
+    "org": "Slack",
+    "title": "实时消息分发",
+    "url": "https://slack.engineering/real-time-messaging/",
+    "tags": "EAQ",
+    "lesson": "网关保存 WebSocket 订阅，频道服务把单条消息送往相关网关。广播开销随订阅范围变化。",
+    "tryIt": "每条消息从投递两次改为八次，比较入口消息数与推送调用量。"
+  },
+  {
+    "org": "Slack",
+    "title": "用 Vitess 扩展数据存储",
+    "url": "https://slack.engineering/scaling-datastores-at-slack-with-vitess/",
+    "tags": "ED",
+    "lesson": "按工作区分库会碰到大客户横跨多个工作区的问题。Vitess 在应用与 MySQL 之间承担分片路由。",
+    "tryIt": "对照等权与九比一分流，观察最忙分片的占用和等待。"
+  },
+  {
+    "org": "Dropbox",
+    "title": "Magic Pocket 文件块",
+    "url": "https://dropbox.tech/infrastructure/inside-the-magic-pocket",
+    "tags": "DO",
+    "lesson": "元数据和内容分开存放。文件拆成不可变块，分散到多个地域并复制。",
+    "tryIt": "保持请求数和分块数不变，把块从 512 KiB 增加到 2 MiB。最先受限的是网络还是存储？"
+  },
+  {
+    "org": "GitHub",
+    "title": "Blackbird 代码搜索",
+    "url": "https://github.blog/engineering/the-technology-behind-githubs-new-code-search/",
+    "tags": "AQS",
+    "lesson": "索引器分片构建 n-gram 等索引并压实，查询时从多个分片取结果。",
+    "tryIt": "并行查询两个索引，让其中一个慢下来，观察端到端 P95。"
+  },
+  {
+    "org": "Uber",
+    "title": "保险事件重试与死信",
+    "url": "https://www.uber.com/us/en/blog/reliable-reprocessing/",
+    "tags": "AQ",
+    "lesson": "把暂时失败的处理移出主消费路径，单独延迟重试，超过预算的任务留在死信队列。",
+    "tryIt": "下游错误率为 15%。把重试从零次改为两次，比较失败和延迟。重试耗尽后记为失败，未单独存储死信。"
+  },
+  {
+    "org": "Uber",
+    "title": "Kappa 实时与回填",
+    "url": "https://www.uber.com/us/en/blog/kappa-architecture-data-stream-processing/",
+    "tags": "QFS",
+    "lesson": "将 Hive 数据暴露为流式输入，复用 Spark Streaming 的处理逻辑，降低维护两套计算的成本。",
+    "tryIt": "逐步提高历史回填速率，查看与实时流共用的计算组件何时出现排队。"
+  },
+  {
+    "org": "Uber",
+    "title": "Schemaless 行程存储",
+    "url": "https://www.uber.com/us/en/blog/schemaless-part-one-mysql-datastore/",
+    "tags": "ADQ",
+    "lesson": "MySQL 分片保存追加的不可变数据单元。写缓冲应对主库故障，触发器分发变更。",
+    "tryIt": "数据库短暂停机时，把消息缓冲从 200 条加到 5,000 条。比较丢弃量与完成时间。"
+  },
+  {
+    "org": "Uber",
+    "title": "行程与配送履约平台",
+    "url": "https://www.uber.com/us/en/blog/fulfillment-platform-rearchitecture/",
+    "tags": "ADQ",
+    "lesson": "跨实体流程有状态转换和提交后动作。持久化事务与后续动作的完成边界不同。",
+    "tryIt": "让通知服务短时离线。队列仍能接收多少条消息？何时才收到消费确认？"
+  },
+  {
+    "org": "Uber",
+    "title": "M3 指标平台",
+    "url": "https://www.uber.com/us/en/blog/m3/",
+    "tags": "DFS",
+    "lesson": "协调层负责降采样和聚合，时序数据在不同可用区复制，聚合粒度影响写入量。",
+    "tryIt": "把指标的输出比例降至 10%。核对数据库每秒到达量与等待队列。"
+  },
+  {
+    "org": "Stripe",
+    "title": "API 速率与并发保护",
+    "url": "https://stripe.com/blog/rate-limiters",
+    "tags": "EAC",
+    "lesson": "按用户的令牌桶控制速率，并发限制保护昂贵端点。相同到达率下，慢调用占用更多并发。",
+    "tryIt": "收紧网关的每秒放行上限，在报告中区分主动拒绝与服务队列满。"
+  },
+  {
+    "org": "Stripe",
+    "title": "不停机迁移",
+    "url": "https://stripe.com/blog/online-migrations",
+    "tags": "AD",
+    "lesson": "先双写新旧表，再回填、切读、切写。迁移窗口内同一业务写会占用两套资源。",
+    "tryIt": "并行双写时，降低新表的写入并发。观察旧表正常时整条请求是否仍能成功。"
+  },
+  {
+    "org": "Shopify",
+    "title": "Pod 故障隔离",
+    "url": "https://shopify.engineering/a-pods-architecture-to-allow-shopify-to-scale",
+    "tags": "EAD",
+    "lesson": "按商户把数据存储隔离成多个单元，同时保留可共享的应用和负载均衡资源。",
+    "tryIt": "停掉分片 A，观察分片 B 的处理量。对照整个请求链的失败率。"
+  },
+  {
+    "org": "Shopify",
+    "title": "抢购结账的入口保护",
+    "url": "https://shopify.engineering/surviving-flashes-of-high-write-traffic-using-scriptable-load-balancers-part-i",
+    "tags": "EACD",
+    "lesson": "结账写入会冲击后端。入口控制新会话放行速度，等待页在 Nginx 中缓存。",
+    "tryIt": "给抢购入口设置每秒 1,000 次的上限，比较被拒绝数和数据库等待时间。"
+  },
+  {
+    "org": "Spotify",
+    "title": "事件投递到云端",
+    "url": "https://engineering.atspotify.com/2016/3/spotifys-event-delivery-the-road-to-the-cloud-part-iii",
+    "tags": "QFO",
+    "lesson": "按事件类型拆 Pub/Sub 主题，Dataflow 写入存储。写出后的水位滞后反映端到端新鲜度。",
+    "tryIt": "将末端写入带宽调低，比较消息进入速度、确认速度和最终未完成数量。"
+  },
+  {
+    "org": "Cloudflare",
+    "title": "分层缓存的拓扑选择",
+    "url": "https://blog.cloudflare.com/tiered-cache-smart-topology/",
+    "tags": "EC",
+    "lesson": "下层节点失效时先访问上层缓存。集中回源有助于提高命中率，多一跳也会花时间。",
+    "tryIt": "在两层缓存间增加 40 ms 网络延迟。即使命中率不变，端到端延迟会怎样？"
+  },
+  {
+    "org": "Cloudflare",
+    "title": "分布式等候室",
+    "url": "https://blog.cloudflare.com/building-waiting-room-on-workers-and-durable-objects/",
+    "tags": "EA",
+    "lesson": "边缘节点按历史流量划分放行名额，配额更新存在延迟。局部拥挤时全局可能仍有余量。",
+    "tryIt": "将两条限速路径从均分改为九比一，检查总放行量。此处只模拟准入，不模拟排队页面。"
+  },
+  {
+    "org": "Cloudflare",
+    "title": "Queues 横向扩展",
+    "url": "https://blog.cloudflare.com/how-we-built-cloudflare-queues/",
+    "tags": "AQ",
+    "lesson": "单个 Durable Object 的处理能力有限，拆分存储与消费分片后可以分别扩展。",
+    "tryIt": "在处理器并行度不变时增加消费者数，检查瓶颈何时移到处理器或发布端。"
+  },
+  {
+    "org": "GitHub",
+    "title": "HAProxy 与 MySQL 读池",
+    "url": "https://github.blog/engineering/infrastructure/context-aware-mysql-pools-via-haproxy/",
+    "tags": "ED",
+    "lesson": "在路由层结合复制状态及业务上下文挑选读副本。不同读请求对陈旧数据的容忍度不同。",
+    "tryIt": "把读副本 A 的权重设为零，模拟从读池摘除。此实验不判定副本数据的新旧。"
+  },
+  {
+    "org": "GitHub",
+    "title": "DGit 仓库复制",
+    "url": "https://github.blog/engineering/architecture-optimization/introducing-dgit/",
+    "tags": "AO",
+    "lesson": "仓库有多个副本。读可以分摊，推送需要复制，读写成本并不对称。",
+    "tryIt": "从一次只选一个存储改为同时写两份，比较带宽用量与请求完成时间。"
+  },
+  {
+    "org": "Dropbox",
+    "title": "ATF 异步任务调度",
+    "url": "https://dropbox.tech/infrastructure/asynchronous-task-scheduling-at-dropbox",
+    "tags": "ADQ",
+    "lesson": "调度器从任务存储提取就绪工作，通过 SQS 交给执行器，分池隔离资源。",
+    "tryIt": "执行器停机四秒，把队列加大，比较丢弃量、积压与追赶时间。"
+  },
+  {
+    "org": "DoorDash",
+    "title": "Iguazu 实时事件处理",
+    "url": "https://careersatdoordash.com/blog/building-scalable-real-time-event-processing-with-kafka-and-flink/",
+    "tags": "QFS",
+    "lesson": "Kafka 接入，Flink 处理事件时间与多种输出。独立作业可以分别扩缩并限制故障影响。",
+    "tryIt": "只把清洗分支的并发降到 1。两条分支共享确认窗口，哪一层会积压？"
+  },
+  {
+    "org": "LINE",
+    "title": "直播聊天室",
+    "url": "https://engineering.linecorp.com/en/blog/the-architecture-behind-chatting-on-line-live",
+    "tags": "ACQ",
+    "lesson": "同一直播间用户可能位于不同服务器。Redis 暂存评论并通过发布订阅跨服务器同步。",
+    "tryIt": "让广播投递数从两次增加到十二次，查看推送端的负载。实验没有模拟在线订阅的失联语义。"
+  },
+  {
+    "org": "Slack",
+    "title": "任务队列过载",
+    "url": "https://slack.engineering/scaling-slacks-job-queue/",
+    "tags": "ACDQ",
+    "lesson": "数据库变慢会拖住后台任务，耗尽 Redis 空间。架构引入 Kafka 和中继来吸收积压。",
+    "tryIt": "数据库暂时变慢，先看小队列的损失，再增大缓冲。失败与等待各有什么变化？"
+  },
+  {
+    "org": "Spotify",
+    "title": "个性化偏好的过滤路径",
+    "url": "https://engineering.atspotify.com/2023/10/exclude-from-your-taste-profile",
+    "tags": "AS",
+    "lesson": "用户排除某些播放记录后，推荐结果需要过滤，而历史记录仍需保留原始视图。",
+    "tryIt": "先在历史和偏好两条路径间分流，再改成每次两路都计算，比较运算量。"
+  },
+  {
+    "org": "Google",
+    "title": "Borg 集群调度",
+    "url": "https://storage.googleapis.com/gweb-research2023-media/pubtools/pdf/43438.pdf",
+    "tags": "EA",
+    "lesson": "准入、任务放置和隔离一起决定资源利用率。机器退出时还需要空间来重新安置工作。",
+    "tryIt": "在近满载时下线一台实例。再预留一台，观察排队和长尾变化。"
+  },
+  {
+    "org": "Google",
+    "title": "Bigtable 的行范围",
+    "url": "https://storage.googleapis.com/gweb-research2023-media/pubtools/4443.pdf",
+    "tags": "D",
+    "lesson": "按有序行键范围拆成 tablet。局部范围查询与跨多段扫描触及的资源不同。",
+    "tryIt": "固定总并发，把扫描比例从 1% 增到 5%。再改变扫描行数，观察容量变化。"
+  },
+  {
+    "org": "Google",
+    "title": "大规模扇出的长尾",
+    "url": "https://cs.brown.edu/courses/csci2950-u/s18/papers/p74-dean.pdf",
+    "tags": "EA",
+    "lesson": "必须等齐的并行查询由最慢的叶节点决定完成时间。扇出越大，撞上慢请求的机会越高。",
+    "tryIt": "保持平均值不变，增加一个分支的耗时波动，比较两次完整请求的 P95。"
+  },
+  {
+    "org": "Google",
+    "title": "Dremel 交互分析",
+    "url": "https://storage.googleapis.com/gweb-research2023-media/pubtools/3293.pdf",
+    "tags": "OS",
+    "lesson": "列式数据减少读取的列，多层查询树并行扫描并汇集结果。扫描字节数与任务分布都很重要。",
+    "tryIt": "减少 ClickHouse 每行读取的字节，比较这项优化和单纯增加并发的效果。"
+  },
+  {
+    "org": "Google",
+    "title": "MillWheel 有状态计算",
+    "url": "https://www.vldb.org/pvldb/vol6/p1033-akidau.pdf",
+    "tags": "DFQ",
+    "lesson": "数据沿计算图持续流动，持久状态和低水位帮助处理故障及乱序。",
+    "tryIt": "中断流处理四秒，查看积压和恢复。实验不保证水位、窗口重建或恰好一次语义。"
+  },
+  {
+    "org": "Amazon",
+    "title": "Dynamo 购物车",
+    "url": "https://cdn.amazon.science/ac/1d/eb50c4064c538c8ac440ce6a1d91/dynamo-amazons-highly-available-key-value-store.pdf",
+    "tags": "AD",
+    "lesson": "购物车优先保证写入可用，依靠复制、版本和冲突处理应对局部失效。",
+    "tryIt": "一个写入分支持续出错时，对比两路都必须成功与只选一路。两者均未实现仲裁写。"
+  },
+  {
+    "org": "Rapid7 × AWS",
+    "title": "订单履约事件",
+    "url": "https://aws.amazon.com/blogs/apn/transforming-order-fulfillment-with-event-driven-architecture-a-rapid7-success-story/",
+    "tags": "AQ",
+    "lesson": "订单更新进入 EventBridge 后被过滤并发送到处理系统，授权结果通过事件返回。",
+    "tryIt": "筛选后只转发 30% 的事件，核对履约记录的工作量和整个系统的失败率。"
+  },
+  {
+    "org": "TrackIt × AWS",
+    "title": "视频点播",
+    "url": "https://aws.amazon.com/blogs/media/how-to-set-up-a-simple-video-on-demand-service-on-aws-with-trackit/",
+    "tags": "EAO",
+    "lesson": "上传到 S3 触发 Lambda 提交转码任务，生成的内容通过 CloudFront 交付。",
+    "tryIt": "比较提升转码并发前后的排队，再增加文件大小，判断先受限于传输还是计算。"
+  },
+  {
+    "org": "AWS",
+    "title": "物联网传感器链路",
+    "url": "https://aws.amazon.com/blogs/architecture/building-event-driven-architectures-with-iot-sensor-data/",
+    "tags": "EQFS",
+    "lesson": "设备数据经 IoT Core 进入 Kinesis，流处理完成转换与分析，可查表补充信息。",
+    "tryIt": "保持两个数据源不变，每条记录从查表一次改为三次，测算补充信息的额外成本。"
+  },
+  {
+    "org": "AWS",
+    "title": "RabbitMQ 触发 Lambda",
+    "url": "https://aws.amazon.com/blogs/compute/using-amazon-mq-for-rabbitmq-as-an-event-source-for-lambda/",
+    "tags": "AQ",
+    "lesson": "托管轮询器从 RabbitMQ 取得消息并批量交给函数。等待确认和等待处理是两个阶段。",
+    "tryIt": "保持消费者数量不变，把每个消费者预取从 1 增加到 5，比较入队量、确认量和在途数。"
+  }
+]

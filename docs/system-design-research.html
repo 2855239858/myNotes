@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>40 篇架构案例与模拟方法 · myNotes</title>
+<meta name="description" content="从分布式系统论文与生产案例提取组件，了解教学模拟、校准和容量上限。">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css"><link rel="stylesheet" href="assets/research-89379a68c751756b.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-bb258488b6848db6.js"></script><script defer src="assets/research-f45d8422497de56e.js"></script>
+</head><body class="" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<main id="main" class="wrap study">
+<nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design.html">系统设计</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design-lab.html">实验室</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><span>研究与模型</span></nav>
+<header class="page-title"><div class="kicker">SYSTEM DESIGN</div>
+<h1>40 篇架构案例与模拟方法</h1>
+<p>同样是每秒 1,200 次请求，为什么有的数据库很空闲，有的很快排起长队？先数清一条请求会去哪几处、每处访问几次，再估算各自的工作量。</p>
+<a class="primary" href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg> 打开实验室</a></header>
+<nav class="chapter-tabs" aria-label="研究目录"><a href="#lessons">共同组件</a><a href="#model">计算方法</a><a href="#calibration">数据校准</a><a href="#cases">逐篇案例</a></nav>
+<div class="prose"><section id="lessons">
+<h2>从案例中提取了哪些组件？</h2>
+<p>在下面这组案例里，25 篇涉及应用计算，19 篇涉及数据库，16 篇涉及队列与事件流。把产品名字拿掉以后，有三个问题反复出现。</p>
+<ol>
+<li><strong>入口一次，下游几次？</strong> <a href="#case-02">TAO</a> 的两层缓存会减少回源，<a href="#case-07">Slack 频道</a>的消息广播会放大流量。图中连线既记录方向，也记录调用次数、分流权重、传输大小和网络耗时。</li>
+<li><strong>谁占着有限的资源？</strong> <a href="#case-03">Haystack</a> 优化元数据寻址，<a href="#case-16">Stripe</a> 保护并发资源，<a href="#case-34">Dremel</a> 减少投影读取。只给组件一个固定的“最大 QPS”会掩盖这些差异。</li>
+<li><strong>什么时候算结束？</strong> <a href="#case-26">Dropbox ATF</a> 把调度、排队和执行分开，<a href="#case-29">Slack 任务队列</a>展示了数据库变慢怎样传导到消息层。实验把入口成功、入队、消费确认和截止未完成分别统计。</li>
+</ol>
+<div class="scroll"><table><thead><tr><th>角色</th><th>可选实现与模型参数</th><th>建议先做的实验</th></tr></thead><tbody>
+<tr><td>流量源</td><td>HTTP、业务事件、传感器。频率、大小、到达方式</td><td>同均值下，把均匀到达改为随机到达。</td></tr>
+<tr><td>接入与路由</td><td>负载均衡、API 网关、WebSocket。分流权重和限速</td><td>让慢分支只接收 10% 的请求。</td></tr>
+<tr><td>应用计算</td><td>自定义服务、Worker、云函数。业务、并发、等待和冷启动</td><td>等待下游时保留并发槽，再看排队位置。</td></tr>
+<tr><td>缓存</td><td>Redis、Memcached、CDN。命中率与未命中路径</td><td>两个 80% 命中层串联，预计 4% 回源。</td></tr>
+<tr><td>数据库</td><td>MySQL、PostgreSQL、MongoDB、ObjectDB、Cassandra、DynamoDB、SQLite。请求组合、热点、扫描量、对象关联</td><td>先减少扫描行数，再尝试加并发。</td></tr>
+<tr><td>消息队列与事件流</td><td>Kafka、RabbitMQ、SQS、Pub/Sub。确认窗口、消费者、分区、积压上限、重试</td><td>令消费者下线，检查积压何时清空。</td></tr>
+<tr><td>流处理</td><td>Flink、Spark Streaming。输出比例和窗口边界</td><td>即使均值相同，集中输出也可能压垮下一层。</td></tr>
+<tr><td>对象存储</td><td>S3、MinIO。单次固定开销与共享传输带宽</td><td>增大输入对象的大小，检查链路和存储谁先受限。</td></tr>
+<tr><td>检索与分析</td><td>Elasticsearch、向量检索、ClickHouse。检索工作量、投影和扫描</td><td>让一个并行分支慢下来，检查完整路径的 P95。</td></tr>
+</tbody></table></div>
+<p>这些实现按角色共享若干公式。选型时会更改适用参数和预设，不能凭默认值给产品排名。图中没有真实的网络调用，也不会运行 SQL、用户代码或消息中间件。</p>
+</section>
+<section id="model">
+<h2>把商品查询算一遍</h2>
+<p>打开<a href="system-design-lab.html?example=shop">商品详情查询</a>。网页平时平均每秒发出 1,200 次请求，默认泊松到达，连续 30 秒，第 10 秒起有 8 秒为平时的 3 倍。每次请求并行执行商品查询和浏览事件处理。这里把两条分支都完成定义成成功，所以图上延迟衡量整条业务链。若你只关心前台响应，可另存一份仅保留查询路径的设计。</p>
+<ol>
+<li>缓存命中 80%，预计平时每秒访问 MySQL 240 次，峰值为 720 次。每条请求始终产生 1 条浏览事件。</li>
+<li>每次扫描读 100,000 行，每行 512 B，合计约 48.83 MiB。单实例连续读 512 MiB/s，单次扫描占用读带宽约 95.37 ms，另有 1 ms 固定处理开销。</li>
+<li>扫描占数据库请求的 3%，其余点查用 1 ms。无竞争时平均处理约 3.86 ms，4 个并发槽的上限约为 1,036 次/秒。但所有槽共享同一条读通道，只能支持约 349.5 次混合查询/秒。</li>
+<li>按 20% 的回源率折算，入口的理想上限约为 <strong>1,748 RPS</strong>。峰值 3,600 RPS 持续时，超过上限的部分会变成等待或拒绝。把扫描改为 1%，再看瓶颈和 P95。</li>
+</ol>
+<p>稳态上限指长期维持完整工作量组合的理想入口率。短时间内，扫描比例有随机波动。即使回源路径已经拒绝请求，缓存命中的请求仍能成功。两种因素都可能让<strong>短时成功吞吐高于估算上限</strong>，要结合失败与未完成一起看。</p>
+<h3>计算方法与假设</h3>
+<p><strong>独立到达。</strong>采用<a href="https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/open-vs-closed/">开放负载</a>。每秒确定到达率，再以均匀间隔或泊松过程生成请求，后面的请求不会等前一个完成。支持恒定、矩形突发、线性爬坡、按秒采样的余弦波和逐秒总数。固定模式下，各来源按权重分摊每秒整数总量。相同配置和种子可重放，改变路径会改变后续抽样。</p>
+<p><strong>传递与分支。</strong>每条边有独立的串行传输通道。以 KiB 和 Mbit/s 计，传输毫秒数等于 8.192 × 数据大小 ÷ 带宽，另加配置的网络延迟。消息名称只做标注，大小参与计算。不模拟返回包、协议握手或共享交换机。并行分支等待全部结束，串行分支遇错停止，按权重分流只选一路。多条边汇入同一节点会产生独立调用。禁止有向环。</p>
+<p><strong>处理与排队。</strong>各实例独立，每台有若干并发槽，组内共用有界先入先出队列。负载优先分给占用槽较少的实例。处理耗时按保留均值的对数正态分布抽样，变异系数设为 0 就得到固定耗时。服务可选择是否占用并发槽等待下游。限速器按整秒窗口放行，超额直接拒绝。参见 <a href="https://sre.google/sre-book/handling-overload/">Google SRE 过载处理</a>。</p>
+<p><strong>缓存与存储。</strong><a href="https://redis.io/docs/latest/develop/use-cases/cache-aside/">缓存旁路读取</a>按固定命中率抽样，命中结束该分支，未命中继续回源。模型不维护键值、过期时间或写失效。数据库按点查、写入、扫描的占比分别抽样，点查比例自动补足。<a href="https://dev.mysql.com/doc/refman/8.4/en/innodb-consistent-read.html">InnoDB 一致性读</a>通常读取快照，普通点查和全表扫描都可能不加行锁。<a href="https://dev.mysql.com/doc/refman/8.4/en/innodb-locks-set.html">锁定读和更新</a>还需考虑索引、隔离级别和访问范围。模型只把指定比例的热点写入在同一记录上串行化。</p>
+<p>每台实例的扫描、对象读写或列分析共享本实例的顺序 I/O 通道。扫描实际读量按行数乘以每行读取字节估算。实测扫描均值大于零时替代整段扫描开销，避免叠加带宽成本。<a href="https://www.objectdb.com/java/jpa/persistence/retrieve">ObjectDB 的关联加载</a>按 1 + 关联数 × 未命中比例折算成平均点查次数，忽略预取、循环引用和联合加载。对象数据库与文件对象存储是两种不同角色。</p>
+<p><strong>队列与流。</strong>发布处理结束后才进入未确认区，达到上限则拒绝。<a href="https://kafka.apache.org/42/javadoc/org/apache/kafka/clients/consumer/KafkaConsumer.html">Kafka</a> 采用同组顺序消费的简化模型，并行窗口取分区、消费者与未确认上限中的最小值。通道共用队列，不模拟具体分区键和再均衡。<a href="https://www.rabbitmq.com/docs/consumer-prefetch">RabbitMQ 的预取</a>按每消费者未确认数计算，0 表示预取不设上限。SQS 和 Pub/Sub 也用简化的在途窗口，未实现产品特有的租约机制。</p>
+<p><a href="https://www.rabbitmq.com/docs/confirms">入队与消费确认</a>分别统计。直接消费者离线时暂停派发，缓冲内消息视为已持久化。消息系统停机时等待恢复再确认。下游失败会占着窗口退避，随后把整个分支重新投递，可能重复副作用。过滤掉的流事件视为已处理，非零窗口会把输出推迟到窗口边界，未模拟事件时间、水位与检查点。</p>
+<p>在<a href="system-design-lab.html?example=order">异步订单处理</a>中，选中 RabbitMQ，先固定基线，再打开「入队成功就返回上游」。关闭时，这条路径等消费结果才结算。打开时，成功入队就结束这条调用，后台继续处理，失败不会撤回已返回的成功。检查两次的入口 P95 和后台积压，即使入口响应加快，未确认峰值也可能不变。多层队列逐层确认，一次入口可产生多条消息。</p>
+<p><strong>故障。</strong>停机立即中断受影响实例的任务，全部停机时清掉普通等待队列和内存窗口。已发出的下游操作仍可能执行。部分宕机保留共享等待队列，未建模主从选举、复制延迟或数据一致性。变慢只影响故障期间新开始的本地工作。恢复按预设时刻生效，无预热。可在<a href="system-design-lab.html?example=order">异步订单处理</a>中观察停发后的排空。</p>
+<h3>只改一个参数，观察整个系统</h3>
+<p>点选组件或连线，在右侧点「参数对比」。以商品查询为例，先试几档 MySQL 全表扫描比例，记下失败、未完成和 P95。再点商品服务，改为比较实例数。两次实验中的入口需求相同。哪一种改动能让读通道的等待真正变短？</p>
+<p>每档从空队列开始，沿用同一个随机种子和输入设置。调整源请求率会改变流量，调整扫描率会让自动补足的点查率相应变化。同一参数之外的配置保持不变。按列比较柱长，并检查失败及未完成，避免把大量请求被拒造成的低延迟当作改善。只有点「应用」才会改变画布。</p>
+<h3>如何解读测容量？</h3>
+<p>对每个组件，用并发槽总数乘以 1,000 除以平均占用毫秒数，再与限速、共享 I/O、热点串行写入或确认窗口上限取最小值。除以每个入口请求对它的期望访问次数，最后与各条连线一起取最小值。估计基于健康、无竞争的平均工作量，串行相加，并行取最长的均值路径，会忽略长尾、排队、失败和重试放大。</p>
+<p>容量测试保留调用图和入口比例，使用平稳负载并关闭计划故障。先找未通过档位，再最多二分 10 次。通过需要成功样本、目标输入率不超过理想上限、P95 满足预算、失败及截止未完成比例符合要求。启用入队即返回时，另算这类队列所有已入队消息中重试耗尽及截止未确认的比例，也要满足同一上限。可选 1、3 或 5 轮，每档使用同一组连续随机种子，所有轮次都达标才通过。表内吞吐取平均，P95、失败及未完成比例和停发时未结算量分别取最差值。短窗口、随机性、浏览器工作量上限及非单调行为都可能使边界不稳定。可用更长时长复验。</p>
+<p>一次入口只结算一次。成功吞吐为输入期间完成的成功请求数除以输入秒数。失败率只计算明确失败。端到端 P95 取全部成功样本从进入到最终完成的时长，升序排列后取第 ⌈0.95 × 样本数⌉ 个，包含停发后排空的成功请求。<a href="https://sre.google/sre-book/monitoring-distributed-systems/">监控指标的选择</a>会影响结论，尤其要把失败和未完成与延迟一起看。只剩很快的请求成功时，P95 也可能下降。</p>
+<p>单轮保护上限为 60 个节点、130 条连线、300 秒输入、300 秒排空、150 万个入口请求、750 万次下游调用，同时待结算的调用或待调度事件各最多 45 万。超限会提示缩短输入或调整负载，不会悄悄按比例缩小结果。</p>
+</section>
+<section id="calibration"><h2>如何用自己的数据校准模型？</h2>
+<p>先猜一猜，只有 1% 的查询要扫全表，值得优化吗？假设 100 次查询中，99 次点查各用 1 ms，另一次扫描用 101 ms。合计 200 ms，<strong>一次扫描就占了一半以上的处理时间</strong>。这些数字用于练习，换成自己的表和查询后要重新测量。</p>
+
+<h3>从一条查询路径开始</h3>
+<ol>
+  <li><strong>先数调用次数。</strong>假设每秒有 4,000 次订单查询，每次先查一次缓存，未命中才查一次数据库。命中率 90% 时，数据库每秒收到 400 次查询。点查与扫描的占比应在这 400 次中统计。</li>
+  <li><strong>分开测耗时。</strong>在测试环境复现表规模、索引和缓存冷热状态。用低负载分别测点查、写入和全表扫描的平均处理时间，记录扫描行数与字节数。扣除模型已单独计算的网络和排队时间，再把均值填入相应组件。P99 表示约 99% 的请求耗时不超过这个值，不能代替均值。</li>
+  <li><strong>核对并行度。</strong>上例平均每次用 2 ms。假设有 4 个能独立工作的执行槽，且没有共享带宽限制，理想上限约为每秒 4 × 1,000 ÷ 2 = 2,000 次。逐步提高实测并发量，观察吞吐何时停止增长。连接池有 100 个连接，也可能只有几个查询能高效并行。</li>
+  <li><strong>换一组流量验证。</strong>保持入口每秒 4,000 次，只把命中率降至 30%。数据库每秒收到 2,800 次查询。按上例上限，若队列足够大且没有超时，每秒会多积压约 800 次。用另一段突发流量对照实测的成功吞吐、端到端 P95 和积压消退时间，看看哪一步最先偏离。</li>
+</ol>
+
+<p>复现这组数字时，连接 HTTP 请求、Redis 和 MySQL。用 10 秒平稳、等间隔输入，写入 0%，扫描 1%，实测扫描均值 101 ms，点查 1 ms，4 并发，等待上限 100,000，耗时变异系数 0。比较第 10 秒末的未结算量。请求类型仍会随机抽样。</p>
+<h3 id="sqlite">实测一次，再用另一批请求检验</h3>
+<p>两条查询都只返回一行。如果一个用主键，另一个按没有索引的列查，耗时能差多少？在同一张十万行的表里，令 <code>id</code> 和 <code>code</code> 存相同的值。每行另有一个 512 B 的字段。用 <a href="https://www.sqlite.org/eqp.html">EXPLAIN QUERY PLAN</a> 确认主键走 SEARCH，未建索引的列走 SCAN，查询都读取完整结果。</p>
+<div class="scroll"><table>
+  <thead><tr><th>操作</th><th>测量次数</th><th>单次平均耗时</th></tr></thead>
+  <tbody>
+    <tr><td>主键点查 <code>WHERE id = ?</code></td><td>90,000</td><td>1.392 µs</td></tr>
+    <tr><td>按主键更新一个标志位，自动提交</td><td>45,000</td><td>2.148 µs</td></tr>
+    <tr><td>全表扫描 <code>WHERE code = ?</code></td><td>180</td><td>3.336 ms</td></tr>
+  </tbody>
+</table></div>
+<p>对 98% 点查、1% 写入、1% 扫描的组合，加权预测为 34.74 µs，其中约 96% 花在扫描上。再单独执行 9,000 次混合操作，实测均值为 37.28 µs，比预测高约 7.3%。不同批次的混合均值在 32.65 到 53.91 µs 之间。即使是同一台机器，短时间测量也会波动。</p>
+<p>测试使用 Windows x64、Python 3.12.14、SQLite 3.53.1，单线程、单连接、<a href="https://www.sqlite.org/inmemorydb.html">内存库</a>，一轮预热后测九轮。耗时包含 Python 驱动和读取返回值，不含网络和磁盘持久化。结果仅适用于本次样本。SQLite <a href="https://www.sqlite.org/isolation.html">同一时刻只允许一个写入者</a>。加大并发、改变表规模或切换数据库时，要重新测量。</p>
+<p>打开<a href="system-design-lab.html?example=sqlite">SQLite 实测样本</a>，把扫描从 1% 调低到 0.1%，观察峰值时的等待。示例只用实测的三项操作均值，输入率和排队由模型生成。要在自己的机器上复现，可运行<a href="https://github.com/2855239858/myNotes/blob/main/tests/measure_sqlite.py">测量脚本</a>，对照<a href="https://github.com/2855239858/myNotes/blob/main/web/playground/sqlite-sample.json">执行计划和各轮数据</a>。实验室的耗时输入单位均为毫秒。</p>
+<h3>读公开压测时，先看它测了什么</h3>
+<p>下列结果只适用于各自的实验条件。组件预设是教学估计，不能用这些数字给不同产品排快慢。</p>
+<ul>
+  <li><a href="https://aws.amazon.com/blogs/database/new-amazon-aurora-optimized-reads-for-aurora-postgresql-with-up-to-8x-query-latency-improvement-for-i-o-intensive-applications/">Aurora PostgreSQL 15.4 点查</a>。两台对照实例均为 32 vCPU、256 GiB 内存，1 TB 数据库，sysbench 用 512 个线程每秒发起 1,200 笔事务。从 r6g.8xlarge 换到带本地 NVMe 分层缓存的 r6gd.8xlarge 后，一条点查的服务端均值从 1.84 ms 降到 0.20 ms。客户端测得的整笔事务均值则从 60 ms 降到 11.5 ms，每笔包含 18 条 SQL。</li>
+  <li><a href="https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/benchmarks/">Redis 缓存读取</a>。在 11 英寸 MacBook Air 上，每批连续发送 16 条命令，100 万次 GET 的吞吐约为每秒 181 万次，P50 为 0.391 ms。多个请求可以同时在途，吞吐的倒数只表示平均完成间隔，不能当作单次处理耗时。</li>
+  <li><a href="https://www.rabbitmq.com/blog/2020/04/21/quorum-queues-and-why-disks-matter">RabbitMQ 仲裁队列</a>。3 台 c4.4xlarge、一个发布者、一条队列和一个消费者，消息约 1 KB。每台用一块 io1 固态盘时约每秒 1.9 万条，改用一块 st1 机械盘后约 1.3 万条。对照自己的系统时也要区分入队和消费完成。</li>
+</ul>
+</section></div>
+<section id="cases"><h2>逐篇案例</h2>
+<p>选取工程团队公开的系统、架构论文和参考实现。每篇只标出与提炼结论直接相关的组件，可有多个标签。数字表示本组文章的标注篇数，不能推算行业采用率。</p>
+<p>标题链接到原文。点「试一试」加载简化设计，先观察基线，再点画布上方的按钮改变一个因素。默认配置不代表原系统。打开示例时保留原有草稿。</p>
+<div class="study-filters" hidden><button data-group="" aria-pressed="true">全部 <b>40</b></button><button data-group="E" aria-pressed="false">接入与路由 <b>13</b></button><button data-group="A" aria-pressed="false">应用计算 <b>25</b></button><button data-group="C" aria-pressed="false">缓存 <b>8</b></button><button data-group="D" aria-pressed="false">数据库 <b>19</b></button><button data-group="Q" aria-pressed="false">队列与事件流 <b>16</b></button><button data-group="F" aria-pressed="false">流处理 <b>6</b></button><button data-group="O" aria-pressed="false">文件与对象 <b>6</b></button><button data-group="S" aria-pressed="false">检索与分析 <b>8</b></button>
+<input type="search" placeholder="搜索团队、技术或问题…" aria-label="搜索架构案例"></div>
+<div id="case-count" role="status"></div><div class="case-grid"><article data-tags="ACD" id="case-01">
+<div class="case-org">01　Meta</div>
+<h3><a href="https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170.pdf" target="_blank" rel="noopener">分布式 Memcache <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>网页层批量访问缓存，未命中再读持久层。租约减少同一键失效时的重复回源。</p><p class="experiment">把 Memcached 命中率从 95% 降到 40%。数据库访问量会放大几倍？这里不模拟租约合并。</p>
+<div class="case-end"><span>应用计算 · 缓存 · 数据库</span><a href="system-design-lab.html?case=01">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="CD" id="case-02">
+<div class="case-org">02　Meta</div>
+<h3><a href="https://engineering.fb.com/2013/06/25/core-infra/tao-the-power-of-the-graph/" target="_blank" rel="noopener">TAO 社交图 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>两层缓存先后处理图查询，最后才访问 MySQL。第二层看到的请求已经过筛选。</p><p class="experiment">第一级命中 80%，把第二级从 0% 提到 80%。预计只剩多少请求会到达数据库？</p>
+<div class="case-end"><span>缓存 · 数据库</span><a href="system-design-lab.html?case=02">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="ECO" id="case-03">
+<div class="case-org">03　Meta</div>
+<h3><a href="https://engineering.fb.com/2009/04/30/core-infra/needle-in-a-haystack-efficient-storage-of-billions-of-photos/" target="_blank" rel="noopener">Haystack 照片存储 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>小文件的元数据寻址会带来额外 I/O。把图片放入大文件，用内存索引定位偏移。</p><p class="experiment">把图片寻址开销从 2 ms 提到 16 ms。再放大图片，比较寻址与传输的影响。</p>
+<div class="case-end"><span>接入与路由 · 缓存 · 文件与对象</span><a href="system-design-lab.html?case=03">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="D" id="case-04">
+<div class="case-org">04　Meta</div>
+<h3><a href="https://engineering.fb.com/2014/06/05/core-infra/hydrabase-the-evolution-of-hbase-facebook/" target="_blank" rel="noopener">HydraBase 消息存储 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>整集群切换可能放大局部故障。HydraBase 把复制和故障转移细化到区域分组。</p><p class="experiment">先让两台存储中的一台停机，再中断整个组。比较中断请求数和停机期间的失败。</p>
+<div class="case-end"><span>数据库</span><a href="system-design-lab.html?case=04">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="ADS" id="case-05">
+<div class="case-org">05　Meta</div>
+<h3><a href="https://engineering.fb.com/2021/01/26/ml-applications/news-feed-ranking/" target="_blank" rel="noopener">动态消息排序 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>聚合层取回候选、特征和摘要再分阶段排序。候选数同时影响读取量和打分工作量。</p><p class="experiment">让每个入口请求从一次检索改为四次并行检索，看看瓶颈会从哪里移到哪里。</p>
+<div class="case-end"><span>应用计算 · 数据库 · 检索与分析</span><a href="system-design-lab.html?case=05">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="AD" id="case-06">
+<div class="case-org">06　Discord</div>
+<h3><a href="https://discord.com/blog/how-discord-stores-trillions-of-messages" target="_blank" rel="noopener">万亿条消息的冷热分区 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>热点频道会拖慢共享节点。数据服务按键路由，合并同一时刻对同一消息的多次读取。</p><p class="experiment">提高 A 分片的权重，使约 95% 的请求集中到它。总容量是否还能按两台机器相加？</p>
+<div class="case-end"><span>应用计算 · 数据库</span><a href="system-design-lab.html?case=06">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="EAQ" id="case-07">
+<div class="case-org">07　Slack</div>
+<h3><a href="https://slack.engineering/real-time-messaging/" target="_blank" rel="noopener">实时消息分发 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>网关保存 WebSocket 订阅，频道服务把单条消息送往相关网关。广播开销随订阅范围变化。</p><p class="experiment">每条消息从投递两次改为八次，比较入口消息数与推送调用量。</p>
+<div class="case-end"><span>接入与路由 · 应用计算 · 队列与事件流</span><a href="system-design-lab.html?case=07">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="ED" id="case-08">
+<div class="case-org">08　Slack</div>
+<h3><a href="https://slack.engineering/scaling-datastores-at-slack-with-vitess/" target="_blank" rel="noopener">用 Vitess 扩展数据存储 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>按工作区分库会碰到大客户横跨多个工作区的问题。Vitess 在应用与 MySQL 之间承担分片路由。</p><p class="experiment">对照等权与九比一分流，观察最忙分片的占用和等待。</p>
+<div class="case-end"><span>接入与路由 · 数据库</span><a href="system-design-lab.html?case=08">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="DO" id="case-09">
+<div class="case-org">09　Dropbox</div>
+<h3><a href="https://dropbox.tech/infrastructure/inside-the-magic-pocket" target="_blank" rel="noopener">Magic Pocket 文件块 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>元数据和内容分开存放。文件拆成不可变块，分散到多个地域并复制。</p><p class="experiment">保持请求数和分块数不变，把块从 512 KiB 增加到 2 MiB。最先受限的是网络还是存储？</p>
+<div class="case-end"><span>数据库 · 文件与对象</span><a href="system-design-lab.html?case=09">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="AQS" id="case-10">
+<div class="case-org">10　GitHub</div>
+<h3><a href="https://github.blog/engineering/the-technology-behind-githubs-new-code-search/" target="_blank" rel="noopener">Blackbird 代码搜索 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>索引器分片构建 n-gram 等索引并压实，查询时从多个分片取结果。</p><p class="experiment">并行查询两个索引，让其中一个慢下来，观察端到端 P95。</p>
+<div class="case-end"><span>应用计算 · 队列与事件流 · 检索与分析</span><a href="system-design-lab.html?case=10">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="AQ" id="case-11">
+<div class="case-org">11　Uber</div>
+<h3><a href="https://www.uber.com/us/en/blog/reliable-reprocessing/" target="_blank" rel="noopener">保险事件重试与死信 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>把暂时失败的处理移出主消费路径，单独延迟重试，超过预算的任务留在死信队列。</p><p class="experiment">下游错误率为 15%。把重试从零次改为两次，比较失败和延迟。重试耗尽后记为失败，未单独存储死信。</p>
+<div class="case-end"><span>应用计算 · 队列与事件流</span><a href="system-design-lab.html?case=11">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="QFS" id="case-12">
+<div class="case-org">12　Uber</div>
+<h3><a href="https://www.uber.com/us/en/blog/kappa-architecture-data-stream-processing/" target="_blank" rel="noopener">Kappa 实时与回填 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>将 Hive 数据暴露为流式输入，复用 Spark Streaming 的处理逻辑，降低维护两套计算的成本。</p><p class="experiment">逐步提高历史回填速率，查看与实时流共用的计算组件何时出现排队。</p>
+<div class="case-end"><span>队列与事件流 · 流处理 · 检索与分析</span><a href="system-design-lab.html?case=12">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="ADQ" id="case-13">
+<div class="case-org">13　Uber</div>
+<h3><a href="https://www.uber.com/us/en/blog/schemaless-part-one-mysql-datastore/" target="_blank" rel="noopener">Schemaless 行程存储 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>MySQL 分片保存追加的不可变数据单元。写缓冲应对主库故障，触发器分发变更。</p><p class="experiment">数据库短暂停机时，把消息缓冲从 200 条加到 5,000 条。比较丢弃量与完成时间。</p>
+<div class="case-end"><span>应用计算 · 数据库 · 队列与事件流</span><a href="system-design-lab.html?case=13">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="ADQ" id="case-14">
+<div class="case-org">14　Uber</div>
+<h3><a href="https://www.uber.com/us/en/blog/fulfillment-platform-rearchitecture/" target="_blank" rel="noopener">行程与配送履约平台 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>跨实体流程有状态转换和提交后动作。持久化事务与后续动作的完成边界不同。</p><p class="experiment">让通知服务短时离线。队列仍能接收多少条消息？何时才收到消费确认？</p>
+<div class="case-end"><span>应用计算 · 数据库 · 队列与事件流</span><a href="system-design-lab.html?case=14">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="DFS" id="case-15">
+<div class="case-org">15　Uber</div>
+<h3><a href="https://www.uber.com/us/en/blog/m3/" target="_blank" rel="noopener">M3 指标平台 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>协调层负责降采样和聚合，时序数据在不同可用区复制，聚合粒度影响写入量。</p><p class="experiment">把指标的输出比例降至 10%。核对数据库每秒到达量与等待队列。</p>
+<div class="case-end"><span>数据库 · 流处理 · 检索与分析</span><a href="system-design-lab.html?case=15">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="EAC" id="case-16">
+<div class="case-org">16　Stripe</div>
+<h3><a href="https://stripe.com/blog/rate-limiters" target="_blank" rel="noopener">API 速率与并发保护 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>按用户的令牌桶控制速率，并发限制保护昂贵端点。相同到达率下，慢调用占用更多并发。</p><p class="experiment">收紧网关的每秒放行上限，在报告中区分主动拒绝与服务队列满。</p>
+<div class="case-end"><span>接入与路由 · 应用计算 · 缓存</span><a href="system-design-lab.html?case=16">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="AD" id="case-17">
+<div class="case-org">17　Stripe</div>
+<h3><a href="https://stripe.com/blog/online-migrations" target="_blank" rel="noopener">不停机迁移 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>先双写新旧表，再回填、切读、切写。迁移窗口内同一业务写会占用两套资源。</p><p class="experiment">并行双写时，降低新表的写入并发。观察旧表正常时整条请求是否仍能成功。</p>
+<div class="case-end"><span>应用计算 · 数据库</span><a href="system-design-lab.html?case=17">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="EAD" id="case-18">
+<div class="case-org">18　Shopify</div>
+<h3><a href="https://shopify.engineering/a-pods-architecture-to-allow-shopify-to-scale" target="_blank" rel="noopener">Pod 故障隔离 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>按商户把数据存储隔离成多个单元，同时保留可共享的应用和负载均衡资源。</p><p class="experiment">停掉分片 A，观察分片 B 的处理量。对照整个请求链的失败率。</p>
+<div class="case-end"><span>接入与路由 · 应用计算 · 数据库</span><a href="system-design-lab.html?case=18">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="EACD" id="case-19">
+<div class="case-org">19　Shopify</div>
+<h3><a href="https://shopify.engineering/surviving-flashes-of-high-write-traffic-using-scriptable-load-balancers-part-i" target="_blank" rel="noopener">抢购结账的入口保护 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>结账写入会冲击后端。入口控制新会话放行速度，等待页在 Nginx 中缓存。</p><p class="experiment">给抢购入口设置每秒 1,000 次的上限，比较被拒绝数和数据库等待时间。</p>
+<div class="case-end"><span>接入与路由 · 应用计算 · 缓存 · 数据库</span><a href="system-design-lab.html?case=19">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="QFO" id="case-20">
+<div class="case-org">20　Spotify</div>
+<h3><a href="https://engineering.atspotify.com/2016/3/spotifys-event-delivery-the-road-to-the-cloud-part-iii" target="_blank" rel="noopener">事件投递到云端 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>按事件类型拆 Pub/Sub 主题，Dataflow 写入存储。写出后的水位滞后反映端到端新鲜度。</p><p class="experiment">将末端写入带宽调低，比较消息进入速度、确认速度和最终未完成数量。</p>
+<div class="case-end"><span>队列与事件流 · 流处理 · 文件与对象</span><a href="system-design-lab.html?case=20">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="EC" id="case-21">
+<div class="case-org">21　Cloudflare</div>
+<h3><a href="https://blog.cloudflare.com/tiered-cache-smart-topology/" target="_blank" rel="noopener">分层缓存的拓扑选择 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>下层节点失效时先访问上层缓存。集中回源有助于提高命中率，多一跳也会花时间。</p><p class="experiment">在两层缓存间增加 40 ms 网络延迟。即使命中率不变，端到端延迟会怎样？</p>
+<div class="case-end"><span>接入与路由 · 缓存</span><a href="system-design-lab.html?case=21">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="EA" id="case-22">
+<div class="case-org">22　Cloudflare</div>
+<h3><a href="https://blog.cloudflare.com/building-waiting-room-on-workers-and-durable-objects/" target="_blank" rel="noopener">分布式等候室 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>边缘节点按历史流量划分放行名额，配额更新存在延迟。局部拥挤时全局可能仍有余量。</p><p class="experiment">将两条限速路径从均分改为九比一，检查总放行量。此处只模拟准入，不模拟排队页面。</p>
+<div class="case-end"><span>接入与路由 · 应用计算</span><a href="system-design-lab.html?case=22">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="AQ" id="case-23">
+<div class="case-org">23　Cloudflare</div>
+<h3><a href="https://blog.cloudflare.com/how-we-built-cloudflare-queues/" target="_blank" rel="noopener">Queues 横向扩展 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>单个 Durable Object 的处理能力有限，拆分存储与消费分片后可以分别扩展。</p><p class="experiment">在处理器并行度不变时增加消费者数，检查瓶颈何时移到处理器或发布端。</p>
+<div class="case-end"><span>应用计算 · 队列与事件流</span><a href="system-design-lab.html?case=23">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="ED" id="case-24">
+<div class="case-org">24　GitHub</div>
+<h3><a href="https://github.blog/engineering/infrastructure/context-aware-mysql-pools-via-haproxy/" target="_blank" rel="noopener">HAProxy 与 MySQL 读池 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>在路由层结合复制状态及业务上下文挑选读副本。不同读请求对陈旧数据的容忍度不同。</p><p class="experiment">把读副本 A 的权重设为零，模拟从读池摘除。此实验不判定副本数据的新旧。</p>
+<div class="case-end"><span>接入与路由 · 数据库</span><a href="system-design-lab.html?case=24">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="AO" id="case-25">
+<div class="case-org">25　GitHub</div>
+<h3><a href="https://github.blog/engineering/architecture-optimization/introducing-dgit/" target="_blank" rel="noopener">DGit 仓库复制 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>仓库有多个副本。读可以分摊，推送需要复制，读写成本并不对称。</p><p class="experiment">从一次只选一个存储改为同时写两份，比较带宽用量与请求完成时间。</p>
+<div class="case-end"><span>应用计算 · 文件与对象</span><a href="system-design-lab.html?case=25">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="ADQ" id="case-26">
+<div class="case-org">26　Dropbox</div>
+<h3><a href="https://dropbox.tech/infrastructure/asynchronous-task-scheduling-at-dropbox" target="_blank" rel="noopener">ATF 异步任务调度 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>调度器从任务存储提取就绪工作，通过 SQS 交给执行器，分池隔离资源。</p><p class="experiment">执行器停机四秒，把队列加大，比较丢弃量、积压与追赶时间。</p>
+<div class="case-end"><span>应用计算 · 数据库 · 队列与事件流</span><a href="system-design-lab.html?case=26">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="QFS" id="case-27">
+<div class="case-org">27　DoorDash</div>
+<h3><a href="https://careersatdoordash.com/blog/building-scalable-real-time-event-processing-with-kafka-and-flink/" target="_blank" rel="noopener">Iguazu 实时事件处理 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>Kafka 接入，Flink 处理事件时间与多种输出。独立作业可以分别扩缩并限制故障影响。</p><p class="experiment">只把清洗分支的并发降到 1。两条分支共享确认窗口，哪一层会积压？</p>
+<div class="case-end"><span>队列与事件流 · 流处理 · 检索与分析</span><a href="system-design-lab.html?case=27">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="ACQ" id="case-28">
+<div class="case-org">28　LINE</div>
+<h3><a href="https://engineering.linecorp.com/en/blog/the-architecture-behind-chatting-on-line-live" target="_blank" rel="noopener">直播聊天室 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>同一直播间用户可能位于不同服务器。Redis 暂存评论并通过发布订阅跨服务器同步。</p><p class="experiment">让广播投递数从两次增加到十二次，查看推送端的负载。实验没有模拟在线订阅的失联语义。</p>
+<div class="case-end"><span>应用计算 · 缓存 · 队列与事件流</span><a href="system-design-lab.html?case=28">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="ACDQ" id="case-29">
+<div class="case-org">29　Slack</div>
+<h3><a href="https://slack.engineering/scaling-slacks-job-queue/" target="_blank" rel="noopener">任务队列过载 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>数据库变慢会拖住后台任务，耗尽 Redis 空间。架构引入 Kafka 和中继来吸收积压。</p><p class="experiment">数据库暂时变慢，先看小队列的损失，再增大缓冲。失败与等待各有什么变化？</p>
+<div class="case-end"><span>应用计算 · 缓存 · 数据库 · 队列与事件流</span><a href="system-design-lab.html?case=29">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="AS" id="case-30">
+<div class="case-org">30　Spotify</div>
+<h3><a href="https://engineering.atspotify.com/2023/10/exclude-from-your-taste-profile" target="_blank" rel="noopener">个性化偏好的过滤路径 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>用户排除某些播放记录后，推荐结果需要过滤，而历史记录仍需保留原始视图。</p><p class="experiment">先在历史和偏好两条路径间分流，再改成每次两路都计算，比较运算量。</p>
+<div class="case-end"><span>应用计算 · 检索与分析</span><a href="system-design-lab.html?case=30">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="EA" id="case-31">
+<div class="case-org">31　Google</div>
+<h3><a href="https://storage.googleapis.com/gweb-research2023-media/pubtools/pdf/43438.pdf" target="_blank" rel="noopener">Borg 集群调度 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>准入、任务放置和隔离一起决定资源利用率。机器退出时还需要空间来重新安置工作。</p><p class="experiment">在近满载时下线一台实例。再预留一台，观察排队和长尾变化。</p>
+<div class="case-end"><span>接入与路由 · 应用计算</span><a href="system-design-lab.html?case=31">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="D" id="case-32">
+<div class="case-org">32　Google</div>
+<h3><a href="https://storage.googleapis.com/gweb-research2023-media/pubtools/4443.pdf" target="_blank" rel="noopener">Bigtable 的行范围 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>按有序行键范围拆成 tablet。局部范围查询与跨多段扫描触及的资源不同。</p><p class="experiment">固定总并发，把扫描比例从 1% 增到 5%。再改变扫描行数，观察容量变化。</p>
+<div class="case-end"><span>数据库</span><a href="system-design-lab.html?case=32">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="EA" id="case-33">
+<div class="case-org">33　Google</div>
+<h3><a href="https://cs.brown.edu/courses/csci2950-u/s18/papers/p74-dean.pdf" target="_blank" rel="noopener">大规模扇出的长尾 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>必须等齐的并行查询由最慢的叶节点决定完成时间。扇出越大，撞上慢请求的机会越高。</p><p class="experiment">保持平均值不变，增加一个分支的耗时波动，比较两次完整请求的 P95。</p>
+<div class="case-end"><span>接入与路由 · 应用计算</span><a href="system-design-lab.html?case=33">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="OS" id="case-34">
+<div class="case-org">34　Google</div>
+<h3><a href="https://storage.googleapis.com/gweb-research2023-media/pubtools/3293.pdf" target="_blank" rel="noopener">Dremel 交互分析 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>列式数据减少读取的列，多层查询树并行扫描并汇集结果。扫描字节数与任务分布都很重要。</p><p class="experiment">减少 ClickHouse 每行读取的字节，比较这项优化和单纯增加并发的效果。</p>
+<div class="case-end"><span>文件与对象 · 检索与分析</span><a href="system-design-lab.html?case=34">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="DFQ" id="case-35">
+<div class="case-org">35　Google</div>
+<h3><a href="https://www.vldb.org/pvldb/vol6/p1033-akidau.pdf" target="_blank" rel="noopener">MillWheel 有状态计算 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>数据沿计算图持续流动，持久状态和低水位帮助处理故障及乱序。</p><p class="experiment">中断流处理四秒，查看积压和恢复。实验不保证水位、窗口重建或恰好一次语义。</p>
+<div class="case-end"><span>数据库 · 流处理 · 队列与事件流</span><a href="system-design-lab.html?case=35">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="AD" id="case-36">
+<div class="case-org">36　Amazon</div>
+<h3><a href="https://cdn.amazon.science/ac/1d/eb50c4064c538c8ac440ce6a1d91/dynamo-amazons-highly-available-key-value-store.pdf" target="_blank" rel="noopener">Dynamo 购物车 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>购物车优先保证写入可用，依靠复制、版本和冲突处理应对局部失效。</p><p class="experiment">一个写入分支持续出错时，对比两路都必须成功与只选一路。两者均未实现仲裁写。</p>
+<div class="case-end"><span>应用计算 · 数据库</span><a href="system-design-lab.html?case=36">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="AQ" id="case-37">
+<div class="case-org">37　Rapid7 × AWS</div>
+<h3><a href="https://aws.amazon.com/blogs/apn/transforming-order-fulfillment-with-event-driven-architecture-a-rapid7-success-story/" target="_blank" rel="noopener">订单履约事件 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>订单更新进入 EventBridge 后被过滤并发送到处理系统，授权结果通过事件返回。</p><p class="experiment">筛选后只转发 30% 的事件，核对履约记录的工作量和整个系统的失败率。</p>
+<div class="case-end"><span>应用计算 · 队列与事件流</span><a href="system-design-lab.html?case=37">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="EAO" id="case-38">
+<div class="case-org">38　TrackIt × AWS</div>
+<h3><a href="https://aws.amazon.com/blogs/media/how-to-set-up-a-simple-video-on-demand-service-on-aws-with-trackit/" target="_blank" rel="noopener">视频点播 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>上传到 S3 触发 Lambda 提交转码任务，生成的内容通过 CloudFront 交付。</p><p class="experiment">比较提升转码并发前后的排队，再增加文件大小，判断先受限于传输还是计算。</p>
+<div class="case-end"><span>接入与路由 · 应用计算 · 文件与对象</span><a href="system-design-lab.html?case=38">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="EQFS" id="case-39">
+<div class="case-org">39　AWS</div>
+<h3><a href="https://aws.amazon.com/blogs/architecture/building-event-driven-architectures-with-iot-sensor-data/" target="_blank" rel="noopener">物联网传感器链路 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>设备数据经 IoT Core 进入 Kinesis，流处理完成转换与分析，可查表补充信息。</p><p class="experiment">保持两个数据源不变，每条记录从查表一次改为三次，测算补充信息的额外成本。</p>
+<div class="case-end"><span>接入与路由 · 队列与事件流 · 流处理 · 检索与分析</span><a href="system-design-lab.html?case=39">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article><article data-tags="AQ" id="case-40">
+<div class="case-org">40　AWS</div>
+<h3><a href="https://aws.amazon.com/blogs/compute/using-amazon-mq-for-rabbitmq-as-an-event-source-for-lambda/" target="_blank" rel="noopener">RabbitMQ 触发 Lambda <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a></h3>
+<p>托管轮询器从 RabbitMQ 取得消息并批量交给函数。等待确认和等待处理是两个阶段。</p><p class="experiment">保持消费者数量不变，把每个消费者预取从 1 增加到 5，比较入队量、确认量和在途数。</p>
+<div class="case-end"><span>应用计算 · 队列与事件流</span><a href="system-design-lab.html?case=40">试一试 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></article></div></section></main>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

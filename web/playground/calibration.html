@@ -1,0 +1,32 @@
+<h2>如何用自己的数据校准模型？</h2>
+<p>先猜一猜，只有 1% 的查询要扫全表，值得优化吗？假设 100 次查询中，99 次点查各用 1 ms，另一次扫描用 101 ms。合计 200 ms，<strong>一次扫描就占了一半以上的处理时间</strong>。这些数字用于练习，换成自己的表和查询后要重新测量。</p>
+
+<h3>从一条查询路径开始</h3>
+<ol>
+  <li><strong>先数调用次数。</strong>假设每秒有 4,000 次订单查询，每次先查一次缓存，未命中才查一次数据库。命中率 90% 时，数据库每秒收到 400 次查询。点查与扫描的占比应在这 400 次中统计。</li>
+  <li><strong>分开测耗时。</strong>在测试环境复现表规模、索引和缓存冷热状态。用低负载分别测点查、写入和全表扫描的平均处理时间，记录扫描行数与字节数。扣除模型已单独计算的网络和排队时间，再把均值填入相应组件。P99 表示约 99% 的请求耗时不超过这个值，不能代替均值。</li>
+  <li><strong>核对并行度。</strong>上例平均每次用 2 ms。假设有 4 个能独立工作的执行槽，且没有共享带宽限制，理想上限约为每秒 4 × 1,000 ÷ 2 = 2,000 次。逐步提高实测并发量，观察吞吐何时停止增长。连接池有 100 个连接，也可能只有几个查询能高效并行。</li>
+  <li><strong>换一组流量验证。</strong>保持入口每秒 4,000 次，只把命中率降至 30%。数据库每秒收到 2,800 次查询。按上例上限，若队列足够大且没有超时，每秒会多积压约 800 次。用另一段突发流量对照实测的成功吞吐、端到端 P95 和积压消退时间，看看哪一步最先偏离。</li>
+</ol>
+
+<p>复现这组数字时，连接 HTTP 请求、Redis 和 MySQL。用 10 秒平稳、等间隔输入，写入 0%，扫描 1%，实测扫描均值 101 ms，点查 1 ms，4 并发，等待上限 100,000，耗时变异系数 0。比较第 10 秒末的未结算量。请求类型仍会随机抽样。</p>
+<h3 id="sqlite">实测一次，再用另一批请求检验</h3>
+<p>两条查询都只返回一行。如果一个用主键，另一个按没有索引的列查，耗时能差多少？在同一张十万行的表里，令 <code>id</code> 和 <code>code</code> 存相同的值。每行另有一个 512 B 的字段。用 <a href="https://www.sqlite.org/eqp.html">EXPLAIN QUERY PLAN</a> 确认主键走 SEARCH，未建索引的列走 SCAN，查询都读取完整结果。</p>
+<div class="scroll"><table>
+  <thead><tr><th>操作</th><th>测量次数</th><th>单次平均耗时</th></tr></thead>
+  <tbody>
+    <tr><td>主键点查 <code>WHERE id = ?</code></td><td>90,000</td><td>1.392 µs</td></tr>
+    <tr><td>按主键更新一个标志位，自动提交</td><td>45,000</td><td>2.148 µs</td></tr>
+    <tr><td>全表扫描 <code>WHERE code = ?</code></td><td>180</td><td>3.336 ms</td></tr>
+  </tbody>
+</table></div>
+<p>对 98% 点查、1% 写入、1% 扫描的组合，加权预测为 34.74 µs，其中约 96% 花在扫描上。再单独执行 9,000 次混合操作，实测均值为 37.28 µs，比预测高约 7.3%。不同批次的混合均值在 32.65 到 53.91 µs 之间。即使是同一台机器，短时间测量也会波动。</p>
+<p>测试使用 Windows x64、Python 3.12.14、SQLite 3.53.1，单线程、单连接、<a href="https://www.sqlite.org/inmemorydb.html">内存库</a>，一轮预热后测九轮。耗时包含 Python 驱动和读取返回值，不含网络和磁盘持久化。结果仅适用于本次样本。SQLite <a href="https://www.sqlite.org/isolation.html">同一时刻只允许一个写入者</a>。加大并发、改变表规模或切换数据库时，要重新测量。</p>
+<p>打开<a href="system-design-lab.html?example=sqlite">SQLite 实测样本</a>，把扫描从 1% 调低到 0.1%，观察峰值时的等待。示例只用实测的三项操作均值，输入率和排队由模型生成。要在自己的机器上复现，可运行<a href="https://github.com/2855239858/myNotes/blob/main/tests/measure_sqlite.py">测量脚本</a>，对照<a href="https://github.com/2855239858/myNotes/blob/main/web/playground/sqlite-sample.json">执行计划和各轮数据</a>。实验室的耗时输入单位均为毫秒。</p>
+<h3>读公开压测时，先看它测了什么</h3>
+<p>下列结果只适用于各自的实验条件。组件预设是教学估计，不能用这些数字给不同产品排快慢。</p>
+<ul>
+  <li><a href="https://aws.amazon.com/blogs/database/new-amazon-aurora-optimized-reads-for-aurora-postgresql-with-up-to-8x-query-latency-improvement-for-i-o-intensive-applications/">Aurora PostgreSQL 15.4 点查</a>。两台对照实例均为 32 vCPU、256 GiB 内存，1 TB 数据库，sysbench 用 512 个线程每秒发起 1,200 笔事务。从 r6g.8xlarge 换到带本地 NVMe 分层缓存的 r6gd.8xlarge 后，一条点查的服务端均值从 1.84 ms 降到 0.20 ms。客户端测得的整笔事务均值则从 60 ms 降到 11.5 ms，每笔包含 18 条 SQL。</li>
+  <li><a href="https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/benchmarks/">Redis 缓存读取</a>。在 11 英寸 MacBook Air 上，每批连续发送 16 条命令，100 万次 GET 的吞吐约为每秒 181 万次，P50 为 0.391 ms。多个请求可以同时在途，吞吐的倒数只表示平均完成间隔，不能当作单次处理耗时。</li>
+  <li><a href="https://www.rabbitmq.com/blog/2020/04/21/quorum-queues-and-why-disks-matter">RabbitMQ 仲裁队列</a>。3 台 c4.4xlarge、一个发布者、一条队列和一个消费者，消息约 1 KB。每台用一块 io1 固态盘时约每秒 1.9 万条，改用一块 st1 机械盘后约 1.3 万条。对照自己的系统时也要区分入队和消费完成。</li>
+</ul>

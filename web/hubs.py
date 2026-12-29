@@ -18,7 +18,8 @@ def landing(articles):
     overview = f"""<div class="section-top"><h2>章节导读</h2>
 <a href="topics.html">全部 {sum(map(len, articles.values()))} 篇专题 {icon('arrow')}</a></div>
 <div class="lessons">{lesson_list(articles)}</div>"""
-    return shell('工程笔记', library_layout('index', intro + overview),
+    experiment = f'<a class="highlight-link" href="system-design-lab.html">{icon("network")} 系统设计实验室 · 组合组件，模拟流量与故障{icon("arrow")}</a>'
+    return shell('工程笔记', library_layout('index', intro + experiment + overview),
                  description='按主题整理的工程笔记。从一笔撤单读懂 C++ 并发编程，配套代码实验和章节自测。')
 
 
@@ -78,6 +79,7 @@ def labs():
 <header class="page-title"><div class="kicker">C++ 并发编程</div><h1>实验室</h1>
 <p>先预测结果，再改变一次线程交错。网页实验是教学模型，页面下方提供可编译的 C++ 源码。</p></header>
 <nav class="chapter-tabs" aria-label="实验目录">{jumps}<a href="#source">源码下载</a></nav>
+<a class="highlight-link" href="system-design-lab.html">{icon('network')} 系统设计实验室 · 拖放组件，测容量，观察故障恢复{icon('arrow')}</a>
 <a class="highlight-link" href="cpp-concurrency.html#case">{icon('play')} 跨章推演 · 订单 O-1042 为什么先超时，后撤销？{icon('arrow')}</a>
 {''.join(sections)}
 <div id="source" class="source-list"><h2>C++ 示例源码</h2>

@@ -20,8 +20,10 @@ def topbar(active):
 </div></header>"""
 
 
-def shell(title, body, active='index', scripts=(), description='云川的工程笔记', scope=''):
+def shell(title, body, active='index', scripts=(), description='云川的工程笔记', scope='',
+          *, header=None, styles=()):
     extra = ''.join(f'<script defer src="@{s}.js@"></script>' for s in scripts)
+    css = ''.join(f'<link rel="stylesheet" href="@{s}.css@">' for s in styles)
     return f"""<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -30,10 +32,10 @@ def shell(title, body, active='index', scripts=(), description='云川的工程�
 <meta name="description" content="{escape(description)}">
 <link rel="icon" type="image/svg+xml" href="@book.svg@">
 <script src="@theme.js@"></script>
-<link rel="stylesheet" href="@site.css@">
+<link rel="stylesheet" href="@site.css@">{css}
 <script defer src="@site.js@" data-search="@search.js@"></script>{extra}
 </head><body class="{scope}" id="top">
-{topbar(active)}
+{topbar(active) if header is None else header}
 {body}
 <footer class="site-foot"><div class="wrap">
 <a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub {icon('external')}</a>

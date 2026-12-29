@@ -63,12 +63,20 @@
 
 </details>
 
+## 系统设计实验室
+
+[打开画布](https://notes.yunchuan.dev/system-design-lab.html) · [从空白开始](https://notes.yunchuan.dev/system-design-lab.html?example=empty) · [40 篇架构案例与模拟方法](https://notes.yunchuan.dev/system-design-research.html#cases)
+
+同样的流量高峰，扩容商品服务和减少全表扫描，哪一种更有效？打开[商品详情查询](https://notes.yunchuan.dev/system-design-lab.html?example=shop)，选 MySQL 的「参数对比」，把扫描从 3% 降到 1%。再把改动应用到画布，点「测容量」检查延迟与失败目标。
+
+拖入组件，从输出圆点连到下游。可配置业务、并发、数据大小、流量、排队和故障，追踪单次请求，导入导出 JSON，或用逐秒 CSV 回放输入。计算在浏览器里完成。默认配置用于对比假设，部署前请用自己的测量校准。
+
 ## 从其他主题切入
 
 - [系统设计](https://notes.yunchuan.dev/system-design.html)沿着订单的归属、超时、查询一致性与扩容收益阅读。
 - [流式系统](https://notes.yunchuan.dev/streaming-systems.html)关注队列背压、按键分区、消息交接和关停。
 
-这两个入口复用并发笔记中的工程讨论。加入独立系列的方式见[编辑手册](editorial/README.md)。
+这两个入口都能进入实验室，也保留了并发笔记中的工程讨论。加入独立系列的方式见[编辑手册](editorial/README.md)。
 
 ## 本地验证
 
@@ -86,7 +94,15 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory docs
 python3 -m pip install playwright
 python3 -m playwright install chromium
 python3 -B tests/browser.py
+python3 -B tests/playground_browser.py
 python3 -B tests/examples.py
+~~~
+
+实验室模型测试使用 Node.js 20+，无需安装 npm 包。可选的 SQLite 测量只在内存里创建合成数据，结果写到标准输出。组件、校准与验证方法见[实验室维护记录](editorial/system-design-lab.md)。
+
+~~~sh
+node --test tests/playground.test.cjs
+python3 -B tests/measure_sqlite.py
 ~~~
 
 [仓库协作说明](AGENTS.md) · [Codex 团队配置](.codex/agents) · [技术审校与复现方法](editorial/cpp-review.md)

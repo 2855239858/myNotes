@@ -29,7 +29,11 @@ class Page(HTMLParser):
         self.close()
         assert self.tags['h1'] == self.tags['main'] == self.tags['title'] == 1, doc
         assert self.index and self.classes['theme-picker'] == 1, doc
-        assert len(self.styles) == 1 and self.scripts[0].startswith('assets/theme-'), doc
+        assert self.styles[0].startswith('assets/site-') and self.scripts[0].startswith('assets/theme-'), doc
+        extra = {'system-design-lab.html': 'studio', 'system-design-research.html': 'research'}.get(doc.name)
+        assert len(self.styles) == (2 if extra else 1), doc
+        if extra:
+            assert self.styles[1].startswith(f'assets/{extra}-'), doc
         for url in self.scripts + self.styles + [self.index]:
             match = re.fullmatch(r'assets/[\w-]+-([0-9a-f]{16})\.(?:css|js)', url)
             assert match and sha256((OUT / url).read_bytes()).hexdigest()[:16] == match[1], (doc, url)

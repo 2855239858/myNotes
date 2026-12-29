@@ -36,7 +36,7 @@ def local_link(url, source):
         return url
     if '://' in part:
         return url
-    path = posixpath.normpath(str(source.parent / part))
+    path = posixpath.normpath((source.parent / part).as_posix())
     if path == 'supplement.md':
         dest = 'supplement.html'
     elif path == 'README.md':

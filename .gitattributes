@@ -1,0 +1,4 @@
+# The site validates the exact bytes of each content-addressed asset.
+docs/assets/*.js text eol=lf
+docs/assets/*.css text eol=lf
+docs/assets/*.svg text eol=lf
