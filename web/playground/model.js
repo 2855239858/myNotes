@@ -203,23 +203,27 @@
     globalThis.DesignLab.verifyExtra(d,clean);
     return clean;
   }
-  function preflight(d) {
+  function preflight(d,report) {
     const {out,roots,order}=graph(d);
     const issues=[];
-    if (!roots.length) issues.push('请先添加 HTTP 请求、业务事件或传感器作为流量源。');
+    const add=(code,message,nodes,edges=[])=>{
+      issues.push(message);
+      report?.({code,message,nodes:nodes.map(n=>n.id),edges:edges.map(e=>e.id)});
+    };
+    if (!roots.length) add('source','请先添加 HTTP 请求、业务事件或传感器作为流量源。',[]);
     const seen=new Set(roots.map(n=>n.id));
     for (const n of order) {
       const links=out.get(n.id);
-      if (!links.length&&(isSource(n)||isBroker(n))) issues.push(n.name+' 还没有连接下游'+(isBroker(n)?'消费者':'组件')+'。');
-      if (links.length&&n.p.policy==='split'&&!links.some(e=>e.weight>0)) issues.push(n.name+' 至少需要一条权重大于 0 的连线。');
+      if (!links.length&&(isSource(n)||isBroker(n))) add('output',n.name+' 还没有连接下游'+(isBroker(n)?'消费者':'组件')+'。',[n]);
+      if (links.length&&n.p.policy==='split'&&!links.some(e=>e.weight>0)) add('weight',n.name+' 至少需要一条权重大于 0 的连线。',[n],links);
       if (seen.has(n.id)) for (const e of links) seen.add(e.to);
     }
     const detached=d.nodes.filter(n=>!seen.has(n.id));
     for(const n of d.nodes)if(n.on?.length&&globalThis.DesignLab.effective(d,n)?.kind==='keda'&&
         !d.edges.some(e=>e.to===n.id&&isBroker(d.nodes.find(v=>v.id===e.from)))) {
-      issues.push(n.name+' 的 KEDA 需要直接连接上游队列，或改为 CPU 驱动的 HPA。');
+      add('keda',n.name+' 的 KEDA 需要直接连接上游队列，或改为 CPU 驱动的 HPA。',[n]);
     }
-    if (detached.length) issues.push('没有输入路径的组件为 '+detached.map(n=>n.name).join('、')+'。请连接或删除。');
+    if (detached.length) add('detached','没有输入路径的组件为 '+detached.map(n=>n.name).join('、')+'。请连接或删除。',detached);
     return issues;
   }
   // Propagate visits and expected message bytes. This computes the sustainable

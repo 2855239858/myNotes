@@ -1,0 +1,147 @@
+/* A switch is independent of the three mutually exclusive workspace tabs. */
+.hint-tools {display:flex;align-items:center;gap:1px;margin-left:4px;padding:0 4px 0 5px;border-left:1px solid var(--strong-line)}
+#lab-nav #hint-switch {gap:6px;flex:none;padding-inline:5px;color:var(--text);font-size:12px}
+.switch-track {width:29px;height:17px;display:block;border-radius:12px;background:var(--muted);padding:3px}
+.switch-track::after {content:"";display:block;width:11px;height:11px;border-radius:50%;background:white}
+[aria-checked=true] .switch-track {background:var(--selected)}
+[aria-checked=true] .switch-track::after {margin-left:auto}
+#lab-nav #hint-count {min-width:24px;min-height:24px;flex:none;border-radius:7px;line-height:1;padding:4px 5px;font-size:12px;background:var(--hot-bg);color:var(--warm);font-weight:700}
+#lab-nav #hint-count[data-level=bad] {color:var(--bad);background:var(--bad-bg)}
+#lab-nav #hint-count:hover {box-shadow:inset 0 0 0 1px currentColor}
+[data-signal=risk] {--signal:var(--warm);--wash:var(--hot-bg)}
+[data-signal=bad] {--signal:var(--bad);--wash:var(--bad-bg)}
+#viewport .block[data-signal]:not(.chosen,.linking,.target) .node-face {border-color:var(--signal)}
+.block[data-signal] .node-alert {color:var(--signal);background:var(--wash);border-color:color-mix(in srgb,var(--signal) 35%,transparent)}
+#lines .wire[data-signal]:not(.chosen,:hover,:focus-visible) {--stroke:var(--signal)}
+.wire[data-signal] .edge-word rect {stroke:var(--signal);fill:var(--wash)}
+.wire[data-signal] .edge-word text {fill:var(--signal)}
+#metrics .metric[data-signal] :is(strong,.li) {color:var(--signal)}
+#metrics .metric[data-signal] .li {display:inline-block;width:13px;height:13px}
+.studio .plain.hint-strip {display:flex;width:100%;font-size:12px;gap:9px;padding:9px 11px;justify-content:flex-start;text-align:left;white-space:normal;color:var(--signal);background:var(--wash);margin:10px 0;line-height:1.55}
+.studio .hint-strip:hover {box-shadow:inset 0 0 0 1px var(--signal);background:var(--wash);color:var(--signal)}
+.hint-strip>span,.finding .issue>span {min-width:0;overflow-wrap:anywhere}
+.hint-strip small {display:block;font-size:11.5px}
+.hint-strip em {flex:none;font-style:normal;margin-left:auto}
+.hint-strip em .li {width:13px;height:13px}
+#fields .hint-strip {margin:12px var(--side-pad) 0;width:calc(100% - 2 * var(--side-pad));font-size:12px}
+#fields .hint-strip>.li {width:15px}
+#fields .hint-strip small {color:var(--text)}
+#fields .hint-strip em {font-size:11.5px}
+#fields :is(.field[data-signal] .val,select[data-signal],textarea[data-signal],.node-tools button[data-signal],.controls button[data-signal]),
+#sheet :is(input,select)[data-signal],.location-option[data-signal] {border-color:var(--signal);background:var(--wash)}
+.studio .field[data-signal]>.val:focus-within,.studio :is(select,textarea)[data-signal]:focus,
+#sheet :is(input,select)[data-signal]:focus {outline:2px solid var(--accent);outline-offset:2px}
+.studio :is(.field,.entry)[data-signal]>span:first-child,.controls summary[data-signal],
+.studio :is(.goal-check,.toggle-line)[data-signal] {color:var(--signal);font-weight:620}
+:is(.field,.entry)[data-signal]>span:first-child::after,.controls summary[data-signal]::after,
+:is(.goal-check,.toggle-line)[data-signal]::after {content:"!";font-size:11px;font-weight:750;margin-left:4px;color:var(--signal)}
+.controls summary[data-signal]>.li {margin-left:auto;order:2}
+.studio .field-evidence,#sheet .entry .field-evidence {display:none}
+.studio :is(.field,.toggle-line,.node-tools,.trace)[data-signal]:focus-within+.field-evidence,
+#sheet .entry[data-signal]:focus-within>.field-evidence,.goal-check[data-signal]:focus-within+.field-evidence {
+  display:block;font-size:11.5px;line-height:1.6;margin:6px 0 0;color:var(--text);overflow-wrap:anywhere;
+}
+.studio .node-tools+.field-evidence {padding:0 var(--side-pad)}
+#sheet .tweak-table td:has([data-signal]) {vertical-align:top}
+#sheet .tweak-table [data-signal] {color:var(--signal);font-weight:650;border-inline-start-width:4px}
+#sheet .tweak-table [data-signal]:focus+.field-evidence {display:block;margin-top:5px;color:var(--text);font-size:11.5px;line-height:1.6;white-space:normal;overflow-wrap:anywhere}
+#sheet .trial-tip {font-size:12px;color:var(--muted)}
+#sheet .entry:has(input[aria-invalid=true],select[aria-invalid=true]) {color:var(--bad)}
+#sheet form [aria-invalid=true] {border-color:var(--bad);background:var(--bad-bg)}
+#host-errors:not(:empty) {margin:12px 0;background:var(--bad-bg);padding:8px 12px;border-radius:8px}
+.form-findings {display:grid;gap:5px;margin:12px 0}
+.form-findings>div {display:flex;align-items:center;gap:8px;font-size:12px;line-height:1.6;border-radius:7px;background:var(--wash);color:var(--signal);padding:8px 10px}
+.form-findings .li,.resource-meter .li,.spec-line .li {width:14px;height:14px}
+.spec-line .spec-target.plain {font:inherit;min-height:27px;padding:2px 6px;gap:4px;color:var(--signal);background:var(--wash);margin-right:7px}
+.spec-line .spec-target.plain:hover {box-shadow:inset 0 0 0 1px var(--signal)}
+.studio .work-chip[data-signal] {border-color:color-mix(in srgb,var(--signal) 55%,var(--line))}
+.studio .work-chip[data-signal] small {color:var(--signal)}
+.resource-meter[data-signal] {--meter:var(--signal)}
+.resource-meter[data-signal] b {color:var(--signal)}
+.resource-meter .li {margin-right:3px}
+.hint-key {display:flex;align-items:center;flex-wrap:wrap;gap:6px;color:var(--muted);font-size:12.5px;margin-bottom:8px}
+.hint-key [data-signal] {border-radius:6px;padding:3px 8px;font-weight:600;color:var(--signal);background:var(--wash)}
+.hint-key span:last-child {flex:1 1 220px}
+.finding {min-width:0;padding:10px 0;border-bottom:1px solid var(--line)}
+.finding:last-child {border:0}
+.studio .issue-list .finding .issue {width:100%;border:0;border-radius:8px;padding:7px}
+.finding .issue strong {display:block;font-size:12.5px;font-weight:550;margin-top:3px;color:var(--warm)}
+.finding .issue.bad strong {color:var(--bad)}
+.finding .issue.info strong {color:var(--muted)}
+.finding-links {display:flex;flex-wrap:wrap;gap:5px;margin:4px 4px 5px 33px}
+.finding-links details {max-width:100%}
+.finding-links summary {font-size:12px;line-height:28px}
+.finding-links button.jump-target {white-space:normal;overflow-wrap:anywhere;max-width:100%;text-align:left;font-size:11.5px;min-height:28px;padding:4px 7px;line-height:1.5;background:var(--soft);border:1px solid var(--line);color:var(--accent)}
+.jump-target .li {width:13px;height:13px}
+.jump-target span {min-width:0}
+.jump-target b {font-weight:650;color:var(--heading)}
+#sheet .report-mark.plain {min-height:28px;padding:2px 6px;gap:4px;color:var(--signal);background:var(--wash);font:inherit;font-weight:600}
+#sheet .report-mark .li {width:13px;height:13px}
+#sheet .report-mark:hover {box-shadow:inset 0 0 0 1px var(--signal)}
+[data-hints=off] .fault-tag {display:none}
+.field-evidence {text-align:left}
+#sheet .entry .field-evidence {font-weight:400}
+#sheet .entry input[aria-invalid=true],#sheet .entry select[aria-invalid=true] {border-color:var(--bad);background:var(--bad-bg)}
+#host-form :is(input,select),#goal-form :is(input,select) {scroll-margin-block:82px}
+#fields .field .val input[data-signal] {outline:none}
+#fields .field[data-signal] .val:focus-within {border-color:var(--signal)}
+#fields .field[data-signal] .val input {color:var(--signal)}
+#fields .val:has([aria-invalid=true]) {border-color:var(--bad);background:var(--bad-bg)}
+#fields .form-error {margin-top:7px;font-size:12px}
+.host-block.drop-ready[data-rejected] {border-color:var(--bad);box-shadow:0 0 0 2px var(--bad);background:var(--bad-bg)}
+.host-block[data-rejected]::after,.rejected-note {background:var(--bad-bg);color:var(--bad);padding:8px 12px;overflow-wrap:anywhere;border-radius:8px;font-size:12.5px}
+.host-block[data-rejected]::after {content:attr(data-rejected);position:absolute;inset:10px 10px auto;pointer-events:none;z-index:2;border:1px solid var(--bad)}
+.rejected-note {display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.rejected-note button {margin-left:auto}
+.form-findings[hidden] {display:none}
+.studio button.role-metric {display:block;text-align:left;white-space:normal;border-radius:13px;position:relative;background:var(--control);border-color:color-mix(in srgb,var(--signal) 50%,var(--line));padding:18px 20px}
+.role-metric.flagged .li {float:right;color:var(--signal);width:15px;height:15px}
+.role-metric.flagged :is(strong,small) {color:var(--signal)}
+[data-hints=off] .estimate.limiting span:last-child b,[data-hints=off] .delta :is(.bad,.good) {color:var(--text)}
+[data-hints=off] :is(.summary-strip,.explain) :is(.bad,.good) {color:var(--heading)}
+@media (max-width:1450px) and (min-width:1161px) {
+  .head-actions .file-action span {display:none}
+  .head-actions {gap:4px}
+  .lab-head {padding-inline:14px;gap:6px}
+}
+@media (max-width:1270px) and (min-width:1161px) {
+  .save-state {display:none}
+}
+@media (max-width:1160px) and (min-width:1051px) {
+  .lab-head .vline,.head-actions #help {display:none}
+}
+@media (max-width:1050px) and (min-width:736px) {
+  #lab-nav .li {display:none}
+  .lab-head .vline {display:none}
+}
+@media(max-width:875px) and (min-width:736px) {
+  .lab-brand h1 {display:none}
+  #lab-nav .plain {padding-inline:7px}
+}
+@media(max-width:970px) {
+  .studio button.role-metric {padding:14px 16px}
+}
+@media(max-width:735px) {
+  .studio button.role-metric {padding:12px}
+  #lab-nav .hint-tools {margin:0;padding-inline:3px 0}
+  #lab-nav #hint-count {min-height:29px;min-width:29px}
+  .finding-links {margin-left:7px}
+  .finding-links button.jump-target {min-height:32px}
+  #metrics .metric[data-signal] .li {height:11px;width:11px}
+  .metric>span {gap:3px}
+}
+@media(max-width:390px),(max-height:560px) and (min-width:530px) and (max-width:735px) {
+  #lab-nav [data-view] .li {display:none}
+  #lab-nav button.plain {padding-inline:4px}
+  #lab-nav #hint-switch {padding-inline:3px}
+  .hint-tools {border-left:0}
+}
+@media(max-height:560px) and (min-width:530px) and (max-width:660px) {
+  #capacity .li {display:inline-block}
+  #capacity span,#run span {display:none}
+}
+@media(forced-colors:active){
+  .switch-track {border:1px solid ButtonText}
+  .switch-track::after {background:ButtonText}
+  [data-signal] .val,button[data-signal] {outline:1px dotted ButtonText}
+}

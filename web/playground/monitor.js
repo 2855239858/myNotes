@@ -24,9 +24,13 @@ function renderMetrics() {
     const v=m[key],base=baseline?.values[key],seconds=key==='p95'&&v>=1000;
     const micros=key==='p95'&&v>0&&v<.1;
     const text=key==='capacity'?pretty(v,0):key==='failRate'?(v>0&&v<.01?'&lt;0.01':pretty(v,2)):pretty(seconds?v/1000:micros?v*1000:v,key==='p95'?2:1);
-    let tone=key==='throughput'?'good':key==='failRate'&&v?'bad':key==='capacity'?'limit':'';
-    return `<button class="metric plain ${tone}" title="${title}" data-action="${key==='capacity'?'capacity':'report'}">
-      <span>${label}${key==='capacity'?icon('gauge'):''}</span>${dimension(text,seconds?'s':micros?'µs':v==null?'':unit)}
+    const tone=!hintsOn?'':key==='throughput'?'good':key==='failRate'&&v?'bad':key==='capacity'?'limit':'';
+    // A shortfall due solely to unfinished requests is not a failed call.
+    const report=inspection(),overFailures=key==='failRate'&&v>100-report.g.success;
+    const note=reminders(report.byMetric.get(overFailures?'success':key))[0];
+    const info=note?title+' '+hintMessage(note):title;
+    return `<button class="metric plain ${tone}" title="${esc(info)}" ${note?'data-signal="'+note.level+'"':''} data-action="${key==='capacity'?'capacity':'report'}">
+      <span>${label}${note?icon('warning'):key==='capacity'?icon('gauge'):''}</span>${dimension(text,seconds?'s':micros?'µs':v==null?'':unit)}
       ${baseline?`<div class="delta">${delta(key,v,base)}</div>`:''}</button>`;
   }).join('');
   const baseButton=$('#baseline');
@@ -75,7 +79,7 @@ function renderChart() {
   if(length>end)svg+=`<rect class="drain" x="${x(end)}" y="${top}" width="${right-x(end)}" height="${bottom-top}"/>`;
   for(const n of design.nodes) {
     const p=n.p;
-    if(!p.fault||p.fault==='off'||p.at>=length)continue;
+    if(!hintsOn||!p.fault||p.fault==='off'||p.at>=length)continue;
     svg+=`<rect class="failure-zone" x="${x(p.at)}" y="${top}" width="${x(Math.min(length,p.at+p.down))-x(p.at)}" height="${bottom-top}"><title>${esc(n.name)} · ${L.faults[p.fault]}</title></rect>`;
   }
   series.forEach((entry,k)=>{

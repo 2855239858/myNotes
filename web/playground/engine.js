@@ -188,7 +188,7 @@
           if(frame.lost)return;
           hw.closeFrame(frame);w.frames.delete(frame);
           observeLink(w,frame,now);
-          receive(target,size,settle,trace,span,preferred);
+          receive(target,size,settle,trace,span,preferred,w);
         });
       }
       if(targets.length===1&&targets[0].e.calls===1) return send(targets[0],done);
@@ -429,11 +429,12 @@
       while(s.waiting.size&&s.active.size<s.online*s.lanes)start(s,s.waiting.take());
       s.pumping=false;
     }
-    function receive(s,kb,done,trace,span,preferred) {
+    function receive(s,kb,done,trace,span,preferred,wire) {
       assert(++visits<=limits.visits,'处理次数达到浏览器保护上限，请减少输入。');
       countIn(s);
       if(!canReceive(s))return fail(s,'down',done,span);
       const why=hw.traffic(s,kb)||hw.onDemand(s);
+      if(why==='payload')wire.rejectedKB=Math.max(wire.rejectedKB||0,kb);
       if(why)return fail(s,why,done,span);
       if(s.p.limit>0){
         const sec=Math.floor(now/1000);
@@ -582,7 +583,7 @@
     const links={};
     for(const [id,w] of wires){
       for(const frame of w.frames)observeLink(w,frame,observedMs);
-      links[id]={count:w.count,bytes:w.bytes,interrupted:w.interrupted,
+      links[id]={count:w.count,bytes:w.bytes,interrupted:w.interrupted,rejectedKB:w.rejectedKB||0,
         meanWait:w.count?w.wait/w.count:0,peak:w.peak,transmit:w.transmit};
     }
     latencies.sort((x,y)=>x-y);

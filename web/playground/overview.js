@@ -3,7 +3,12 @@
 let lens='architect';
 const labels={architect:['架构','layout'],user:['用户','people'],business:['业务','wallet']};
 const eventNames={grow:'申请扩容',shrink:'请求缩容',ready:'实例就绪',recover:'恢复',stop:'停机',blocked:'无法启动',evict:'内存超限重启',checkpoint:'快照未写入'};
-const roleMetric=(name,value,hint,tone='')=>`<div class="role-metric ${tone}"><span>${esc(name)}</span><strong>${esc(value)}</strong><small>${esc(hint)}</small></div>`;
+function roleMetric(name,value,hint,tone='',key=''){
+  const inner=`<span>${esc(name)}</span><strong>${esc(value)}</strong><small>${esc(hint)}</small>`;
+  const alerts=reminders(inspection().byMetric.get(key));
+  return alerts.length?`<button class="role-metric flagged" data-locate="goal//${key}"${summaryMark(alerts)}>${icon('warning')}${inner}</button>`:
+    `<div class="role-metric ${tone}">${inner}</div>`;
+}
 const sectionBox=(title,content,action='')=>`<section class="report-box"><div class="box-title"><h3>${title}</h3>${action}</div>${content}</section>`;
 function trend(series,unit='',minMax=0){
   const count=series[0][2].length;
@@ -43,6 +48,7 @@ function goalsDialog(){
   const checks={durable:'已确认写入要能抵御单点故障',strong:'读请求需要看到最新提交',ordered:'消息按业务键有序',isolate:'关键组件需要分散到不同主机'};
   openSheet('goals','设置系统目标',
     `<form id="goal-form">
+      <div class="form-findings" hidden></div>
       ${groupInputs('用户体验',row('p95')+row('success')+row('slo'),'P95 只统计成功请求。按时成功率用目标时限内成功的入口请求数除以全部发出量。')}
       <fieldset class="host-set"><legend>技术约束</legend>
         ${Object.entries(checks).map(([k,v])=>`<label class="goal-check"><input type="checkbox" name="${k}" ${g[k]?'checked':''}>${v}</label>`).join('')}
@@ -51,11 +57,20 @@ function goalsDialog(){
       <div class="sheet-buttons"><button type="button" id="default-goals" class="plain">恢复初始值</button>
         <button type="submit" class="solid">应用目标</button></div></form>`,true);
   const form=$('#goal-form');
+  const refresh=()=>{
+    const changed=Object.keys(g).some(key=>{
+      const el=form.elements.namedItem(key);
+      return (el.type==='checkbox'?Number(el.checked):el.valueAsNumber)!==g[key];
+    });
+    hintForm(form,changed?[]:inspection().issues,'goal','');
+  };
+  form.oninput=refresh;refresh();
   $('#default-goals').onclick=()=>{
     for(const key of Object.keys(L.goalDefaults)){
       const el=form.elements.namedItem(key);
       if(el.type==='checkbox')el.checked=!!L.goalDefaults[key];else el.value=L.goalDefaults[key];
     }
+    refresh();
   };
   form.onsubmit=e=>{
     e.preventDefault();
@@ -67,16 +82,6 @@ function goalsDialog(){
 function machineKey(m){
   const n=getNode(m.members[0]?.id);
   return hostById(m.group)?.id||n?.id;
-}
-function issueList(items){
-  if(!items.length)return '<p>当前检查项没有触发提醒。仍需用实测负载验证业务保证。</p>';
-  return `<div class="issue-list">${items.map(v=>{
-    const m=analysis.plan.machines.get(v.host),n=getNode(v.id)||getEdge(v.id);
-    const attrs=m?`data-resources="${machineKey(m)}" data-unit="${m.id}"`:n?`data-open-node="${n.id}"`:'data-goals';
-    return `<button class="plain issue ${v.level}" ${attrs}>
-      ${icon(v.level==='info'?'info':'warning')}<span><b>${esc(m?.label||n?.name||(n?'链路':'系统'))} · ${esc(v.title)}</b>
-      <small>${esc(v.detail)}</small></span>${icon('next')}</button>`;
-  }).join('')}</div>`;
 }
 function machineTrend(m){
   if(!m.timeline.length)return '<p>超过 512 个机器或执行环境时只保存峰值。</p>';
@@ -96,7 +101,7 @@ function workloadTrend(n){
   const s=result.nodes[n.id],w=result.resources.workloads[n.id],c=analysis.plan.nodes.get(n.id);
   return sectionBox(esc(n.name)+' · 扩缩过程',
     trend([['期望实例','orange',s.timeline.map(t=>t.desired)],['在线实例','green',s.timeline.map(t=>t.up)]],'',1)+
-    `<p>${L.platforms[c.type][0]} · 期望峰值 ${w.desiredPeak}，在线峰值 ${w.peakOnline}，启动 ${w.coldStarts} 次。${c.fit<c.max?'节点池最多可放 '+c.fit+' 个。':''} 逐秒图显示秒末状态。</p>`,
+    `<p>${L.platforms[c.type][0]} · 期望峰值 ${w.desiredPeak}，在线峰值 ${w.peakOnline}，启动 ${w.coldStarts} 次。${hintsOn&&c.fit<c.max?'节点池最多可放 '+c.fit+' 个。':''} 逐秒图显示秒末状态。</p>`,
     `<button class="plain" data-place="${n.id}">调整部署 ${icon('next')}</button>`);
 }
 function resourceDialog(key,unit){
@@ -133,7 +138,7 @@ function resourceDialog(key,unit){
       <div id="resource-sample"></div>`:''}
       ${events.length?'<h3>相关事件</h3>'+runtimeEvents(events):''}`:'<p>运行后可检查资源峰值和逐秒变化。</p>';
     $('#machine-report').innerHTML=`<p>${shapeText(h)} · 系统预留 ${mib(h.reserve)} · 磁盘 ${mib(h.storage*1024)} · ${pretty(h.diskMB,2)} MiB/s · ${pretty(h.iops)} IOPS · ${h.nic?pretty(h.nic)+' Mbit/s':'网卡未建模'} · ${pretty(h.files)} 句柄</p>
-      ${info}<h3>本机分配</h3>
+      ${reminderStrip(inspection().byUnit.get(m.id),'unit/'+m.id)}${info}<h3>本机分配</h3>
       <p>启动预算 ${mib(m.ram)}，包括预留。缓存、堆、进程和数据量只计已设置的项目。${m.reservedCPU?'含扩容候选，最多预留 '+pretty(m.reservedCPU,2)+' 核与 '+mib(m.reservedRAM)+'。':''}</p>${data}
       ${perGroup.length?'<h3>组件开销 · 跨全部实例累计</h3>'+table(['组件','CPU 时间','等 CPU','额外 I/O 等待','CPU 受限次数','磁盘读写提交量','新增持久数据'],perGroup)+
         '<p>各任务时间相加可能超过观察时长。提交量包含已发给磁盘的读、写和临时文件，含已中断任务的已提交部分。新增量统计成功写入的消息或对象，含冗余，不扣已确认或过期的数据。</p>':''}
@@ -158,7 +163,7 @@ function architectureReport(i){
   const cards=roleMetric('自管主机',pretty(i.physical)+' 台','含默认独占与节点池')+
     roleMetric('常规实例',pretty(i.fixed)+' 个',i.services+' 个弹性工作负载 · '+i.external+' 个托管产品')+
     roleMetric('预计峰值输入',pretty(analysis.peak)+' RPS',L.modes[design.flow.mode]+'流量')+
-    roleMetric('理想稳态上限',bottleneck?pretty(bottleneck.cap)+' RPS':'—',bottleneck?bottleneck.name+' · '+bottleneck.kind:'尚无数据路径');
+    roleMetric('理想稳态上限',bottleneck?pretty(bottleneck.cap)+' RPS':'—',bottleneck?hintsOn?bottleneck.name+' · '+bottleneck.kind:'理想稳态估算':'尚无数据路径');
   const groups=new Map();
   for(const m of r?.resources.hosts||[]){
     if(!m.members.length)continue;
@@ -174,8 +179,8 @@ function architectureReport(i){
   }).join('');
   const dynamic=design.nodes.filter(n=>analysis.plan.nodes.get(n.id).dynamic);
   const events=r?.resources.events||[];
-  const findings=sectionBox('配置与运行诊断',issueList(i.issues),
-    `<span class="flag-count">${critical} 项异常 · ${i.issues.filter(v=>v.level==='risk').length} 项提醒</span>`);
+  const findings=hintsOn?sectionBox('配置与运行诊断',diagnosticList(i.issues),
+    `<span class="flag-count">${critical} 项异常 · ${i.issues.filter(v=>v.level==='risk').length} 项提醒</span>`):'';
   const timeline=events.length?sectionBox('调度与故障记录',runtimeEvents(events)+'<p>按发生顺序保留前 300 个事件。</p>'):'';
   return `<div class="role-grid">${cards}</div><div class="report-grid"><div>${findings}${r?dynamic.map(workloadTrend).join(''):''}${timeline}</div>
     <div>${pressures?sectionBox('环境资源峰值',pressures+'<p>每项取组内单机最高值。CPU、磁盘和网卡逐秒取峰，内存按分配瞬间取峰。</p>',
@@ -187,7 +192,8 @@ function latencyReport(i){
   if(!r)return '';
   const ratio=(v,total)=>total?percent(v*100/total,2):'—';
   const score=(v,idx)=>roleMetric(v.name,v.value==null?'—':v.unit==='%'?percent(v.value,2):timeText(v.value),
-    '目标 '+(v.dir==='le'?'≤ ':'≥ ')+pretty(v.target,3)+' '+v.unit+' · '+(v.value==null?'无样本':v.pass?'达到':'未达到'),v.pass?'good':'bad');
+    '目标 '+(v.dir==='le'?'≤ ':'≥ ')+pretty(v.target,3)+' '+v.unit+(v.value==null?' · 无样本':hintsOn?v.pass?' · 达到':' · 未达到':''),
+    !hintsOn||v.value==null?'':v.pass?'good':'bad',['p95','success','slo'][idx]);
   const stats=i.scores.map(score).join('')+roleMetric('P99 延迟',timeText(r.p99),'P50 为 '+timeText(r.p50));
   const outcomes=[['按时成功',r.timely,'green'],['成功但超时限',r.ok-r.timely,'orange'],['显式失败',r.failed,'pink'],['未完成',r.open,'grey']];
   const bar=`<div class="outcome-strip">${outcomes.map(([key,v,color])=>`<span style="flex:${v};background:var(--curve-${color})" title="${key} ${v}"></span>`).join('')}</div>
@@ -201,16 +207,16 @@ function latencyReport(i){
     ${sectionBox('每次请求的结局',bar,'<button class="plain" data-action="trace" '+(r.sent?'':'disabled')+'>追踪请求 '+icon('next')+'</button>')}
     ${sectionBox('成功延迟',latency+'<p>按完成秒统计，空缺表示该秒没有成功响应。'+(status?.p95!=null?'最慢一秒在 '+worst+'–'+(worst+1)+' s，P95 为 '+timeText(status.p95)+'。':'')+'</p>')}</div>
     <div>${sectionBox('流量与完成',flow+'<p>输入结束后最多等待 '+design.flow.drain+' 秒。最高同时未结算 '+pretty(r.openPeak)+' 次。</p>')}
-    ${sectionBox('影响响应的因素',issueList(i.issues.filter(v=>v.level!=='info').slice(0,6)))}</div></div>`;
+    ${hintsOn?sectionBox('影响响应的因素',diagnosticList(i.issues.filter(v=>v.level!=='info').slice(0,6))):''}</div></div>`;
 }
 function businessReport(i){
   const r=result;if(!r)return '';
   const b=r.background,g=i.g,cost=i.amounts,price=x=>'¥'+pretty(x,5);
-  const budget=g.budget&&cost.priced?cost.amount>g.budget?'已知费用超出预算':cost.missing?'仍有项目未定价':'在本轮预算内':'填写单价与预算后核算';
+  const budget=!hintsOn?(g.budget?'预算 '+price(g.budget):'已定价项目'):g.budget&&cost.priced?cost.amount>g.budget?'已知费用超出预算':cost.missing?'仍有项目未定价':'在本轮预算内':'填写单价与预算后核算';
   const stats=roleMetric('按时完成',pretty(r.timely)+' 笔','共 '+pretty(r.sent)+' 笔入口请求')+
-    roleMetric('待核实',pretty(r.failed+r.open)+' 笔','失败或截止未得到结果',r.failed+r.open?'bad':'')+
+    roleMetric('待核实',pretty(r.failed+r.open)+' 笔','失败或截止未得到结果',hintsOn&&(r.failed+r.open)?'bad':'')+
     roleMetric('涉及业务价值',g.value?price(cost.exposure):'未设单价','待核实笔数 × 每笔价值')+
-    roleMetric('本轮已知成本',cost.priced?price(cost.amount):'未设单价',budget,cost.priced&&g.budget&&cost.amount>g.budget?'bad':'');
+    roleMetric('本轮已知成本',cost.priced?price(cost.amount):'未设单价',budget,hintsOn&&cost.priced&&g.budget&&cost.amount>g.budget?'bad':'','budget');
   const follow=b.enabled?`<div class="outcomes">${[['入队成功',b.published],['已确认',b.acked],['耗尽重试',b.failed],['未确认',b.pending]].map(([k,v])=>
     `<div><span>${k}</span><b>${pretty(v)}</b></div>`).join('')}</div>
     <p>${b.published?'后台未交付比例 '+percent(b.loss,2)+'，最高在途 '+pretty(b.peak)+' 条。'+(b.acked?'最慢确认 '+timeText(b.worstDelay)+'，平均 '+timeText(b.totalDelay/b.acked)+'。':''):''}消息可能来自扇出或重试，不能与前台请求简单相加。确认也不证明业务恰好执行一次。</p>`:
@@ -228,7 +234,7 @@ function businessReport(i){
 }
 function renderOverview(reset=false){
   const panel=$('#overview'),scroll=reset?0:panel.scrollTop;
-  const i=L.inspect(design,analysis,result);
+  const i=inspection();
   const tabs=Object.entries(labels).map(([key,[name,symbol]])=>`<button class="plain" data-lens="${key}" aria-pressed="${key===lens}">${icon(symbol)}${name}</button>`).join('');
   const note=modelAlert();
   panel.innerHTML=`<div class="board-wrap">

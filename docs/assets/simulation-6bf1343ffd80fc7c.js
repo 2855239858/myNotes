@@ -203,23 +203,27 @@
     globalThis.DesignLab.verifyExtra(d,clean);
     return clean;
   }
-  function preflight(d) {
+  function preflight(d,report) {
     const {out,roots,order}=graph(d);
     const issues=[];
-    if (!roots.length) issues.push('请先添加 HTTP 请求、业务事件或传感器作为流量源。');
+    const add=(code,message,nodes,edges=[])=>{
+      issues.push(message);
+      report?.({code,message,nodes:nodes.map(n=>n.id),edges:edges.map(e=>e.id)});
+    };
+    if (!roots.length) add('source','请先添加 HTTP 请求、业务事件或传感器作为流量源。',[]);
     const seen=new Set(roots.map(n=>n.id));
     for (const n of order) {
       const links=out.get(n.id);
-      if (!links.length&&(isSource(n)||isBroker(n))) issues.push(n.name+' 还没有连接下游'+(isBroker(n)?'消费者':'组件')+'。');
-      if (links.length&&n.p.policy==='split'&&!links.some(e=>e.weight>0)) issues.push(n.name+' 至少需要一条权重大于 0 的连线。');
+      if (!links.length&&(isSource(n)||isBroker(n))) add('output',n.name+' 还没有连接下游'+(isBroker(n)?'消费者':'组件')+'。',[n]);
+      if (links.length&&n.p.policy==='split'&&!links.some(e=>e.weight>0)) add('weight',n.name+' 至少需要一条权重大于 0 的连线。',[n],links);
       if (seen.has(n.id)) for (const e of links) seen.add(e.to);
     }
     const detached=d.nodes.filter(n=>!seen.has(n.id));
     for(const n of d.nodes)if(n.on?.length&&globalThis.DesignLab.effective(d,n)?.kind==='keda'&&
         !d.edges.some(e=>e.to===n.id&&isBroker(d.nodes.find(v=>v.id===e.from)))) {
-      issues.push(n.name+' 的 KEDA 需要直接连接上游队列，或改为 CPU 驱动的 HPA。');
+      add('keda',n.name+' 的 KEDA 需要直接连接上游队列，或改为 CPU 驱动的 HPA。',[n]);
     }
-    if (detached.length) issues.push('没有输入路径的组件为 '+detached.map(n=>n.name).join('、')+'。请连接或删除。');
+    if (detached.length) add('detached','没有输入路径的组件为 '+detached.map(n=>n.name).join('、')+'。请连接或删除。',detached);
     return issues;
   }
   // Propagate visits and expected message bytes. This computes the sustainable
@@ -593,8 +597,14 @@
       clean[key]=value;
     }
     const v=tune({...n,tune:clean});
-    if(n.type==='minio')L.assert(v.parity*2<=v.drives,'校验分片数不能超过纠删组盘数的一半');
+    const problem=tuningConflict(n,v);
+    L.assert(!problem,problem?.message);
     return clean;
+  }
+  function tuningConflict(n,v){
+    if(n.type==='minio'&&v.parity*2>v.drives)return {keys:['parity','drives'],
+      message:'纠删组有 '+v.drives+' 块盘，最多允许 '+Math.floor(v.drives/2)+' 个校验分片，当前为 '+v.parity+' 个。'};
+    return null;
   }
 
   function inputKB(n,t=tune(n)) {
@@ -727,7 +737,7 @@
     if(n.type==='pubsub'&&t.ordered)cap=Math.min(cap,t.ordered);
     return cap;
   }
-  Object.assign(L,{managed,fields,tune,validateTuning,inputKB,inputDelay,hitRate,copiesFor,required,
+  Object.assign(L,{managed,fields,tune,validateTuning,tuningConflict,inputKB,inputDelay,hitRate,copiesFor,required,
     maxSlots,staticMemory,staticDisk,workMB,costExtra,storageRatio,opsFor,dynUnits,serviceLimit,fitsPayload,delivery});
 })();
 
@@ -784,24 +794,36 @@
     return result;
   }
   const runRam={1:[512,4096],2:[512,8192],4:[2048,16384],6:[4096,24576],8:[4096,32768]};
+  // One set of rules for the editor and JSON import. A cross-field violation
+  // belongs to both inputs, even if the user changed the other one last.
+  function hostConflicts(h) {
+    const errors=[];
+    const check=(ok,keys,message)=>{if(!ok)errors.push({keys,message});};
+    check(h.reserve<h.ram,['reserve','ram'],'系统预留 '+h.reserve+' MiB 需要小于每台内存 '+h.ram+' MiB。');
+    check(h.victim<=h.units,['victim','units'],'停机序号 '+h.victim+' 超出主机数量 '+h.units+'。');
+    check(h.min<=h.max,['min','max'],'常驻副本 '+h.min+' 不能超过扩容上限 '+h.max+'。');
+    if(h.kind==='hpa')check(h.min>=1,['min'],'CPU 模式 HPA 至少需要 1 个常驻 Pod');
+    if(h.kind==='lambda'){
+      check(h.podRAM>=128&&h.podRAM<=10240,['podRAM'],'Lambda 内存可填 128 至 10,240 MiB');
+      check(h.timeout<=1800,['timeout'],'同步 Lambda 调用超时最大 1,800 秒');
+    }
+    if(h.kind==='run'){
+      const range=runRam[h.podCPU];
+      check(range,['podCPU'],'Cloud Run 示例可选 1、2、4、6、8 vCPU');
+      if(range)check(h.podRAM>=range[0]&&h.podRAM<=range[1],['podRAM','podCPU'],
+        h.podCPU+' 核的容器需要 '+range[0]+' 至 '+range[1]+' MiB 内存，当前为 '+h.podRAM+' MiB。');
+    }
+    return errors;
+  }
   function validHost(h) {
     assert(h&&typeof h.kind==='string'&&own(platforms,h.kind),'未知部署环境');
     assert(typeof h.id==='string'&&/^h[a-zA-Z0-9_-]{1,35}$/.test(h.id),'部署环境 ID 无效');
     assert(typeof h.name==='string'&&h.name.trim()&&h.name.length<=48,'请输入不超过 48 字的部署名称');
     const v=validNumbers(h,hostLimits,h.name);
-    assert(v.reserve<v.ram,'系统预留需要小于内存总量');
-    assert(v.victim<=v.units,'停机序号超出主机数量');
-    assert(v.min<=v.max,'常驻副本不能超过扩容上限');
-    if(h.kind==='hpa')assert(v.min>=1,'CPU 模式 HPA 至少需要 1 个常驻 Pod');
+    const [first]=hostConflicts({...v,kind:h.kind});
+    assert(!first,first?.message);
     if(h.kind==='lambda') {
-      assert(v.podRAM>=128&&v.podRAM<=10240,'Lambda 内存可填 128 至 10,240 MiB');
-      assert(v.timeout<=1800,'同步 Lambda 调用超时最大 1,800 秒');
       v.podCPU=v.podRAM/1769;v.concurrency=1;
-    }
-    if(h.kind==='run'){
-      const range=runRam[v.podCPU];
-      assert(range,'Cloud Run 示例可选 1、2、4、6、8 vCPU');
-      assert(v.podRAM>=range[0]&&v.podRAM<=range[1],v.podCPU+' 核的容器内存在 '+range[0]+' 到 '+range[1]+' MiB 之间');
     }
     return {id:h.id,kind:h.kind,name:h.name.trim(),...v};
   }
@@ -1043,7 +1065,7 @@
       }
     }
   }
-  Object.assign(L,{runRam,platforms,metal,pod,shapes,hostLimits,host,validHost,hostReason,
+  Object.assign(L,{runRam,platforms,metal,pod,shapes,hostLimits,host,hostConflicts,validHost,hostReason,
     slotFailure,goalLimits,goalDefaults,verifyExtra,effective,plan,hardwareBounds,demands});
 })();
 
@@ -1075,20 +1097,27 @@
     function observe(m) {
       peak(m,'mem',m.mem);peak(m,'files',m.files);peak(m,'volume',m.volume);
     }
-    function mark(m,reason){
+    // Remember the largest *attempt*, independently of the admitted peak.
+    // A refused allocation can leave the usage graph below 100%.
+    function mark(m,reason,requested,node,startup=false){
       m.errors[reason]=(m.errors[reason]||0)+1;
+      if(requested!=null&&requested>(m.denied[reason]?.requested??-1))
+        m.denied[reason]={requested,node:node?.n.id,startup};
+      if(node&&requested!=null&&requested>(node.denied[reason]?.requested??-1))
+        node.denied[reason]={requested,node:node.n.id,host:m.id,startup};
     }
     const dims=(m)=>({cpu:m.spec.cores,ram:m.spec.ram,storage:m.spec.storage*1024,
       files:m.spec.files,net:m.spec.nic,disk:m.spec.diskMB,iops:m.spec.iops});
     for(const m of machines.values()) {
-      Object.assign(m,{limit:dims(m),mem:m.ram,volume:m.vol,files:m.fd,peak:fresh(),errors:{},
+      Object.assign(m,{limit:dims(m),mem:m.ram,volume:m.vol,files:m.fd,peak:fresh(),errors:{},denied:{},
         diskFree:0,tx:[],rx:[],series:[],timeline:[],offline:false,planned:false,
         transfers:new Set(),oom:0,crashes:0,cpuDelay:0,ioDelay:0,networkDelay:0,maxDemand:m.ram});
       if(m.ram>m.limit.ram||m.vol>m.limit.storage||m.fd>m.limit.files) {
         const reason=m.ram>m.limit.ram?'oom':m.vol>m.limit.storage?'storage':'files';
         m.blocked=true;
         if(reason==='oom')m.oom++;
-        mark(m,reason);record('blocked',m,null,reason,m.ram);
+        const demand=reason==='oom'?m.ram:reason==='storage'?m.vol:m.fd;
+        mark(m,reason,demand,null,true);record('blocked',m,null,reason,reason==='files'?null:demand);
         m.mem=m.spec.reserve;m.files=0;
       }
       observe(m);
@@ -1099,7 +1128,7 @@
         cpuMs:0,cpuWait:0,ioWait:0,throttled:0,resourceTime:[],moves:0,coldStarts:0,
         sumOnlineMs:0,uptimeAt:0,scaleAt:0,normalFrom:null,peakOnline:0,blocked:0,
         nextRx:0,nextTx:0,retained:[],bytesWritten:0,diskMiB:0,maxMemory:0,
-        stored:0,expireAt:0,usedRead:0,usedWrite:0,
+        stored:0,expireAt:0,usedRead:0,usedWrite:0,denied:{},
         clientLimit:L.serviceLimit(s.n,c.t,1),delivery:L.isBroker(s.n)?L.delivery(s.n,c.t):0,
         hold:s.p.hold||c.type==='run'||c.type==='lambda'||s.n.type==='lb'});
       if(c.dynamic)dynamic.push(s);
@@ -1113,7 +1142,7 @@
           if(!m||fail) {
             s.blocked++;
             if(fail&&m&&(r.initial||!r.index)){
-              mark(m,fail);if(fail==='oom')m.oom++;
+              mark(m,fail,fail==='oom'?r.ram:fail==='storage'?m.vol+r.vol:m.fd+r.fd,s,true);if(fail==='oom')m.oom++;
               record('blocked',m,s,fail,fail==='files'?null:fail==='storage'?r.vol:r.ram);
             }
           }
@@ -1193,7 +1222,7 @@
     }
     function overflow(s,r,need) {
       const m=r.m;
-      mark(m,'oom');m.oom++;m.maxDemand=Math.max(m.maxDemand,m.mem+need);
+      mark(m,'oom',(s.cfg.dynamic?r.mem:m.mem)+need,s);m.oom++;m.maxDemand=Math.max(m.maxDemand,m.mem+need);
       if(s.cfg.dynamic) {
         // A Pod or execution environment has its own cgroup limit. OOM
         // elsewhere on a node does not evict every other Pod.
@@ -1214,7 +1243,7 @@
       const m=r.m;
       if(!m)return '';
       if(m.blocked||m.planned||m.offline||r.evicted)return 'down';
-      if(m.files+files>m.limit.files){mark(m,'files');return 'files';}
+      if(m.files+files>m.limit.files){mark(m,'files',m.files+files,s);return 'files';}
       if(m.mem+mb>m.limit.ram+1e-8||(s.cfg.dynamic&&r.mem+mb>s.cfg.h.podRAM+1e-8))
         return overflow(s,r,mb);
       m.mem+=mb;r.mem+=mb;m.files+=files;
@@ -1468,7 +1497,7 @@
         replicaBytes=job.op==='write'?p.rowBytes/1024:job.kb;
       }
       if(job.spill){
-        if(m.volume+job.spill>m.limit.storage+1e-8){mark(m,'storage');return 'storage';}
+        if(m.volume+job.spill>m.limit.storage+1e-8){mark(m,'storage',m.volume+job.spill,s);return 'storage';}
         m.volume+=job.spill;job.temp=job.spill;observe(m);
       }
       if(io.retain){
@@ -1476,7 +1505,7 @@
         const locations=owners||[r];
         for(const {m:diskHost} of locations){
           if(diskHost.volume+amount>diskHost.limit.storage+1e-8){
-            mark(diskHost,'storage');
+            mark(diskHost,'storage',diskHost.volume+amount,s);
             for(let j=0;j<(job.reservations||0);j++)locations[j].m.volume-=amount;
             return 'storage';
           }
@@ -1650,7 +1679,10 @@
         if(m.mem+r.base>m.limit.ram){overflow(s,r,r.base);return;}
         const reason=m.files+r.extraFiles>m.limit.files?'files':
           m.volume+r.extraVol>m.limit.storage?'storage':'';
-        if(reason){mark(m,reason);record('blocked',m,s,reason);return;}
+        if(reason){
+          mark(m,reason,reason==='files'?m.files+r.extraFiles:m.volume+r.extraVol,s,true);
+          record('blocked',m,s,reason);return;
+        }
         m.mem+=r.base;r.mem=r.base;m.files+=r.extraFiles;m.volume+=r.extraVol;observe(m);
         s.maxMemory=Math.max(s.maxMemory,r.mem);
         r.ready=true;refresh([s],null);
@@ -1718,7 +1750,7 @@
         for(const r of s.instances)if(r.up) {
           const m=r.m;
           if(m.volume+s.t.stateMB>m.limit.storage) {
-            mark(m,'storage');record('checkpoint',m,s,'storage',s.t.stateMB);
+            mark(m,'storage',m.volume+s.t.stateMB,s);record('checkpoint',m,s,'storage',s.t.stateMB);
           } else disk(s,m,s.t.stateMB,1);
         }
       }
@@ -1748,14 +1780,14 @@
       for(const m of machines.values()) {
         const {id,label,group,kind,members,limit,errors,peak,timeline,oom,crashes,blocked,
           cpuDelay,ioDelay,networkDelay,maxDemand,volume}=m;
-        hosts.push({id,label,group,kind,members,limit,errors,peak,timeline,oom,crashes,
+        hosts.push({id,label,group,kind,members,limit,errors,denied:m.denied,peak,timeline,oom,crashes,
           blocked:!!blocked,cpuDelay,ioDelay,networkDelay,maxDemand,volume});
       }
       for(const s of states.values()){
         const {cfg:c,desired,desiredPeak,peakOnline,coldStarts,online,cpuWait,ioWait,throttled,
           cpuMs,bytesWritten,blocked,maxMemory}=s;
         const liveMs=s.sumOnlineMs+s.online*Math.max(0,end-s.uptimeAt);
-        workloads[s.n.id]={type:c.type,desired,desiredPeak,peakOnline,peakHosts:s.peakHosts,coldStarts,online,cpuWait,ioWait,
+        workloads[s.n.id]={type:c.type,desired,desiredPeak,peakOnline,peakHosts:s.peakHosts,coldStarts,online,cpuWait,ioWait,denied:s.denied,
           throttled,cpuMs,bytesWritten,diskMiB:s.diskMiB,blocked,maxMemory,liveMs,initial:c.initial,limit:c.max,fit:c.fit};
       }
       return {hosts,workloads,events};
@@ -2249,7 +2281,7 @@
   }
   function inspect(d,a,r){
     const g=d.goals||L.goalDefaults,issues=[],grouped=new Map(),physical=new Set(),external=new Set();
-    const add=(level,title,detail,id,host)=>issues.push({level,title,detail,id,host});
+    const add=(code,level,title,detail,id,host)=>issues.push({code,level,title,detail,id,host});
     const hosts=r?.resources.hosts||[];
     const amounts=r?budget(d,a,r):null;
     for(const m of a.plan.machines.values()){
@@ -2259,94 +2291,126 @@
     for(const n of d.nodes){
       const id=n.id,p=n.p,c=a.plan.nodes.get(id),t=c.t,s=r?.nodes[id],w=r?.resources.workloads[id];
       if(c.source)continue;
-      const alert=(title,detail,level='risk')=>add(level,title,detail,id);
+      function alert(code,title,detail,level='risk'){
+        // Keep untested guarantees in the architect's inventory, but do not
+        // report a failed read requirement for a write-only workload (or vice versa).
+        const reading=['strong','intersection','mongo'].includes(code);
+        if(L.familyOf(n)==='db'&&(reading||code==='flush'||code==='durable')){
+          const seen=reading?(s?s.reads+s.scans:p.write<100):(s?s.writes:p.write);
+          if(!seen){
+            const op=reading?'读取':'写入';
+            return add(code,'info',op+'保证尚未验证', (s?'本轮未执行':'未配置')+op+'操作。'+detail,id);
+          }
+        }
+        add(code,level,title,detail,id);
+      }
       if(c.managed)external.add(id);
       else if(c.dynamic)services++;
       else fixed+=c.max;
       const state=a.stat.get(id);
       if(!c.managed&&c.slots.length&&c.slots.every(v=>!v.ram))
-        alert('尚未计入进程常驻内存','当前只计活动工作集等已设置的开销。在实例资源预算里填入实测值，再判断能否安全混部。','info');
+        alert('rss','尚未计入进程常驻内存','当前只计活动工作集等已设置的开销。在实例资源预算里填入实测值，再判断能否安全混部。','info');
       if(!c.dynamic&&!c.managed&&c.count<c.initial)
-        alert(c.initial+' 个实例共用 '+c.count+' 台主机','同机实例无法抵御整机故障。可增加主机数或选多个不同规格的主机组。',g.isolate?'bad':'risk');
-      if(!c.dynamic&&!c.managed&&c.count===1&&c.initial===1&&g.isolate)
-        alert('只有一个故障域','要求跨机容灾时，至少安排两个实例并分散放置。数据库还需要复制与故障切换。','bad');
+        alert('shared',c.initial+' 个实例共用 '+c.count+' 台主机','同机实例无法抵御整机故障。可增加主机数或选多个不同规格的主机组。',g.isolate?'bad':'risk');
+      if(g.isolate&&!c.managed&&(!c.dynamic||L.pod(c.type))){
+        const resident=c.usable.filter(v=>v.initial);
+        const domains=new Set(resident.map(v=>v.host)).size;
+        if(domains<2||domains<resident.length&&c.dynamic)
+          alert('isolated','常驻实例未满足跨机隔离','可启动的常驻实例有 '+resident.length+' 个，分布在 '+domains+
+            ' 台主机。要求跨机容灾时，至少安排两个常驻实例并分散放置。数据库还需要复制与故障切换。','bad');
+      }
       if(L.pod(c.type)&&c.fit<c.max)
-        alert('最多放得下 '+c.fit+' / '+c.max+' 个 Pod','检查 CPU 和内存请求、启动占用及节点池的容量。减小单个 Pod 或增加节点。',c.fit<c.initial?'bad':'risk');
-      if(!c.dynamic&&!c.managed&&c.fit<c.max)
-        alert('仅 '+c.fit+' / '+c.max+' 个实例可启动','部分主机放不下启动所需的内存、文件或句柄。容量估算已排除这些实例。','bad');
+        alert('pods','最多放得下 '+c.fit+' / '+c.max+' 个 Pod','检查 CPU 和内存请求、启动占用及节点池的容量。减小单个 Pod 或增加节点。',c.fit<c.initial?'bad':'risk');
+      if(!c.managed&&!L.pod(c.type)&&c.fit<c.max&&!(c.dynamic&&c.slots.some(v=>v.ram>c.h.podRAM)))
+        alert('startup','仅 '+c.fit+' / '+c.max+' 个实例可启动','部分主机放不下启动所需的内存、文件或句柄。容量估算已排除这些实例。','bad');
       if(c.dynamic&&c.slots.some(v=>v.ram>c.h.podRAM))
-        alert('运行时内存超过容器额度','提高每个容器的内存，或减少依赖、缓存与进程常驻量。','bad');
+        alert('container','运行时内存超过容器额度','提高每个容器的内存，或减少依赖、缓存与进程常驻量。','bad');
       if(c.type==='keda'&&!c.upstream.some(v=>L.isBroker(lookup(d,v))))
-        alert('找不到队列指标','KEDA 示例读取直接上游队列的未确认量。接入队列，或换用 CPU 驱动的 HPA。',c.initial?'risk':'bad');
-      if(L.pod(c.type)&&c.h.period>=d.flow.seconds)
-        alert('扩容采样晚于输入窗口','延长输入时长或缩短观察间隔。第一轮采样之前只能使用常驻 Pod。');
+        alert('keda','找不到队列指标','KEDA 示例读取直接上游队列的未确认量。接入队列，或换用 CPU 驱动的 HPA。',c.initial?'risk':'bad');
+      if(L.pod(c.type)&&c.initial<c.max&&c.h.period>=d.flow.seconds)
+        alert('period','输入结束前没有扩容采样','延长输入时长或缩短观察间隔。第一轮采样之前只能使用常驻 Pod。');
       if(c.type==='run'&&p.lanes<c.h.concurrency)
-        alert('应用并发低于容器上限','每容器取应用与平台两个上限的较小值。提高并发前先看 CPU 和每个请求的内存。','info');
-      if(w?.desiredPeak>w?.peakOnline)
-        alert('期望 '+w.desiredPeak+'，实际峰值 '+w.peakOnline,'查看启动等待、容器内存上限、主机故障和调度余量。');
+        alert('concurrency','应用并发低于容器上限','每容器取应用与平台两个上限的较小值。提高并发前先看 CPU 和每个请求的内存。','info');
+      if(c.dynamic&&w?.desiredPeak>w?.peakOnline&&c.fit>0)
+        alert('scale','期望 '+w.desiredPeak+'，实际峰值 '+w.peakOnline,'查看启动等待、容器内存上限、主机故障和调度余量。');
       if(w?.coldStarts&&c.initial===0)
-        alert('从零启动了 '+w.coldStarts+' 次','从零扩容需要先完成初始化。提高最小副本可减少首批请求的等待，也会增加驻留时长。','info');
+        alert('cold','从零启动了 '+w.coldStarts+' 次','从零扩容需要先完成初始化。提高最小副本可减少首批请求的等待，也会增加驻留时长。','info');
       if(p.lanes>c.lanes&&!c.dynamic&&n.type!=='redis')
-        alert('有效并行度为 '+c.lanes,'已设置每实例 '+p.lanes+' 并发，实际还受执行线程、连接池或代理连接数限制。','info');
-      if(!L.fitsPayload(n,t,state.kb)||c.type==='lambda'&&state.kb>6144)
-        alert('平均负载超过大小限制','尝试拆分消息，或将文件存到对象存储，只传递引用。','bad');
+        alert('lanes','有效并行度为 '+c.lanes,'已设置每实例 '+p.lanes+' 并发，实际还受执行线程、连接池或代理连接数限制。','info');
+      const tooLarge=kb=>!L.fitsPayload(n,t,kb)||c.type==='lambda'&&kb>6144;
+      if(tooLarge(state.kb)||d.edges.some(e=>e.to===id&&a.links.get(e.id).ratio&&tooLarge(a.links.get(e.id).kb)))
+        alert('payload','输入超过大小限制','尝试拆分消息，或将文件存到对象存储，只传递引用。','bad');
       if(t.voters&&t.voters>c.max||n.type==='kafka'&&t.minISR>t.voters&&t.acks==='all')
-        alert('复制设置无法满足','副本总数不能超过可用实例数，Kafka 的最小同步副本数也不能大于复制因子。','bad');
+        alert('copies','复制设置无法满足','副本总数不能超过可用实例数，Kafka 的最小同步副本数也不能大于复制因子。','bad');
+      else if((t.voters||t.queueType==='quorum')&&c.fit<c.max){
+        const needed=Math.max(p.write===100?0:L.required(n,t,'read'),p.write?L.required(n,t,'write'):0);
+        if(needed>c.fit)alert('quorum','可启动实例不足以满足确认条件',
+          '当前操作最多需要 '+needed+' 个可用副本，仅 '+c.fit+' 个实例能启动。先排除启动失败，再核对确认设置。','bad');
+      }
       if(n.type==='rabbit'&&t.queueType==='quorum'&&p.copies<3)
-        alert('仲裁队列不足三个成员','节点只有一两个时，失去一个就会丢失多数派。建议使用三个独立故障域。');
+        alert('rabbit','仲裁队列不足三个成员','节点只有一两个时，失去一个就会丢失多数派。建议使用三个独立故障域。');
       if(n.type==='redis'&&t.policy==='deny'&&t.quota&&t.dataset>t.quota)
-        alert('Redis 新键可能写入失败','noeviction 会拒绝增加内存的命令。模型只估读命中率，请单独验证填充失败后的处理。');
+        alert('deny','Redis 新键可能写入失败','noeviction 会拒绝增加内存的命令。模型只估读命中率，请单独验证填充失败后的处理。');
       if(L.familyOf(n)==='cache'&&L.hitRate(n,t,state.kb)+1e-7<p.hit)
-        alert('有效命中率低于设定值','考虑容量、条目大小或不可缓存比例后约为 '+Number(L.hitRate(n,t,state.kb).toFixed(2))+'%。留意回源压力。');
+        alert('cache','有效命中率低于设定值','考虑容量、条目大小或不可缓存比例后约为 '+Number(L.hitRate(n,t,state.kb).toFixed(2))+'%。留意回源压力。');
       if(n.type==='kafka'&&c.fit) {
         const cache=state.kb*state.ratio*a.peak*t.voters*30/1024/c.fit;
-        if(c.hosts.some(h=>{const m=a.plan.machines.get(h);
-          return m.spec.ram-m.ram<cache*m.members.filter(v=>v.id===id).length;}))
-          alert('Kafka 页缓存余量偏小','按峰值写入的 30 秒估算，每个 broker 约需 '+cache.toFixed(1)+' MiB 可用页缓存。该值用于规划，系统可回收页缓存。');
+        const lowHosts=[...new Set(c.usable.map(v=>v.host))].filter(h=>{const m=a.plan.machines.get(h);
+          return m.spec.ram-m.ram<cache*m.members.filter(v=>v.id===id).length;});
+        if(lowHosts.length){
+          alert('pages','Kafka 页缓存余量偏小','按峰值写入的 30 秒估算，每个 broker 约需 '+cache.toFixed(1)+' MiB 可用页缓存。该值用于规划，系统可回收页缓存。');
+          issues.at(-1).lowHosts=lowHosts;
+        }
       }
       if(n.type==='s3'){
         const v=(t.action==='get'?11000:3500)*t.prefixes;
-        if(a.peak*state.ratio>v)alert('超过 S3 前缀参考速率','峰值高于通用桶所选前缀的公开最低能力。确认爬坡、重试与前缀分布，模型未把该值作为限速线。');
+        if(a.peak*state.ratio>v)alert('prefix','超过 S3 前缀参考速率','峰值高于通用桶所选前缀的公开最低能力。确认爬坡、重试与前缀分布，模型未把该值作为限速线。');
       }
       if(n.type==='postgres'&&p.scan&&t.sortMB>t.workMB)
-        alert('每次排序都会溢写','单次排序暂存 '+(t.sortMB-t.workMB).toFixed(2)+' MiB，写入后还要回读。调高 work_mem 前核对并发占用。');
+        alert('spill','每次排序都会溢写','单次排序暂存 '+(t.sortMB-t.workMB).toFixed(2)+' MiB，写入后还要回读。调高 work_mem 前核对并发占用。');
       if(L.familyOf(n)==='db'&&p.copies>1&&!t.voters)
-        alert('多实例没有配置数据复制','当前把独立实例视为可分担请求。实际还要指定分片键、写入主节点或读副本路由。');
+        alert('replication','多实例没有配置数据复制','当前把独立实例视为可分担请求。实际还要指定分片键、写入主节点或读副本路由。');
       if(n.type==='cassandra'&&L.required(n,t,'read')+L.required(n,t,'write')<=t.voters)
-        alert('读写副本不保证相交','R + W 不大于 RF，读可能看不到最近的写入。提高确认数会减少允许离线的副本。',g.strong?'bad':'risk');
+        alert('intersection','读写副本不保证相交','R + W 不大于 RF，读可能看不到最近的写入。提高确认数会减少允许离线的副本。',g.strong?'bad':'risk');
       if(g.strong&&n.type==='dynamo'&&t.consistency==='eventual')
-        alert('不符合强读要求','选择表的强一致读取后，相同数据量消耗的读单位加倍。','bad');
+        alert('strong','不符合强读要求','选择表的强一致读取后，相同数据量消耗的读单位加倍。','bad');
       if(n.type==='dynamo'&&p.scan&&L.dynUnits(n,t,'scan')>3000*t.keys)
-        alert('单次扫描超过一秒的读预算','模型一次扣除整次扫描的读单位，会拒绝全部此类扫描。真实请求可以分页跨秒读取。','bad');
-      if(g.strong&&n.type==='mongo')alert('需验证 MongoDB 读关注','仅有写关注不能验证读到最新值。应同时确认主节点读取、读关注与会话语义。');
+        alert('readBudget','单次扫描超过一秒的读预算','模型一次扣除整次扫描的读单位，会拒绝全部此类扫描。真实请求可以分页跨秒读取。','bad');
+      if(g.strong&&n.type==='mongo')alert('mongo','需验证 MongoDB 读关注','当前模型只提供写关注，无法验证读到最新值。请在实际部署中核对读关注、主节点读取与会话语义。');
       if(t.flush==='defer'&&p.write)
-        alert('已确认写入存在丢失窗口','异步提交不等本地持久化。发生故障时可能丢失已响应的更改，未在请求失败数中扣除。',g.durable?'bad':'risk');
-      if(g.durable&&((n.type==='kafka'&&(t.acks!=='all'||t.minISR<2))||
-        n.type==='rabbit'&&t.queueType==='classic'||n.type==='mongo'&&t.majority==='one'||n.type==='sqlite'))
-        alert('单点故障下的持久性不足','请核对多副本、持久化与发布确认。进程内数据或只等一个节点无法证明满足要求。','bad');
+        alert('flush','已确认写入存在丢失窗口','异步提交不等本地持久化。发生故障时可能丢失已响应的更改，未在请求失败数中扣除。',g.durable?'bad':'risk');
+      const replicated=['kafka','rabbit','mongo'].includes(n.type);
+      const domains=new Set(c.usable.map(v=>v.host)).size;
+      if(g.durable&&(replicated&&domains<2||n.type==='kafka'&&(t.acks!=='all'||t.minISR<2)||
+        n.type==='rabbit'&&t.queueType==='classic'||n.type==='mongo'&&(t.majority==='one'||t.voters<2)||n.type==='sqlite'))
+        alert('durable','单点故障下的持久性不足',replicated&&domains<2?
+          '所有可用副本不足两个独立主机。把实例分散部署，再核对复制和确认策略。':
+          '请核对多副本、持久化与发布确认。进程内数据或只等一个节点无法证明满足要求。','bad');
       if(g.ordered&&L.isBroker(n)){
         if(n.type==='sqs'&&t.mode==='standard'||n.type==='pubsub'&&!t.ordered||
           n.type==='rabbit'&&p.consumers>1)
-          alert('当前投递不保证同键顺序','检查有序键、消息组和并发消费者，再验证重试是否会打乱顺序。','bad');
-        else alert('顺序依赖同键路由','需保持相同业务键进入同一分区或消息组，并串行确认。模拟只检查配置与并行上限。','info');
+          alert('ordered','当前投递不保证同键顺序','检查有序键、消息组和并发消费者，再验证重试是否会打乱顺序。','bad');
+        else alert('route','顺序依赖同键路由','需保持相同业务键进入同一分区或消息组，并串行确认。模拟只检查配置与并行上限。','info');
       }
       if(s){
         for(const [reason,num] of Object.entries(s.faults))if(num)
-          alert(reasons[reason]+' · '+num+' 次','统计本组件的本地失败，含重试。上游可能已经返回，不能与入口失败直接相加。','bad');
-        if(s.exhausted||s.depth)alert('后台尚有损失或积压','重试耗尽 '+s.exhausted+' 条，未确认 '+s.depth+' 条。检查消费速度、故障与停发后等待时间。','bad');
+          alert('fault.'+reason,reasons[reason]+' · '+num.toLocaleString('en-US')+' 次','统计本组件的本地失败，含重试。上游可能已经返回，不能与入口失败直接相加。','bad');
+        if(s.exhausted||s.depth)alert('backlog','后台尚有损失或积压','重试耗尽 '+s.exhausted+' 条，未确认 '+s.depth+' 条。检查消费速度、故障与停发后等待时间。','bad');
       }
     }
     if(r)for(const e of d.edges){
       const count=r.links[e.id].interrupted;
-      if(count)add('bad','网卡传输中断 · '+count+' 次',
+      if(count)add('network','bad','网卡传输中断 · '+count+' 次',
         lookup(d,e.from).name+' → '+lookup(d,e.to).name+' 的数据在网卡完成收发前遇到主机故障，未送达下游。',e.id);
     }
     // Collapse identical host messages for large fleets without hiding the
     // outlier. Preserve the worst individual machine for a drill-down.
     const hostIssue=(m,key,title,detail,level='risk',value=1)=>{
       const id=m.members[0]?.id,group=(m.group||id)+'-'+key;
-      const old=grouped.get(group);
-      if(!old||value>old.value)grouped.set(group,{level,title,detail,id,host:m.id,value,count:(old?.count||0)+1});
+      const old=grouped.get(group),units=old?.units||[],samples=old?.samples||[];
+      const sample={code:'machine.'+key,level,title,detail,id,host:m.id,value};
+      units.push(m.id);samples.push(sample);
+      if(!old||value>old.value)grouped.set(group,{...sample,units,samples,count:samples.length});
       else old.count++;
     };
     for(const m of hosts){
@@ -2373,7 +2437,7 @@
       issues.push(item);
     }
     if(amounts?.priced&&g.budget&&amounts.amount>g.budget)
-      add('bad','已知费用超过本轮预算','检查主机数、最低常驻副本和调用量等。这里只累计已填写单价的项目。');
+      add('budget','bad','已知费用超过本轮预算','检查主机数、最低常驻副本和调用量等。这里只累计已填写单价的项目。');
     const scores=r?[['P95 延迟',r.p95,g.p95,'ms','le'],['成功比例',pct(r.ok,r.sent),g.success,'%','ge'],
       ['按时成功',pct(r.timely,r.sent),g.slo,'%','ge']].map(([name,value,target,unit,dir])=>({
         name,value,target,unit,dir,pass:value!=null&&(dir==='le'?value<=target:value>=target)
@@ -2383,6 +2447,484 @@
     return {g,amounts,scores,issues,physical:physical.size,external:external.size,fixed,services};
   }
   Object.assign(L,{variantFor,substitute,reference,pairedExercise,benchPair,measuredVariant,inspect,reasons,budget,common});
+})();
+
+/* Turn a check into evidence and addresses in the current design. This is a
+ * read-only projection: no new samples, no changes to the simulation plan.
+ * Never match a translated message, user-supplied label or node position. */
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab;
+  const fmt=(v,d=3)=>v>0&&v<10**-d?'<'+10**-d:v.toLocaleString('en-US',{maximumFractionDigits:d});
+  // Increase precision only near a boundary. Independent rounding can
+  // otherwise turn a real comparison into "0.001 > 0.001".
+  function compareValues(left,right,digits=3){
+    for(let d=digits;d<=12;d++){
+      const pair=[left,right].map(v=>fmt(v,d));
+      if(pair[0]!==pair[1]&&pair.every(s=>!s.startsWith('<')))return pair;
+    }
+    return [String(left),String(right)];
+  }
+  function diagnosticName(d,item){
+    if(!item)return '';
+    const same=other=>other.id!==item.id&&other.name===item.name;
+    return d.nodes.some(same)||d.hosts?.some(same)?item.name+'（'+item.id+'）':item.name;
+  }
+  const distinct=items=>[...new Set(items)];
+  const resourceMap={oom:'ram',storage:'disk',files:'fd',cpu:'cpu',io:'io',ram:'ram',disk:'disk',fd:'fd',nic:'nic'};
+  const meterNames={ram:'内存',disk:'磁盘空间',fd:'文件句柄',nic:'网卡',cpu:'CPU',io:'磁盘 I/O'};
+  const memoryKeys={
+    mysql:'bufferMB',postgres:'bufferMB',mongo:'bufferMB',objectdb:'bufferMB resultMB',
+    sqlite:'rows rowBytes pageMB',cassandra:'heap',socket:'idle socketKB',lambda:'initMB',kafka:'heap',
+    flink:'taskMB stateMB',spark:'heap cacheMB',rabbit:'walMB',elastic:'heap',vector:'vectors dims graphM',
+    redis:'dataset quota',memcached:'dataset quota'
+  };
+  function diagnose(d,a,r) {
+    const report=L.inspect(d,a,r),{g}=report;
+    const {machines,nodes,groups}=a.plan,lookup=new Map(d.nodes.map(n=>[n.id,n]));
+    const edges=new Map(d.edges.map(e=>[e.id,e]));
+    const runtime=new Map((r?.resources.hosts||[]).map(m=>[m.id,m]));
+    const items=report.issues.filter(v=>v.code!=='keda');
+    // Keep all structural failures, even when only the first one can be
+    // displayed by the simulator. Duplicate component names are legal.
+    const invalid=L.preflight(d,({code,message,nodes,edges})=>{
+      items.push({level:'bad',code:'graph.'+code,blocking:true,id:nodes[0],nodes,edges,
+        title:({source:'缺少流量源',output:'缺少下游',weight:'分流权重全为零',detached:'没有输入路径',keda:'找不到队列指标'})[code],detail:message});
+    });
+    const b=a.bottleneck;
+    if(!invalid.length&&b&&a.peak>b.cap&&b.cap>0)items.push({
+      code:'bound',level:'risk',id:b.id,host:b.host,title:b.kind+' 限制了稳态吞吐',
+      detail:'按当前访问比例估算。短峰可由队列吸收，是否发生拒绝还要看持续时间和实际等待。'});
+    for(const [i,v] of report.scores.entries())if(!v.pass&&v.value!=null){
+      const key=['p95','success','slo'][i];
+      const [actual,target]=compareValues(v.value,v.target,2);
+      items.push({code:'goal.'+key,level:'bad',title:v.name+' 未达到目标',
+        evidence:actual+' '+v.unit+(v.dir==='le'?' > ':' < ')+target+' '+v.unit,
+        detail:['仅统计成功请求的端到端耗时。结合排队与瓶颈数据检查慢请求。',
+          '发出 '+fmt(r.sent)+' 次，失败 '+fmt(r.failed)+' 次，未完成 '+fmt(r.open)+' 次。',
+          '发出的 '+fmt(r.sent)+' 次中有 '+fmt(r.timely)+' 次在 '+fmt(g.p95)+' ms 内成功。'][i]});
+    }
+    // Static limits remain useful before any traffic can run. A single host
+    // may violate more than one limit; do not lose the second violation when
+    // the runtime stops at the first failed reservation.
+    const covered=new Set();
+    for(const item of items)if(item.units)for(const unit of item.units)covered.add(unit+'/'+item.code);
+    const staticIssues=new Map();
+    for(const m of machines.values()){
+      for(const [key,need,limit] of [['oom',m.ram,m.spec.ram],['storage',m.vol,m.spec.storage*1024],['files',m.fd,m.spec.files]]){
+        const code='machine.'+key;
+        if(need<=limit||covered.has(m.id+'/'+code))continue;
+        const id=m.members[0]?.id,group=(m.group||id)+'/'+code;
+        const sample={level:'bad',code,id,host:m.id,title:meterNames[resourceMap[key]]+'不足',
+          detail:'启动需求超过单机上限，此机上的实例无法上线。'};
+        if(!staticIssues.has(group))staticIssues.set(group,{...sample,units:[],samples:[]});
+        const groupIssue=staticIssues.get(group);
+        groupIssue.units.push(m.id);groupIssue.samples.push(sample);
+        if(!groupIssue.demand||need>groupIssue.demand)Object.assign(groupIssue,{id,host:m.id,demand:need});
+      }
+    }
+    items.push(...staticIssues.values());
+    const rank=v=>v.blocking?0:v.level==='info'?7:v.code.startsWith('goal.')?6:
+      v.code.startsWith('machine.')&&v.level==='bad'?1:
+      v.code.startsWith('fault.')||v.code==='network'?4:v.level==='bad'?2:
+      ['pods','bound','period','spill','cache'].includes(v.code)?3:5;
+    items.sort((x,y)=>rank(x)-rank(y));
+    const byNode=new Map(),byEdge=new Map(),byHost=new Map(),byUnit=new Map(),byMetric=new Map();
+    const push=(map,k,v)=>{if(!map.has(k))map.set(k,[]);map.get(k).push(v);};
+    // Fleet cards use the worst observed machine. The unit selector has its
+    // own observations and precise addresses, even within a homogeneous pool.
+    const samples=items.flatMap(v=>v.samples?.length>1?v.samples:[]);
+    const unitOnly=new Set(samples);
+    for(const v of [...items,...samples]){
+      const {id,code}=v,n=lookup.get(id),c=nodes.get(id),t=c?.t,h=c?.h,p=n?.p;
+      const targets=v.targets=[],nodeIds=new Set(v.nodes||[]),edgeIds=new Set(v.edges||[]),hostIds=new Set();
+      const units=v.host?[v.host]:[];
+      if(!v.host&&n)nodeIds.add(id);
+      if(edges.has(id))edgeIds.add(id);
+      for(const unit of units){
+        const m=machines.get(unit);
+        if(!m)continue;
+        if(m.group)hostIds.add(m.group);
+        const actor=runtime.get(unit)?.denied?.[code.split('.')[1]]?.node;
+        if(actor&&L.pod(m.kind)&&code==='machine.oom')nodeIds.add(actor);
+        else for(const member of m.members)nodeIds.add(member.id);
+      }
+      function target(scope,owner,key){
+        if(!targets.some(x=>x.scope===scope&&x.owner===owner&&x.key===key))targets.push({scope,owner,key});
+      }
+      function part(keys,owner=id) {
+        const node=lookup.get(owner),cfg=nodes.get(owner);
+        if(!node)return;
+        for(const key of keys.split(' ')){
+          if(!key||key==='copies'&&cfg.dynamic||key==='lanes'&&(cfg.type==='lambda'||node.type==='redis')||
+            key==='rowBytes'&&node.type==='dynamo'||key==='hot'&&node.type==='sqlite')continue;
+          if(key==='type'&&!cfg.source)target('part',owner,key);
+          else if(L.own(cfg.t,key))target('tune',owner,key);
+          else if(L.own(node.p,key))target('part',owner,key);
+        }
+      }
+      function env(keys,host=h){
+        if(!host)return;
+        hostIds.add(host.id);
+        for(const key of keys.split(' '))if(key&&L.own(host,key))target('host',host.id,key);
+      }
+      const goal=k=>target('goal','',k);
+      const flow=k=>target('flow','flow',k);
+      function link(e,key){
+        edgeIds.add(e.id);target('edge',e.id,key);
+      }
+      function location(owner=id){
+        const cfg=nodes.get(owner);
+        if(cfg&&!cfg.source&&!cfg.managed)target('place',owner,'place');
+      }
+      function memory(owner,working=false){
+        const node=lookup.get(owner),cfg=nodes.get(owner);
+        if(!node)return;
+        const keys=memoryKeys[node.type]||'';
+        if(working)part('workKB batchKB workMB aggregateMB',owner);
+        if(node.type!=='rabbit'||cfg.t.queueType==='quorum')part(keys,owner);
+        part('rss',owner);
+      }
+      function processing(owner){
+        const node=lookup.get(owner),params=node.p;
+        if(L.familyOf(node)!=='db')return part('ms',owner);
+        if(params.write)part('writeMs',owner);
+        if(params.write+params.scan<100||params.scan&&!params.scanMs)part('ms',owner);
+        if(params.scan&&params.scanMs)part('scanMs',owner);
+      }
+      function capacity(m,resource,actor,container=false,working=false){
+        if(!m)return;
+        const host=groups.get(m.group),dynamic=host&&host.kind!=='server';
+        if(host){
+          const instance=dynamic&&(container||!L.metal(host.kind));
+          const fields={ram:instance?'podRAM':host.reserve?'ram reserve':'ram',
+            cpu:instance?(host.kind==='lambda'?'podRAM':'podCPU'):'cores',
+            disk:'storage',io:'diskMB iops',fd:'files',nic:'nic'};
+          if(!instance||['ram','cpu'].includes(resource))env(fields[resource],host);
+          if(resource==='disk'&&host.kind==='run')env('podRAM',host);
+        }
+        // Only attach per-instance costs to the requesting workload, or to
+        // actual residents. A full shared meter doesn't identify a culprit.
+        const residents=distinct(m.members.map(x=>x.id));
+        const owners=actor?[actor]:residents.length===1||resource==='ram'||resource==='disk'?residents:[];
+        for(const owner of owners){
+          const node=lookup.get(owner);
+          if(resource==='ram')memory(owner,working);
+          if(resource==='disk')part('volume rows rowBytes retention sortMB stateMB',owner);
+          if(resource==='fd')part('idle lanes',owner);
+          if(resource==='cpu'&&!host){part('cpuPct',owner);processing(owner);}
+          if(resource==='io'&&!host){
+            if(node.p.scan)part('scan',owner);
+            part('readMB',owner);
+            for(const k of ['ioOps','ioKiB'])if(nodes.get(owner).t[k])part(k,owner);
+          }
+          if(resource==='nic'&&!host)location(owner);
+        }
+        if(!targets.length)location(residents[0]);
+      }
+      function machineProblem(m,key,attempt){
+        if(!m)return;
+        const live=runtime.get(m.id),denied=attempt||live?.denied?.[key],spec=m.spec;
+        const resource=resourceMap[key];
+        const container=key==='oom'&&!['server','private'].includes(m.kind);
+        if(resource){
+          v.meter=resource;
+          capacity(m,resource,denied?.node,container,denied&&!denied.startup);
+        }
+        if(['oom','files','storage'].includes(key)){
+          const amount=denied?.requested??(key==='oom'?m.ram:key==='files'?m.fd:m.vol);
+          const limit=key==='oom'?(container?spec.podRAM:spec.ram):key==='files'?spec.files:spec.storage*1024;
+          const unit=key==='files'?' 个':' MiB',name=container?'单实例内存':meterNames[resource];
+          const active=denied&&!denied.startup;
+          if(amount>limit){
+            const [need,available]=compareValues(amount,limit,5);
+            v.evidence=name+(active?'申请峰值 ':'启动需求 ')+need+' / '+available+unit+
+              (active?'，当时还差 ':'，缺 ')+fmt(amount-limit,5)+unit;
+          }
+          if(live?.oom&&code==='machine.oom')v.evidence=(v.evidence||name+'超限')+' · OOM '+fmt(live.oom)+' 次';
+          if(active)v.detail+=' 差额只对应最大一次被拒申请，整轮所需容量还取决于后续负载。';
+        }else if(key==='impact'){
+          if(spec.down)env('down at',spec);
+          if(live?.oom)capacity(m,'ram',live.denied?.oom?.node);
+          for(const owner of nodeIds)location(owner);
+          v.evidence=[...nodeIds].map(owner=>diagnosticName(d,lookup.get(owner))).join('、')+' 同机';
+        }else if(live){
+          const p=live.peak;
+          const measures={cpu:fmt(spec.cores)+' 核',io:fmt(spec.diskMB)+' MiB/s · '+fmt(spec.iops)+' IOPS',
+            ram:fmt(p.mem)+' / '+fmt(spec.ram)+' MiB',disk:fmt(p.volume)+' / '+fmt(spec.storage*1024)+' MiB',
+            fd:fmt(p.files)+' / '+fmt(spec.files)+' 个',nic:(p.rx>=p.tx?'接收':'发送')+' · '+fmt(spec.nic)+' Mbit/s'};
+          v.evidence=measures[key]+' · 提醒线 90%';
+        }
+      }
+      function pool(){
+        const cpu=Math.floor((h.cores+1e-8)/h.podCPU),ram=Math.floor((h.ram-h.reserve)/h.podRAM);
+        if(c.slots.some(slot=>slot.ram>h.podRAM)){
+          env('podRAM');memory(id);
+          v.evidence='每实例常驻 '+fmt(c.slots[0].ram)+' MiB > 额度 '+fmt(h.podRAM)+' MiB';
+          return;
+        }
+        const scheduled=c.slots.filter(slot=>slot.host);
+        let otherLimit='';
+        if(scheduled.length>c.fit){
+          // Same packing order as plan(): additional candidates share the
+          // residual disk / descriptors after all resident allocations.
+          const extras=new Map();
+          for(const slot of scheduled){
+            const m=machines.get(slot.host),used=extras.get(m.id)||{vol:m.vol,fd:m.fd};
+            let failure=L.slotFailure(c,m,slot);
+            if(!failure&&!slot.initial){
+              if(used.vol+slot.vol>m.spec.storage*1024)failure='storage';
+              if(used.fd+slot.fd>m.spec.files)failure='files';
+              if(!failure){used.vol+=slot.vol;used.fd+=slot.fd;extras.set(m.id,used);}
+            }
+            if(failure==='storage'||failure==='files'){
+              env(failure);part(failure==='files'?'idle':'volume');
+              const files=failure==='files',need=files?used.fd+slot.fd:used.vol+slot.vol;
+              otherLimit='放入第 '+(slot.index+1)+' 个 Pod 后，'+m.label+' 累计需要 '+(files?fmt(need)+' 个句柄 > '+fmt(m.spec.files):
+                fmt(need)+' MiB 磁盘 > '+fmt(m.spec.storage*1024)+' MiB');
+              v.evidence=otherLimit;
+              break;
+            }
+          }
+          if(targets.length&&scheduled.length===c.max)return;
+        }
+        const cpuBound=cpu<=ram,ramBound=ram<=cpu;
+        if(cpuBound)env('cores podCPU');
+        if(ramBound)env('ram podRAM'+(h.reserve?' reserve':''));
+        env('units max'+(c.fit<c.initial?' min':''));
+        const limit=Math.min(cpu,ram),other=limit*h.units-scheduled.length;
+        v.evidence=(cpuBound?'每台 '+fmt(h.cores)+' 核 ÷ 每个 Pod '+fmt(h.podCPU)+' 核':'每台可用 '+fmt(h.ram-h.reserve)+' MiB ÷ 每个 Pod '+fmt(h.podRAM)+' MiB')+
+          '，每台可排 '+limit+' 个，'+h.units+' 台共 '+limit*h.units+' 个'+(other>0?'，其他工作负载预留 '+other+' 个':'')+
+          (otherLimit?'。'+otherLimit:'');
+      }
+      function quota(){
+        if(c.type==='lambda')env('max');
+        else part(({dynamo:'keys itemKB consistency',sqs:'mode',pubsub:'ordered',cdn:'rate',s3:'quota prefixes'})[n.type]||'clients');
+      }
+      function payload(){
+        const size=a.stat.get(id).kb;
+        if(n.type==='dynamo'){
+          part('itemKB');v.evidence='单项 '+fmt(t.itemKB)+' KiB，限制 400 KiB';return;
+        }
+        const limit=({sqs:1024,pubsub:1e7/1024})[n.type]||(c.type==='lambda'?6144:t.bodyKB);
+        if(t.bodyKB)part('bodyKB');
+        const inputs=d.edges.filter(e=>e.to===id);
+        const rejected=code==='fault.payload'?inputs.filter(e=>r.links[e.id].rejectedKB>0):[];
+        const large=inputs.filter(e=>a.links.get(e.id).ratio&&a.links.get(e.id).kb>limit)
+          .sort((x,y)=>a.links.get(y.id).kb-a.links.get(x.id).kb);
+        for(const e of rejected.length?rejected:large){
+          link(e,'kb');
+          if(!e.kb)part('kb records meta header',e.from);
+        }
+        if(!targets.length)for(const e of d.edges.filter(e=>e.to===id))link(e,'kb');
+        const edge=rejected.sort((x,y)=>r.links[y.id].rejectedKB-r.links[x.id].rejectedKB)[0];
+        const source=edge||large[0];
+        const [actual,cap]=compareValues(edge?r.links[edge.id].rejectedKB:source?a.links.get(source.id).kb:size,limit);
+        v.evidence=(source?diagnosticName(d,lookup.get(source.from))+(edge?' · 被拒单条最大 ':' · 链路平均 '):'平均 ')+
+          actual+' KiB，限制 '+cap+' KiB';
+      }
+      function slotProblem(owner){
+        const cfg=nodes.get(owner);
+        if(!cfg?.dynamic)return false;
+        for(const slot of cfg.slots){
+          const m=machines.get(slot.host);
+          if(!m)continue;
+          const reason=L.slotFailure(cfg,m,slot);
+          if(!reason)continue;
+          const requested=reason==='oom'?slot.ram:reason==='storage'?m.vol+slot.vol:m.fd+slot.fd;
+          machineProblem(m,reason,{node:owner,requested,startup:true});
+          return true;
+        }
+        if(L.pod(cfg.type)&&cfg.fit<cfg.initial&&owner===id){pool();return true;}
+        return false;
+      }
+      function outage(owner){
+        const cfg=nodes.get(owner),node=lookup.get(owner);
+        if(!cfg)return;
+        if(slotProblem(owner))return;
+        const local=r?.resources.workloads[owner]?.denied;
+        if(local)for(const [reason,attempt] of Object.entries(local))
+          machineProblem(machines.get(attempt.host),reason,attempt);
+        if(node.p.fault!=='off'&&node.p.fault)part('fault at down',owner);
+        for(const machine of cfg.hosts){
+          const m=machines.get(machine),s=runtime.get(machine),h=groups.get(m.group);
+          if(h?.down&&s?.crashes)env('down at',h);
+          if(s?.oom&&!cfg.dynamic&&!local?.oom)capacity(m,'ram',s.denied.oom?.node);
+          if(s?.blocked&&s.errors.files)capacity(m,'fd');
+          if(s?.blocked&&s.errors.storage)capacity(m,'disk');
+        }
+        if(!targets.length&&cfg.dynamic)env('min boot',cfg.h);
+      }
+      if(code.startsWith('machine.'))machineProblem(machines.get(v.host),code.slice(8));
+      else if(code.startsWith('goal.')){
+        const key=code.slice(5);goal(key);
+        if(key==='slo')goal('p95');
+        push(byMetric,key,v);
+      }else switch(code){
+        case 'graph.source':target('palette','','source');break;
+        case 'graph.detached':for(const owner of nodeIds)target('input',owner,'input');break;
+        case 'graph.output':target('output',id,'output');break;
+        case 'graph.weight':
+          for(const edge of edgeIds)link(edges.get(edge),'weight');
+          target('part',id,'policy');break;
+        case 'graph.keda':location();target('input',id,'input');break;
+        case 'rss':part('rss');break;
+        case 'isolated':case 'shared':
+          if(c.dynamic)env('units min'+(h.max<2?' max':''));
+          else{
+            if(p.copies>1)for(const owner of n.on||[])env('units',groups.get(owner));
+            part('copies');
+          }
+          location();if(g.isolate)goal('isolate');break;
+        case 'pods':pool();break;
+        case 'startup':{
+          if(slotProblem(id))break;
+          // A later allocation failure on a healthy sibling cannot explain
+          // the replicas that were excluded by the static placement plan.
+          const unavailable=c.slots.find(slot=>!c.usable.includes(slot));
+          const m=machines.get(unavailable?.host);
+          if(m){
+            const key=m.ram>m.spec.ram?'oom':m.vol>m.spec.storage*1024?'storage':'files';
+            const requested=key==='oom'?m.ram:key==='storage'?m.vol:m.fd;
+            machineProblem(m,key,{requested,startup:true});
+            v.evidence=m.label+' · '+v.evidence;
+          }
+          location();break;
+        }
+        case 'container':env('podRAM');memory(id);
+          v.evidence='单实例常驻 '+fmt(c.slots[0].ram)+' MiB > 上限 '+fmt(h.podRAM)+' MiB';break;
+        case 'period':env('period');flow(d.flow.mode==='trace'?'trace':'seconds');
+          v.evidence='每 '+h.period+' 秒采样，输入持续 '+d.flow.seconds+' 秒';break;
+        case 'concurrency':part('lanes');env('concurrency');break;
+        case 'scale':
+          if(L.pod(c.type)&&c.fit<c.max)pool();
+          else if(c.dynamic)env('boot min'+(L.pod(c.type)?' period':''));
+          else outage(id);
+          break;
+        case 'cold':env('min boot');break;
+        case 'lanes':part('lanes clients threads pool');break;
+        case 'payload':case 'fault.payload':payload();break;
+        case 'copies':{
+          const reasons=[];
+          if(t.voters>c.max){
+            part('voters copies');reasons.push('副本 '+t.voters+' > 实例 '+c.max);
+          }
+          if(n.type==='kafka'&&t.minISR>t.voters&&t.acks==='all'){
+            part('minISR voters acks');reasons.push('最小同步副本 '+t.minISR+' > 复制因子 '+t.voters);
+          }
+          v.evidence=reasons.join(' · ');break;
+        }
+        case 'rabbit':part('copies queueType');v.evidence='当前 '+p.copies+' 个成员，建议至少 3 个';break;
+        case 'deny':part('quota dataset policy');v.evidence='工作集 '+fmt(t.dataset)+' MiB > 上限 '+fmt(t.quota)+' MiB';break;
+        case 'cache':
+          part(n.type==='cdn'?'bypass hit':n.type==='memcached'&&t.maxItem&&(p.kb||a.stat.get(id).kb)>t.maxItem?
+            'maxItem kb hit':'quota dataset hit');
+          v.evidence='设定 '+fmt(p.hit)+'%，有效 '+fmt(L.hitRate(n,t,a.stat.get(id).kb))+'%';break;
+        case 'pages':part('heap voters');
+          for(const unit of v.lowHosts)env('ram',groups.get(machines.get(unit).group));
+          break;
+        case 'prefix':part('prefixes action');
+          v.evidence=fmt(a.peak*a.stat.get(id).ratio)+' / '+fmt((t.action==='get'?11000:3500)*t.prefixes)+' RPS（参考值）';break;
+        case 'spill':part('workMB sortMB scan');
+          v.evidence='每次排序 '+fmt(t.sortMB)+' MiB > work_mem '+fmt(t.workMB)+' MiB';break;
+        case 'replication':part('copies');break;
+        case 'intersection':part('readCL writeCL voters');if(g.strong)goal('strong');
+          v.evidence='R + W = '+L.required(n,t,'read')+' + '+L.required(n,t,'write')+' ≤ RF '+t.voters;break;
+        case 'strong':part('consistency');goal('strong');break;
+        case 'mongo':part('type');goal('strong');break;
+        case 'readBudget':part('rows itemKB keys consistency');
+          v.evidence='扫描 '+fmt(L.dynUnits(n,t,'scan'))+' > 单秒 '+fmt(3000*t.keys)+' 读单位';break;
+        case 'flush':part('flush write');if(g.durable)goal('durable');break;
+        case 'durable':
+          part(n.type==='sqlite'?'type':'copies voters acks minISR queueType majority');
+          if(n.type!=='sqlite'){
+            location();
+            v.evidence=fmt(c.fit)+' 个可启动实例 · '+new Set(c.usable.map(v=>v.host)).size+' 台主机'+(t.voters?' · '+t.voters+' 个副本':'');
+          }
+          goal('durable');break;
+        case 'ordered':case 'route':part('mode ordered consumers');goal('ordered');break;
+        case 'fault.full':part('queue');v.evidence='峰值等待 '+fmt(r.nodes[id].peakWait)+' 条，上限 '+fmt(p.queue)+' 条';
+          v.detail='等待队列拒绝了新调用。检查处理速度和到达峰值，增大队列可能延长等待。次数含重试。';break;
+        case 'fault.overflow':part('buffer consumers prefetch partitions');
+          v.evidence='未确认峰值 '+fmt(r.nodes[id].peakBuffer)+' / '+fmt(p.buffer)+' 条';break;
+        case 'fault.down':case 'fault.host':case 'fault.crash':
+          outage(id);if(!targets.length)location();break;
+        case 'fault.error':part('error');break;
+        case 'fault.limit':part('limit');v.evidence='每秒放行 '+fmt(p.limit)+' 次';break;
+        case 'fault.quota':quota();break;
+        case 'quorum':case 'fault.quorum':
+          part('voters minISR queueType copies readCL writeCL');location();break;
+        case 'fault.watermark':part('watermark');break;
+        case 'fault.timeout':env('timeout');part('ms');v.evidence='同步调用时限 '+fmt(h.timeout)+' 秒';break;
+        case 'fault.oom':case 'fault.files':case 'fault.storage':{
+          const key=code.slice(6);
+          const attempt=r.resources.workloads[id].denied[key];
+          const m=attempt?.host||c.hosts.find(x=>runtime.get(x)?.errors[key]&&!c.dynamic);
+          if(m)machineProblem(machines.get(m),key,attempt);
+          else if(key==='oom')memory(id,true);else part(key==='files'?'idle lanes':'volume');
+          break;
+        }
+        case 'backlog':part('consumers retries');flow('drain');break;
+        case 'network':{
+          const e=edges.get(id);outage(e.from);outage(e.to);
+          if(!targets.length){location(e.from);location(e.to);}
+          break;
+        }
+        case 'budget':{
+          goal('budget');
+          for(const group of groups.values()){
+            if(!L.metal(group.kind)||!(group.rate||g.hourly))continue;
+            env('units',group);
+            if(group.rate)env('rate',group);else goal('hourly');
+          }
+          for(const cfg of nodes.values()){
+            if(cfg.type==='private'&&g.hourly){goal('hourly');part('copies',cfg.id);}
+            if(!['lambda','run'].includes(cfg.type))continue;
+            if(cfg.h.rate&&r.resources.workloads[cfg.id].liveMs)env('rate',cfg.h);
+            if(cfg.h.perCall&&r.nodes[cfg.id].started)env('perCall',cfg.h);
+          }
+          const [cost,limit]=compareValues(report.amounts.amount,g.budget,6);
+          v.evidence='已知费用 ¥'+cost+' > ¥'+limit;push(byMetric,'budget',v);break;
+        }
+        case 'bound':{
+          const [peak,cap]=compareValues(a.peak,b.cap,1);
+          v.evidence='输入峰值 '+peak+' > 稳态上限 '+cap+' RPS';
+          push(byMetric,'capacity',v);
+          if(b.host){
+            const resource=({'共享 CPU':'cpu','共享磁盘':'io','共享网卡':'nic'})[b.kind];
+            if(resource)capacity(machines.get(b.host),resource);
+          } else if(edges.has(id)){link(edges.get(id),'mbps');link(edges.get(id),'kb');}
+          else if(b.kind==='入口限速')part('limit');
+          else if(b.kind==='读写带宽')part(p.scan?'scan readMB rows rowBytes':'readMB rows rowBytes');
+          else if(b.kind==='热点写入')part('hot write writeMs');
+          else if(b.kind==='分区消费'||b.kind==='确认窗口')part('partitions consumers prefetch buffer');
+          else if(b.kind==='容器 CPU')env(h.kind==='lambda'?'podRAM max':'podCPU max');
+          else if(b.kind==='函数请求率')env('max');
+          else if(b.kind==='服务配额')quota();
+          else {part('lanes copies');processing(id);if(c.dynamic)env('max');}
+          if(d.flow.mode==='trace')flow('trace');
+          else if(d.flow.mode!=='steady')flow('factor');
+          break;
+        }
+      }
+      if(!targets.length&&n)part(L.isSource(n)?'rps':'type');
+      for(const ref of targets){
+        if(['tune','part','place'].includes(ref.scope))nodeIds.add(ref.owner);
+      }
+      if(v.samples?.length>1)v.detail+=' 显示组内代表主机，其他机器的数值见单机明细。';
+      if(v.host&&!(v.samples?.length>1))push(byUnit,v.host,v);
+      if(unitOnly.has(v))continue;
+      for(const owner of nodeIds){
+        push(byNode,owner,v);
+      }
+      if(!v.host&&!hostIds.size)for(const owner of nodeIds)for(const key of lookup.get(owner).on||[])hostIds.add(key);
+      for(const owner of edgeIds)push(byEdge,owner,v);
+      for(const key of hostIds)push(byHost,key,v);
+      v.nodes=[...nodeIds];v.edges=[...edgeIds];v.groups=[...hostIds];
+    }
+    return {...report,issues:items,byNode,byEdge,byHost,byUnit,byMetric};
+  }
+  Object.assign(L,{diagnose,diagnosticName});
 })();
 
 /* Seeded, open-loop discrete-event simulation. One root owns one final result
@@ -2575,7 +3117,7 @@
           if(frame.lost)return;
           hw.closeFrame(frame);w.frames.delete(frame);
           observeLink(w,frame,now);
-          receive(target,size,settle,trace,span,preferred);
+          receive(target,size,settle,trace,span,preferred,w);
         });
       }
       if(targets.length===1&&targets[0].e.calls===1) return send(targets[0],done);
@@ -2816,11 +3358,12 @@
       while(s.waiting.size&&s.active.size<s.online*s.lanes)start(s,s.waiting.take());
       s.pumping=false;
     }
-    function receive(s,kb,done,trace,span,preferred) {
+    function receive(s,kb,done,trace,span,preferred,wire) {
       assert(++visits<=limits.visits,'处理次数达到浏览器保护上限，请减少输入。');
       countIn(s);
       if(!canReceive(s))return fail(s,'down',done,span);
       const why=hw.traffic(s,kb)||hw.onDemand(s);
+      if(why==='payload')wire.rejectedKB=Math.max(wire.rejectedKB||0,kb);
       if(why)return fail(s,why,done,span);
       if(s.p.limit>0){
         const sec=Math.floor(now/1000);
@@ -2969,7 +3512,7 @@
     const links={};
     for(const [id,w] of wires){
       for(const frame of w.frames)observeLink(w,frame,observedMs);
-      links[id]={count:w.count,bytes:w.bytes,interrupted:w.interrupted,
+      links[id]={count:w.count,bytes:w.bytes,interrupted:w.interrupted,rejectedKB:w.rejectedKB||0,
         meanWait:w.count?w.wait/w.count:0,peak:w.peak,transmit:w.transmit};
     }
     latencies.sort((x,y)=>x-y);

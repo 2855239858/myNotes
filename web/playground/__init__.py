@@ -19,18 +19,18 @@ def read(name):
 
 def assets():
     yield 'simulation.js', '\n'.join(read(name+'.js') for name in (
-        'model','traits','deployment','hardware','activities','experiments','decisions','engine'))
+        'model','traits','deployment','hardware','activities','experiments','decisions','diagnostics','engine'))
     cases = json.loads(read('cases.json'))
     index = [{'title':item['title'], 'question':item['tryIt']} for item in cases]
     modules = ('icons', 'state', 'canvas', 'fields', 'monitor', 'dialogs', 'trials', 'trace',
-               'selection', 'placement', 'calibrate', 'overview', 'views', 'app')
+               'selection', 'placement', 'calibrate', 'overview', 'views', 'hints', 'app')
     studio = 'const studyCases='+json.dumps(index,ensure_ascii=False)+';\n'
     for key, name in [('technology','technology.json'),('sqlSamples','sql-samples.json'),
                       ('serviceSample','service-sample.json')]:
         studio += 'const '+key+'='+json.dumps(json.loads(read(name)),ensure_ascii=False,separators=(',',':'))+';\n'
     studio += '\n'.join(read(name+'.js') for name in modules)
     yield 'studio.js', "(() => {\n'use strict';\nconst L=globalThis.DesignLab;\n"+studio+"\n})();\n"
-    yield 'studio.css', read('studio.css')+'\n'+read('deployment.css')
+    yield 'studio.css', '\n'.join(read(f) for f in ('studio.css','deployment.css','hints.css'))
     for filename in ('research.css', 'research.js'):
         yield filename, read(filename)
 

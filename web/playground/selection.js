@@ -37,13 +37,34 @@ function tuneFields(n) {
     common.map(row).join('')+tip(methodLink('资源计算与实测样本'))+
     `<button class="slim" data-place="${n.id}">${icon('server')}管理部署</button>`);
 }
+function checkTuning(el){
+  const n=getNode(el.dataset.for);
+  if(!n||el.type!=='number')return;
+  const cfg={...L.tune(n),[el.dataset.tune]:el.valueAsNumber};
+  const problem=L.tuningConflict(n,cfg);
+  for(const input of fields.querySelectorAll('[data-tune][aria-invalid]')){
+    input.removeAttribute('aria-invalid');input.removeAttribute('aria-errormessage');
+  }
+  $('#tune-error')?.remove();
+  if(problem||!el.validity.valid||el.value===''){
+    const note=document.createElement('p');
+    note.id='tune-error';note.className='form-error';note.setAttribute('role','alert');
+    note.textContent=problem?.message||el.getAttribute('aria-label')+' 需填 '+el.min+' 至 '+el.max+(el.step==='1'?' 的整数。':' 的数值。');
+    for(const k of problem?.keys||[el.dataset.tune]){
+      const input=fields.querySelector('[data-tune="'+k+'"]');
+      input.setAttribute('aria-invalid','true');input.setAttribute('aria-errormessage',note.id);
+    }
+    el.closest('label').after(note);
+    return note.textContent;
+  }
+}
 function setTuning(el){
   const {tune:key,for:id}=el.dataset,n=getNode(id),v=el.type==='number'?el.valueAsNumber:el.value;
   if(!n)return;
-  const f=L.fields(n)[key];
-  if(!el.checkValidity()||el.value===''){
-    toast(f.name+' 允许范围为 '+f.min+' 至 '+f.max+(f.integer?'，请填整数。':'。'),true);
-    el.value=L.tune(n)[key];return;
+  const error=checkTuning(el);
+  if(error){
+    toast(error+' 已还原。',true);
+    el.value=L.tune(n)[key];checkTuning(el);return;
   }
   edit(d=>{
     const node=d.nodes.find(x=>x.id===id);
@@ -77,6 +98,7 @@ function initSelection(){
   });
   for(const evt of ['dragstart','pointerdown'])lib.addEventListener(evt,hidePeek);
   $('.palette-scroll').addEventListener('scroll',hidePeek);
+  fields.addEventListener('input',e=>{if(e.target.dataset.tune)checkTuning(e.target);});
   fields.addEventListener('change',e=>{if(e.target.dataset.tune)setTuning(e.target);});
 }
 function historical(left,right){
@@ -123,6 +145,25 @@ function tweakTable(ns,types,heading){
   return `<div class="tweak-table">${table(heading,[...basics,...rows])}</div>`;
 }
 const tweakHint=()=>'<div id="trial-issue" role="alert" class="form-error"></div>';
+function trialBase(pair){
+  if(pair.id)return design;
+  const d=L.reference(pair.left);
+  if(design.goals)d.goals={...design.goals};
+  return d;
+}
+function markTrialSettings(pair){
+  if(!hintsOn)return;
+  const slot=pair.id||'nt',base=trialBase(pair);
+  const items=[pair.left,pair.right].flatMap(variant=>{
+    const d=L.variantFor(base,slot,variant,pair.changes);
+    const report=L.diagnose(d,L.analyze(d),null);
+    return (report.byNode.get(slot)||[]).map(v=>({...v,variant}));
+  });
+  markControls($('#tech-results .tweak-table'),items,(v,el)=>{
+    const {tweak,section,variant}=el.dataset;
+    return variant===v.variant&&matchesField(v,section==='p'?'part':'tune',slot,tweak);
+  });
+}
 function promptActions(types){
   return `<div class="compare-cta"><button data-topic="params" class="plain">${icon('sliders')}调整两列参数</button>
      <button data-reset-pair class="plain">恢复参数</button></div>`;
@@ -175,18 +216,20 @@ function showTechnology(left,id='',right='',topic='decision',practice=false){
     }else if(pair.topic==='references'){
       body.innerHTML=duo(sourceList)+`<p>上面是技术文档与参考实现。每种部署的官方约束、模型简化与本机测量见${methodLink()}。</p>`;
     }else{
-      const options=placed.map(n=>[n.id,n.name===L.catalog[n.type].title?n.name:n.name+' · '+L.catalog[n.type].title]);
+      const options=placed.map(n=>[n.id,hintName(n)+(n.name===L.catalog[n.type].title?'':' · '+L.catalog[n.type].title)]);
       body.innerHTML=`<div class="test-choice"><label>试跑位置 <select id="trial-slot" aria-label="试跑位置">
         ${chooser([...options,['','独立样例 · 12 秒']],pair.id)}</select></label>
         <span>${pair.id?'沿用当前拓扑、流量和随机种子':'等间隔 · 500 → 1,500 → 500 RPS'}</span></div><div id="tech-results" aria-live="polite"></div>`;
       const host=$('#tech-results');
-      const base=pair.id?design:L.reference(pair.left),slot=pair.id||'nt';
+      const base=trialBase(pair),slot=pair.id||'nt';
       const ns=types.map(type=>L.variantFor(base,slot,type,pair.changes).nodes.find(v=>v.id===slot));
       const intro=`<p class="comparison-note">试跑保留输入与手动修改的共用参数。两列可以分别调整。${pair.id?'点「应用」后才会替换画布节点。':'点「添加」会把该列作为新组件放到画布上，原节点保持不变。'}${ns.some(n=>getNode(pair.id)?.on?.length&&!n.on?.length)?'有方案无法使用原部署，将转至默认环境。':''}${ns.some(n=>n.type==='sqlite')?'SQLite 样本为特定内存表，请按数据量重测。':''}</p>`;
       if(pair.topic==='params'){
         const heading=['参数',...types.map(type=>L.catalog[type].title)];
-        host.innerHTML=intro+scenarioAction(types)+tweakHint()+tweakTable(ns,types,heading)+`<p>点参数名称展开计算口径。横线表示模型没有相应设置。处理耗时为场景输入，不能用于产品排名。部署策略可能进一步限制实际并发或覆盖实例数。</p>`+
+        const tip=hintsOn?'<p class="trial-tip">两列分别检查配置。点选标记的参数可查看原因，实际运行表现请用相同流量试跑。</p>':'';
+        host.innerHTML=intro+scenarioAction(types)+tweakHint()+tip+tweakTable(ns,types,heading)+`<p>点参数名称展开计算口径。横线表示模型没有相应设置。处理耗时为场景输入，不能用于产品排名。部署策略可能进一步限制实际并发或覆盖实例数。</p>`+
           `<div class="compare-cta"><button class="solid" data-topic="measure">${icon('play')}用相同流量试跑</button><button class="plain" data-reset-pair>恢复参数</button></div>`;
+        markTrialSettings(pair);
       }else{
         host.innerHTML='<p>正在用相同流量运行两个方案…</p>';
         runJob('technologies',pair,rows=>{
@@ -209,9 +252,10 @@ function showTechnology(left,id='',right='',topic='decision',practice=false){
       const message=$('#trial-issue');
       try{
         if(!el.checkValidity())throw Error(el.getAttribute('aria-label')+' 请输入 '+el.min+' 到 '+el.max+' 的有效值。');
-        const d=techPair.id?design:L.reference(techPair.left);
+        const d=trialBase(techPair);
         L.variantFor(d,techPair.id||'nt',type,next);
         techPair.changes=next;techPair.exercise=false;
+        markTrialSettings(techPair);
         const button=$('.tech-header [data-use="'+type+'"]');
         if(techPair.id){button.disabled=false;button.innerHTML=icon('check')+'应用';}
         message.textContent='';
@@ -265,7 +309,7 @@ function pairScores(rows){
     ['失败或未完成',...calc(v=>percent(v.loss,2))],
     ['按时成功',...calc(v=>v.timely==null?'—':percent(v.timely,2))],
     ['理想上限 / RPS',...calc(v=>pretty(v.cap))],
-    ['限制因素',...calc(v=>esc(v.blocking))],
+    ...(hintsOn?[['限制因素',...calc(v=>esc(v.blocking))]]:[]),
     ['此处到达 / 本地失败',...calc(v=>pretty(v.arrived)+' / '+pretty(v.dropped))],
     ['单实例内存峰值（含常驻）',...calc(v=>v.mem?pretty(v.mem,3)+' MiB':'—')]
   ];
@@ -280,7 +324,7 @@ function pairScores(rows){
       ['所在主机期末占用空间',...machine(v=>mib(v.volume))]);
   }
   if(rows.some(v=>v.knownCost!=null))results.push(['系统已知成本',...calc(v=>v.knownCost==null?'未定价':'¥'+pretty(v.knownCost,5)+(v.partial?' · 部分':''))]);
-  const notices=rows.map(v=>v.error||v.issues.slice(0,3).join('、'));
+  const notices=rows.map(v=>v.error||(hintsOn?v.issues.slice(0,3).join('、'):''));
   const deadline=rows.find(v=>v.deadline)?.deadline;
   return `<p>统计入口到必需分支完成的表现。两列均为教学模拟。${deadline?'按时成功要求在 '+timeText(deadline)+' 内返回成功。':''}</p>`+
     table(headings,results)+(rows.some(v=>v.hosts)?'<p class="tip">组件读写量与 CPU 时间跨实例累计。主机占用包含其他同机组件，空间在观察结束时统计。自动独占会根据配置估算规格，公平比较时可先绑定相同主机。</p>':'')+

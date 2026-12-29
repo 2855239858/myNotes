@@ -15,6 +15,12 @@
     <button class="plain" data-view="map" aria-pressed="true"><i data-icon="layout"></i>拓扑</button>
     <button class="plain" data-view="deploy" aria-pressed="false"><i data-icon="server"></i>部署</button>
     <button class="plain" data-view="overview" aria-pressed="false"><i data-icon="dashboard"></i>总览</button>
+    <div class="hint-tools">
+      <button class="plain" id="hint-switch" type="button" role="switch" aria-label="诊断提醒" aria-checked="true">
+        <span class="switch-track" aria-hidden="true"></span><span id="hint-mode">提醒</span>
+      </button>
+      <button class="plain" type="button" id="hint-count" hidden></button>
+    </div>
   </nav>
   <div class="head-actions">
     <button class="plain search-open" aria-label="搜索全站笔记" title="搜索全站笔记  /" hidden><i data-icon="search"></i></button>

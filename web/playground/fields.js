@@ -213,6 +213,7 @@ function renderFields(reset=false) {
   }
   fields.innerHTML=tab==='flow'?flowFields():n?nodeFields(n):e?edgeFields(e):
     `<div class="pick-hint">${icon('cursor')}<h3>选择组件或连线</h3><p>选中后可调整处理方式、数据流与故障。</p><button data-tab="flow">设置输入流量</button></div>`;
+  paintInspector();
   if(fields.dataset.key===key&&!reset) {
     for(const item of fields.querySelectorAll('details[data-fold]')) if(item.dataset.fold in folds)item.open=folds[item.dataset.fold];
     fields.scrollTop=prev;

@@ -105,32 +105,42 @@ function hostForm(kind,id,node){
   openSheet('host',(old?'编辑':'新建')+' · '+L.platforms[kind][0],
     `<form id="host-form"><div class="env-summary">${icon(L.platforms[kind][1])}<span>${L.platforms[kind][2]} ${n?'保存后移入「'+esc(n.name)+'」。':''}</span></div>
       <label class="env-name">名称 <input type="text" name="name" maxlength="48" required value="${esc(h.name)}" aria-label="部署名称"></label>
+      <div class="form-error" role="alert" id="host-errors"></div>
+      <div class="form-findings" hidden></div>
       ${config}${autoscale}${outage}
       <details class="host-detail" ${h.rate||h.perCall?'open':''}><summary>成本假设 · 可选 ${icon('chevron')}</summary>
         <div class="form-grid">${items(cloud?'rate perCall':'rate')}</div><p>0 表示未填写。按输入的单价估算，不复刻云厂商账单。</p></details>
-      <div class="sheet-buttons"><div class="form-error" role="alert"></div>${old?`<button class="plain danger-link" type="button" data-remove-env="${id}">${icon('trash')}删除</button>`:`<button class="plain" type="button" data-create-env="${node||''}">改选环境</button>`}
+      <div class="sheet-buttons">${old?`<button class="plain danger-link" type="button" data-remove-env="${id}">${icon('trash')}删除</button>`:`<button class="plain" type="button" data-create-env="${node||''}">改选环境</button>`}
         <span>${methodLink('参数依据',physical?'hardware':'scaling')}</span><button class="solid" id="submit-env" type="submit">${old?'保存配置':n?'创建并移入':'创建环境'}</button></div>
     </form>`,true);
   const form=$('#host-form');
+  function previewHost(submit=false){
+    const data=new FormData(form),next=clone(design),draft={...h};
+    for(const [key,v] of data)draft[key]=key==='name'?v.trim():Number(v);
+    if(old)next.hosts[next.hosts.findIndex(v=>v.id===id)]=draft;
+    else (next.hosts??=[]).push(draft);
+    if(n)next.nodes.find(v=>v.id===n.id).on=[draft.id];
+    if(checkHostForm(form,draft,next,submit))return next;
+  }
+  form.oninput=()=>{previewHost();keepFormFocusVisible(form);};
+  form.onfocusin=()=>keepFormFocusVisible(form);
+  previewHost();
   form.onclick=e=>{
     const btn=e.target.closest('[data-shape]');if(!btn)return;
     const [,cores,ram,nic,diskMB]=L.shapes[btn.dataset.shape];
     for(const [key,v] of Object.entries({cores,ram,nic,diskMB,iops:3000}))form.elements.namedItem(key).value=v;
     for(const v of form.querySelectorAll('[data-shape]'))v.setAttribute('aria-pressed',String(v===btn));
+    previewHost();
   };
   form.onsubmit=e=>{
     e.preventDefault();
-    const data=new FormData(form),next=clone(design);
-    for(const [key,v] of data)h[key]=key==='name'?v.trim():Number(v);
+    const next=previewHost(true);
+    if(!next)return;
     try {
-      h=L.validHost(h);
-      if(old)next.hosts[next.hosts.findIndex(v=>v.id===id)]=h;
-      else (next.hosts??=[]).push(h);
-      if(n)next.nodes.find(v=>v.id===n.id).on=[h.id];
       L.validate(next);
       if(change(next)){
         closeSheet();changeSurface('deploy');revealHost(h.id);
-        toast(h.name+' 已保存，可撤销');
+        toast(hostById(h.id).name+' 已保存，可撤销');
       }
     }catch(err){form.querySelector('.form-error').textContent=err.message;}
   };
@@ -168,6 +178,7 @@ function placementDialog(id){
     <button type="button" class="slim" data-create-env="${id}">${icon('plus')} 新建服务器或托管环境</button>
     <div id="place-count">${formNumber('copies','固定实例数','个',n.p.copies,L.ranges.copies)}</div>
     <div class="assignment-preview"></div>
+    <div class="form-findings" hidden></div>
     <div class="sheet-buttons"><button class="plain" type="button" data-view="deploy">${icon('server')}部署全图</button>
       <button class="solid" id="place-save">应用部署</button></div></form>`);
   const form=$('#place-form'),all=[...form.querySelectorAll('[name=place]')],count=form.elements.namedItem('copies');
@@ -183,14 +194,29 @@ function placementDialog(id){
       for(const t of all)if(t!==el&&(!el.value||!t.value||el.dataset.modeHost!=='server'||t.dataset.modeHost!=='server'))t.checked=false;
     }
     if(!all.some(t=>t.checked))all[0].checked=true;
+    const dynamic=all.some(t=>t.checked&&t.value&&t.dataset.modeHost!=='server');
+    $('#place-count').hidden=dynamic;count.disabled=dynamic;
+    if(dynamic)count.value=n.p.copies;
+    const notes=form.querySelector('.form-findings');
+    for(const el of form.querySelectorAll('[data-signal]'))delete el.dataset.signal;
+    notes.hidden=true;notes.replaceChildren();
     if(!count.validity.valid)return;
-    const d=L.validate(next()),plan=L.analyze(d).plan,c=plan.nodes.get(id);
-    $('#place-count').hidden=c.dynamic;
+    const d=L.validate(next()),a=L.analyze(d),plan=a.plan,c=plan.nodes.get(id);
     $('.assignment-preview').innerHTML=c.dynamic?
       `${icon(L.platforms[c.type][1])} ${esc(c.h.name)} · ${c.initial}–${c.max} 个实例，${L.pod(c.type)?'最多可调度 '+c.fit+' 个 Pod':'底层机器由平台管理'}。`:
       `${stackMachines(c.count,new Set(c.hosts.map(host=>shapeKey(plan.machines.get(host).spec))).size)}
       ${c.initial} 实例 · ${c.count} 台主机
       <small>${[...new Set(c.hosts.map(host=>shapeText(plan.machines.get(host).spec)))].join('　/　')}</small>`;
+    if(!hintsOn)return;
+    const items=reminders(L.diagnose(d,a,null).byNode.get(id)).filter(v=>
+      ['pods','startup','container','shared','isolated','copies','rabbit','graph.keda','period','replication'].includes(v.code)||
+      v.code.startsWith('machine.'));
+    if(!items.length)return;
+    for(const check of all)if(check.checked&&items.some(v=>!v.groups.length||v.groups.includes(check.value)))
+      check.closest('label').dataset.signal=priority(items);
+    if(items.some(v=>matchesField(v,'part',id,'copies')))count.dataset.signal=priority(items);
+    notes.hidden=false;
+    notes.innerHTML=items.slice(0,3).map(v=>`<div data-signal="${v.level}">${icon('warning')}<span>${esc(hintMessage(v))}</span></div>`).join('');
   }
   form.oninput=refresh;refresh();
   form.onsubmit=e=>{
@@ -223,18 +249,22 @@ function resourceMeters(machines,summary=false) {
   if(!machines.length)return '';
   const pick=(fn)=>Math.max(...machines.map(fn));
   const values=[
-    ['CPU',pick(m=>m.peak.cpu)],
-    ['内存',pick(m=>m.peak.mem/m.limit.ram)],
-    ['磁盘 I/O',pick(m=>m.peak.io)],
-    ['网卡',pick(m=>Math.max(m.peak.rx,m.peak.tx))],
-    ['已用空间',pick(m=>m.peak.volume/m.limit.storage)],
-    ['文件句柄',pick(m=>m.peak.files/m.limit.files)]
+    ['CPU',pick(m=>m.peak.cpu),'cpu'],
+    ['内存',pick(m=>m.peak.mem/m.limit.ram),'ram'],
+    ['磁盘 I/O',pick(m=>m.peak.io),'io'],
+    ['网卡',pick(m=>Math.max(m.peak.rx,m.peak.tx)),'nic'],
+    ['已用空间',pick(m=>m.peak.volume/m.limit.storage),'disk'],
+    ['文件句柄',pick(m=>m.peak.files/m.limit.files),'fd']
   ];
   const nic=machines.some(m=>m.limit.net);
-  return `<div class="resource-meters">${values.slice(0,summary?4:6).map(([label,v])=>
-    `<span class="resource-meter ${v>=.97?'critical':v>=.8?'high':''}">
-      <span>${label}<b>${label==='网卡'&&!nic?'未建模':percent(v*100,1)}</b></span>
-      <i><i style="width:${pctWidth(v)}"></i></i></span>`).join('')}</div>`;
+  const issues=reminders([...new Set(machines.flatMap(m=>inspection().byUnit.get(m.id)||[]))]);
+  return `<div class="resource-meters">${values.map(([label,v,key],index)=>{
+    const flags=issues.filter(i=>i.meter===key);
+    if(summary&&index>=4&&!flags.length)return '';
+    return `<span class="resource-meter" data-meter="${key}"${summaryMark(flags)}>
+      <span>${label}<b>${flags.length?icon('warning'):''}${key==='nic'&&!nic?'未建模':percent(v*100,1)}</b></span>
+      <i><i style="width:${pctWidth(v)}"></i></i></span>`;
+  }).join('')}</div>`;
 }
 function workloadCount(n) {
   const c=analysis.plan.nodes.get(n.id),w=result?.resources.workloads[n.id];
@@ -245,7 +275,8 @@ function workloadChip(n,extra='',placement=false){
   const c=analysis.plan.nodes.get(n.id),w=result?.resources.workloads[n.id],num=workloadCount(n);
   const text=c.dynamic?c.initial+'–'+c.max+' 实例'+(w?' · 峰值 '+num:''):num+' 实例 · '+c.count+' 台';
   const place=placement?': '+(n.on?.length>1?'多个位置':placementTitle(c)):'';
-  return `<button class="work-chip" draggable="true" data-workload="${n.id}" data-place="${n.id}" title="拖动或点选部署 · ${esc(n.name+place)}">
+  const issues=reminders(inspection().byNode.get(n.id));
+  return `<button class="work-chip" draggable="true" data-workload="${n.id}" data-place="${n.id}" ${issues.length?summaryMark(issues):'title="拖动或点选部署 · '+esc(n.name+place)+'"'}>
     ${stackedPart(n,num)}<span><b>${esc(n.name)}</b><small>${esc(extra||text)}</small></span><i class="grip"></i></button>`;
 }
 function deploymentShelf(){
@@ -268,25 +299,32 @@ function revealHost(id){
   requestAnimationFrame(()=>{
     const el=Array.from(document.querySelectorAll('[data-drop-env]')).find(v=>v.dataset.dropEnv===id);
     el?.scrollIntoView({block:'nearest'});
+    el?.querySelector('[data-edit-env]')?.focus({preventScroll:true});
   });
 }
-function allocationSummary(h,ns,ids) {
-  let tags=[];
-  if(L.metal(h.kind))tags.push(shapeText(h)+' / 台',pretty(h.diskMB)+' MiB/s',pretty(h.iops)+' IOPS',pretty(h.nic)+' Mbit/s');
-  if(h.kind!=='server')tags.push((h.kind==='lambda'?pretty(h.podRAM/1769,2):h.podCPU)+' 核 · '+mib(h.podRAM)+' / 实例',
-    h.min+'–'+h.max+' 实例 / 组件',h.kind==='keda'?'每 '+h.period+' s 采样':h.kind==='lambda'?'同步调用':h.target+'% 目标');
-  if(h.down&&L.metal(h.kind))tags.push(h.at+' s 起停机 '+h.down+' s');
-  const plan=analysis.plan;
-  const ms=ids.map(id=>plan.machines.get(id));
-  const over=ms.filter(m=>m.ram>m.spec.ram||m.vol>m.spec.storage*1024||m.fd>m.spec.files);
-  let warnings=[];
-  if(over.length)warnings.push(over.length+' 台无法启动');
-  const hosts=hostStats(ids),oom=hosts.reduce((n,m)=>n+m.oom,0);
-  if(oom)warnings.push('OOM '+oom+' 次');
-  if(L.pod(h.kind)&&ns.some(n=>plan.nodes.get(n.id).fit<h.max))warnings.push('节点池限制扩容');
-  if(h.kind==='server'&&ms.some(m=>new Set(m.members.map(v=>v.id)).size<m.members.length))warnings.push('多实例同机');
-  return `<div class="spec-line">${tags.map(t=>'<span>'+esc(t)+'</span>').join('')}</div>
-    ${warnings.length?`<div class="host-warning">${icon('warning')}${warnings.join(' · ')}</div>`:''}`;
+function allocationSummary(h) {
+  const list=reminders(inspection().byHost.get(h.id)),tags=[];
+  const tag=(keys,label)=>{
+    const fields=keys.split(' '),issues=list.filter(v=>fields.some(key=>matchesField(v,'host',h.id,key)));
+    const key=fields.find(k=>issues.some(v=>matchesField(v,'host',h.id,k)));
+    tags.push(issues.length?`<button class="plain spec-target" data-locate="host/${h.id}/${key}"${summaryMark(issues)}>${icon('warning')}${esc(label)}</button>`:'<span>'+esc(label)+'</span>');
+  };
+  if(L.metal(h.kind)){
+    tag('units',h.units+' 台');tag('cores',pretty(h.cores)+' 核 / 台');tag('ram reserve',mib(h.ram)+' / 台');
+    tag('diskMB',pretty(h.diskMB)+' MiB/s');tag('iops',pretty(h.iops)+' IOPS');tag('nic',pretty(h.nic)+' Mbit/s');
+    for(const key of ['files','storage'])if(list.some(v=>matchesField(v,'host',h.id,key)))tag(key,pretty(h[key],3)+(key==='files'?' 句柄':' GiB 磁盘'));
+  }
+  if(h.kind!=='server'){
+    if(h.kind==='lambda')tag('podRAM',pretty(h.podRAM/1769,2)+' 核 / 实例');
+    else tag('podCPU',pretty(h.podCPU,2)+' 核 / 实例');
+    tag('podRAM',mib(h.podRAM)+' / 实例');
+    tag('max min',h.min+'–'+h.max+' 实例 / 组件');
+    if(h.kind!=='lambda')tag('period','每 '+h.period+' s 采样');
+    if(h.kind!=='keda'&&h.kind!=='lambda')tag('target',h.target+'% 目标');
+    if(!L.metal(h.kind))tag('timeout','超时 '+h.timeout+' s');
+  }
+  if(h.down&&L.metal(h.kind))tag('down at',h.at+' s 起停机 '+h.down+' s');
+  return '<div class="spec-line">'+tags.join('')+'</div>'+reminderStrip(list,'host/'+h.id);
 }
 function groupCard(h){
   const ns=design.nodes.filter(n=>n.on?.includes(h.id));
@@ -305,7 +343,7 @@ function groupCard(h){
       <div><h3>${esc(h.name)}</h3><small>${L.platforms[h.kind][0]} · ${physical?h.units+' 台':'托管执行环境'}</small></div>
       <button class="plain" data-edit-env="${h.id}" aria-label="编辑 ${esc(h.name)}">${icon('sliders')}配置</button>
     </div>
-    ${allocationSummary(h,ns,ids)}
+    ${allocationSummary(h)}
     <div class="drop-tray">${cards||`<p>${icon('plus')}拖入组件，或点这里选择</p>`}
       <button class="add-here plain" data-enroll="${h.id}" aria-label="给 ${esc(h.name)} 添加组件">${icon('plus')}</button></div>
     ${reports.length?resourceMeters(reports,true):''}
@@ -321,12 +359,13 @@ function autoRow(n){
   return `<div class="auto-item">
     ${workloadChip(n)}
     <div class="auto-spec">${stackMachines(c.count,1,c.type)}<span>${esc(status)}<small>${c.dynamic?'平台管理底层主机':'每台磁盘 '+mib(first.spec.storage*1024)+' · '+pretty(first.spec.diskMB)+' MiB/s'}</small></span></div>
-    <div>${resourceMeters(stat,true)}</div>
+    <div>${resourceMeters(stat,true)}${reminderStrip(inspection().byNode.get(n.id),'node/'+n.id)}</div>
     <button class="plain" data-resources="${n.id}" aria-label="查看 ${esc(n.name)} 资源">${icon('pulse')} 明细 ${icon('next')}</button>
   </div>`;
 }
 function renderDeployment(){
   const panel=$('#deployment'),hosts=design.hosts||[];
+  const editing=document.activeElement?.dataset.editEnv;
   const auto=design.nodes.filter(n=>!n.on?.length&&!L.isSource(n)&&!L.managed.has(n.type));
   const more=$('#more-parts')?.open,scroll=$('.deployment-shelf')?.scrollTop||0,board=$('.host-board')?.scrollTop||0;
   panel.innerHTML=deploymentShelf()+`<div class="host-board"><div class="board-wrap">
@@ -359,6 +398,7 @@ function renderDeployment(){
     </div></div>`;
   if(more)$('#more-parts').open=true;
   $('.deployment-shelf').scrollTop=scroll;$('.host-board').scrollTop=board;
+  if(editing)panel.querySelector('[data-edit-env="'+editing+'"]')?.focus({preventScroll:true});
 }
 function enroll(id){
   const h=hostById(id);if(!h)return;
@@ -379,8 +419,17 @@ function enroll(id){
 function initPlacement(){
   const root=$('#deployment');
   let active=null;
+  function incompatible(target){
+    const h=hostById(target.dataset.dropEnv);
+    if(!h||!active)return '';
+    const n=active.id?getNode(active.id):L.makeNode('test',active.type,0,0);
+    const why=L.hostReason(n,h);
+    return why?'「'+n.name+'」不能放在「'+h.name+'」。'+why:'';
+  }
   function clear(){
-    for(const el of root.querySelectorAll('.drop-ready'))el.classList.remove('drop-ready');
+    for(const el of root.querySelectorAll('.drop-ready')){
+      el.classList.remove('drop-ready');el.removeAttribute('data-rejected');
+    }
   }
   root.addEventListener('dragstart',e=>{
     const el=e.target.closest('[data-workload],[data-create-part]');
@@ -391,16 +440,32 @@ function initPlacement(){
   });
   root.addEventListener('dragend',()=>{active=null;clear();});
   root.addEventListener('dragover',e=>{
-    const el=e.target.closest('[data-drop-env]');if(!active||!el)return;
+    if(!active)return;
+    const el=e.target.closest('[data-drop-env]');
+    if(!el){clear();return;}
     e.preventDefault();e.dataTransfer.dropEffect=active.id?'move':'copy';
-    if(!el.classList.contains('drop-ready')){clear();el.classList.add('drop-ready');}
+    if(!el.classList.contains('drop-ready')){
+      clear();el.classList.add('drop-ready');
+      const why=incompatible(el);
+      if(hintsOn&&why)el.dataset.rejected=why;
+    }
   });
   root.addEventListener('dragleave',e=>{if(!root.contains(e.relatedTarget))clear();});
   root.addEventListener('drop',e=>{
     const el=e.target.closest('[data-drop-env]');
     if(!active||!el)return;
     e.preventDefault();clear();
+    const why=incompatible(el);
     const info=active;active=null;
+    if(why){
+      root.querySelector('.rejected-note')?.remove();
+      const box=document.createElement('div');
+      box.className='rejected-note';box.setAttribute('role','alert');
+      box.innerHTML=icon('warning')+'<span>'+esc(why)+'</span><button type="button" class="plain" aria-label="关闭部署提示">'+icon('close')+'</button>';
+      box.querySelector('button').onclick=()=>box.remove();
+      el.querySelector('.drop-tray').before(box);
+      box.scrollIntoView({block:'nearest'});return;
+    }
     const id=el.dataset.dropEnv;
     if(info.id)placeOn(info.id,id,e.shiftKey);
     else if(info.type)addComponent(info.type,null,null,id);

@@ -204,8 +204,14 @@
       clean[key]=value;
     }
     const v=tune({...n,tune:clean});
-    if(n.type==='minio')L.assert(v.parity*2<=v.drives,'校验分片数不能超过纠删组盘数的一半');
+    const problem=tuningConflict(n,v);
+    L.assert(!problem,problem?.message);
     return clean;
+  }
+  function tuningConflict(n,v){
+    if(n.type==='minio'&&v.parity*2>v.drives)return {keys:['parity','drives'],
+      message:'纠删组有 '+v.drives+' 块盘，最多允许 '+Math.floor(v.drives/2)+' 个校验分片，当前为 '+v.parity+' 个。'};
+    return null;
   }
 
   function inputKB(n,t=tune(n)) {
@@ -338,6 +344,6 @@
     if(n.type==='pubsub'&&t.ordered)cap=Math.min(cap,t.ordered);
     return cap;
   }
-  Object.assign(L,{managed,fields,tune,validateTuning,inputKB,inputDelay,hitRate,copiesFor,required,
+  Object.assign(L,{managed,fields,tune,validateTuning,tuningConflict,inputKB,inputDelay,hitRate,copiesFor,required,
     maxSlots,staticMemory,staticDisk,workMB,costExtra,storageRatio,opsFor,dynUnits,serviceLimit,fitsPayload,delivery});
 })();

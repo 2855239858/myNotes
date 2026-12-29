@@ -67,12 +67,11 @@ function nodeDetail(n) {
 function nodeHTML(n) {
   const {w,h}=size(),pos=point(n),p=n.p;
   const input=L.isSource(n)?'':`<button class="pin inlet" data-pin="in" aria-label="连入${esc(n.name)}" title="连接到此组件"></button>`;
-  const flag=analysis.bottleneck?.id===n.id&&!modelIssues.length?'瓶颈':null;
   return `<div class="block" data-node="${n.id}" style="left:${pos.x-w/2}px;top:${pos.y-h/2}px;width:${w}px;height:${h}px">
     <button class="node-face" title="${esc(n.name)} · ${esc(nodeDetail(n))} · ${esc(placementTitle(analysis.plan.nodes.get(n.id)))}">
       <span class="node-top">${stackedPart(n,analysis.plan.nodes.get(n.id).initial)}<span class="node-text"><strong>${esc(n.name)}</strong><small>${locationLabel(n)}</small></span></span>
       <span class="node-bottom"></span>
-      ${flag?`<span class="bottleneck" title="按理想稳态容量估计">${icon('bolt')} ${flag}</span>`:''}
+      <span class="bottleneck node-alert" hidden></span>
       ${p.fault&&p.fault!=='off'?`<span class="fault-tag" title="${L.faults[p.fault]}">${icon('warning')} ${p.at}s</span>`:''}
     </button>${input}
     <button class="pin outlet" data-pin="out" aria-label="从${esc(n.name)}连线" title="拖到下一个组件，或点此再点下游"></button>
@@ -93,8 +92,8 @@ function updateNodeMetrics() {
     }
     const value=t?t.usage:stat?.peakUsage;
     const isSource=L.isSource(n), offline=t&&!isSource&&!t.up;
-    const key=offline?'danger':value>=.97?'hot':value>=.8?'warm':'safe';
-    card.classList.toggle('offline',!!offline);
+    const key=!hintsOn?'safe':offline?'danger':value>=.97?'hot':value>=.8?'warm':'safe';
+    card.classList.toggle('offline',hintsOn&&!!offline);
     const bottom=card.querySelector('.node-bottom');
     bottom.className='node-bottom '+key;
     const rate=t?t.in:stat?stat.arrived/design.flow.seconds:analysis.stat.get(n.id).ratio*analysis.base;
@@ -148,12 +147,13 @@ function drawLinks() {
     const length=[...label].reduce((l,c)=>l+(c.charCodeAt(0)<128?6.7:11.5),0)+10;
     const title=esc(from.name+' → '+to.name+' · '+raw+' · '+L.outName(from,e)+'，点选编辑');
     const arrow=vertical?`M${b.x-3.5} ${b.y-6}l3.5 6 3.5-6`:`M${b.x-6} ${b.y-3.5}l6 3.5-6 3.5`;
-    return `<g data-edge="${e.id}" role="button" tabindex="0" aria-label="${title}" class="wire${analysis.bottleneck?.id===e.id?' bound':''}">
+    return `<g data-edge="${e.id}" role="button" tabindex="0" aria-label="${title}" class="wire${hintsOn&&analysis.bottleneck?.id===e.id?' bound':''}">
       <title>${title}</title><path class="wire-hit" d="${path}"/><path class="road" d="${path}"/><path class="arrowhead" d="${arrow}"/>
       <circle r="3.2" class="packet"><animateMotion dur="1.65s" repeatCount="indefinite" path="${path}"/></circle>
       <g transform="translate(${c.x},${c.y})" class="edge-word"><rect x="${-length/2}" y="-10" width="${length}" height="20" rx="5"/><text y="4" text-anchor="middle">${esc(label)}</text></g></g>`;
   }).join('');
   lines.innerHTML=markup+'<path class="guide" d=""/>';
+  paintGraph();
 }
 function highlight() {
   for(const card of cards.children) {

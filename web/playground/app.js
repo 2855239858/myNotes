@@ -111,7 +111,7 @@ function shortcuts(e) {
   if(k===' '&&!e.target.closest('button,summary,a')){e.preventDefault();spaceHeld=true;}
 }
 function initApp() {
-  syncIcons();initPalette();initFields();initCanvas();initMonitor();
+  syncIcons();initHints();initPalette();initFields();initCanvas();initMonitor();
   document.addEventListener('click',e=>{
     const button=e.target.closest('button');if(!button||button.disabled)return;
     const {action:key,example,tab:pane,pick,flowMode}=button.dataset;
@@ -139,7 +139,7 @@ function initApp() {
     if(e.target===sheet&&(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom))closeSheet();
   });
   $('#veil').onclick=hidePanels;
-  updateTop();save();drawCanvas();fitView();renderFields();initViews();
+  updateTop();save();drawCanvas();fitView();renderFields();updateHintCount();initViews();
   if(storageError)toast('无法读取本机草稿。请导出 JSON 保留设计。',true);
   else if(preview&&narrow.matches)toast('当前为示例副本。点右上角「···」可保存为草稿。');
   // An explicitly linked trial owns the worker until its sheet closes.

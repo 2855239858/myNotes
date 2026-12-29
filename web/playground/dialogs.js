@@ -39,6 +39,9 @@ function showRename(project) {
 }
 function showHelp() {
   openSheet('help','第一次使用',`<div class="guide-text">
+    <h3>先自己判断，再打开提醒核对</h3>
+    <p>顶部「提醒」旁的数字会列出本轮异常与风险。点击标记的参数名，页面会展开并定位对应设置。红色表示配置冲突、运行失败或目标未达成，橙色表示有待检查的限制。一次只改一个参数，用基线验证推测。</p>
+    <p>关掉提醒进入「练习」，仍可看原始数据、回放和测容量。输入无效、无法保存或无法开始模拟时，页面仍会说明原因。开关保存在当前浏览器，不会修改设计。</p>
     <h3>先试一个只改一处的实验</h3>
     <p>在「商品详情查询」中，缓存未命中才会查 MySQL。先保留基线，把全表扫描从 3% 改到 1%，再看 P95 和失败率。预测一下，只加商品服务的实例会有效吗？</p>
     <button class="solid" data-action="lesson">${icon('play')}载入实验并固定基线</button>
@@ -103,12 +106,14 @@ function showReport() {
     ${b.pending||!b.published?'':`<p>停发后 ${timeText(Math.max(0,b.last-flow.seconds*1000))}，已入队的后台消息全部结算。</p>`}</div>`:'';
   const rows=design.nodes.map(n=>{
     const s=r.nodes[n.id];
-    return [clickName(n.id,n.name),pretty(s.arrived),pretty(s.served),pretty(s.dropped),isNaN(s.peakUsage)||L.isSource(n)?'—':percent(s.peakUsage*100),
-      pretty(s.peakWait),timeText(s.meanWait),timeText(s.meanService)];
+    return [clickName(n.id,hintName(n)),pretty(s.arrived),pretty(s.served),reportValue(s.dropped,'本地失败',n.id,'fault'),
+      isNaN(s.peakUsage)||L.isSource(n)?'—':percent(s.peakUsage*100),
+      reportValue(s.peakWait,'峰值等待',n.id,'fault.full'),timeText(s.meanWait),timeText(s.meanService)];
   });
   const brokers=design.nodes.filter(L.isBroker).map(n=>{
     const s=r.nodes[n.id];
-    return [clickName(n.id,n.name),pretty(s.published),pretty(s.acked),pretty(s.depth),pretty(s.peakBuffer),pretty(s.retried),pretty(s.exhausted)];
+    return [clickName(n.id,hintName(n)),pretty(s.published),pretty(s.acked),reportValue(s.depth,'未确认',n.id,'backlog'),
+      reportValue(s.peakBuffer,'峰值未确认',n.id,'fault.overflow'),pretty(s.retried),reportValue(s.exhausted,'重试耗尽',n.id,'backlog')];
   });
   const detail=design.nodes.map(n=>{
     const s=r.nodes[n.id];
@@ -130,15 +135,15 @@ function showReport() {
   }).join('');
   const linkRows=design.edges.map(e=>{
     const s=r.links[e.id];
-    return [clickName(e.id,getNode(e.from).name+' → '+getNode(e.to).name),esc(L.outName(getNode(e.from),e)),pretty(s.count),
-      pretty(s.bytes/1048576,2),pretty(s.interrupted),timeText(s.meanWait),timeText(s.peak)];
+    return [clickName(e.id,edgeName(e)),esc(L.outName(getNode(e.from),e)),pretty(s.count),
+      pretty(s.bytes/1048576,2),reportValue(s.interrupted,'传输中断',e.id,'network'),timeText(s.meanWait),timeText(s.peak)];
   });
   openSheet('report','模拟报告 · '+design.name,`<div class="summary-strip">
     <span>发出 <b>${pretty(r.sent)}</b></span><span>成功 <b class="good">${pretty(r.ok)}</b></span>
     <span>失败 <b class="bad">${pretty(r.failed)}</b></span><span>截止未完成 <b>${pretty(r.open)}</b></span></div>
     <p>${L.modes[flow.mode]}输入 ${flow.seconds} 秒，输入期间成功 ${pretty(r.finished)}，停发后成功 ${pretty(r.ok-r.finished)}。${r.open?'再观察 '+flow.drain+' 秒仍有未完成请求。':'停发后 '+timeText(r.drainMs)+' 完成入口结算。'}</p>
     <p>成功请求的 P50 为 ${timeText(r.p50)}，P95 为 ${timeText(r.p95)}，P99 为 ${timeText(r.p99)}。最多同时有 ${pretty(r.openPeak)} 个入口请求未结算。</p>
-    ${asyncInfo}${diagnosis()}
+    ${asyncInfo}${hintsOn?diagnosis()+reminderStrip(inspection().issues,'all'):''}
     ${failures?'<h3>停机与恢复</h3><ul>'+failures+'</ul>'+tip('该合计包含在途消息与窗口内待发数据，同一请求可能在多个节点计入。流量持续时不一定归零。'):''}
     <h3>组件工作量</h3>
     ${table(['组件','到达','处理结束','本地失败','峰值占用','峰值等待','平均等待','平均处理'],rows)}
@@ -183,7 +188,7 @@ function showCapacity() {
   }
   const data=analysis.bounds.map(b=>[clickName(b.id,b.name),b.kind,pretty(b.ratio,4),pretty(b.local,1),pretty(b.cap,1)]);
   openSheet('capacity','容量测试',`<div class="capacity-start"><span>理想稳态上限</span><strong>${pretty(analysis.bottleneck.cap,0)} <small>RPS</small></strong>
-    <span>受限于 ${esc(analysis.bottleneck.name)} · ${analysis.bottleneck.kind}</span></div>
+    ${hintsOn?'<span>受限于 '+esc(analysis.bottleneck.name)+' · '+analysis.bottleneck.kind+'</span>':''}</div>
     <p>保留各入口比例和业务参数，切换为平稳流量并关闭计划故障。以总览中的目标为起点，寻找能通过的最高档位。调整下方目标仅影响容量测试。</p>
     <p class="tip">P95 只看成功响应。按时成功还要求全部发出请求中，有足够比例在同一时限内返回成功。填 0 可关闭这项检查。</p>
     ${hasAsync?'<p class="explain">P95 衡量入口响应。对入队就返回的分支，另算后台消息的重试耗尽和未确认比例。两个比例都要满足设定上限。</p>':''}
@@ -193,9 +198,9 @@ function showCapacity() {
     <label>最低按时成功 (%)<input type="number" name="slo" required min="0" max="100" step="any" value="${previousGoal.slo}"></label>
     <button type="submit" class="solid" id="sweep-go">${icon('play')}开始测试</button></form>
     <div id="sweep-result" role="status"></div><div id="sweep-table"></div>
-    <details class="capacity-list" open><summary>各处上限如何换算？${icon('chevron')}</summary>
+    ${hintsOn?`<details class="capacity-list" open><summary>各处上限如何换算？${icon('chevron')}</summary>
     ${table(['组件或连线','限制因素','每请求访问','本地上限 /s','入口上限 RPS'],data)}
-    ${tip('按每个入口请求预计触发的访问次数换算，取组件、连线和硬件的最低上限。共享主机已合计各组件的资源需求。该估计忽略随机排队、故障、重试和扩容滞后。')}</details>
+    ${tip('按每个入口请求预计触发的访问次数换算，取组件、连线和硬件的最低上限。共享主机已合计各组件的资源需求。该估计忽略随机排队、故障、重试和扩容滞后。')}</details>`:''}
     <p class="tip">有限样本和短时模拟用于比较方案，不能证明生产环境的最大请求量。<a href="system-design-research.html#calibration" target="_blank" rel="noopener">如何校准</a></p>`,true);
   const form=$('#sweep-form'),target=$('#sweep-result'),button=$('#sweep-go');
   form.onsubmit=e=>{
@@ -218,7 +223,9 @@ function showCapacity() {
     }
     button.dataset.running='true';button.innerHTML=icon('stop')+'停止';
     for(const input of form.querySelectorAll('input,select'))input.disabled=true;
-    $('.capacity-list').open=false;$('#sweep-table').innerHTML='';target.textContent='正在模拟各档流量…';
+    const list=$('.capacity-list');
+    if(list)list.open=false;
+    $('#sweep-table').innerHTML='';target.textContent='正在模拟各档流量…';
     runJob('sweep',previousGoal,r=>{
       reset();
       target.innerHTML=`<div class="explain"><h3>${r.low?'最高通过 '+pretty(r.low)+' RPS':'没有通过的测试档位'}</h3>

@@ -38,9 +38,9 @@ function showTrials(id=selected) {
         <strong>${r.value}${axis.unit}</strong>
         ${bar('throughput',pretty(r.throughput),r)}${bar('p95',timeText(r.p95),r)}
         ${bar('loss',percent(r.loss,2),r)}
-        <span class="trial-bound">${pretty(r.cap,1)}<small title="${esc(r.name+' · '+r.kind)}">${esc(r.name)}</small></span>
+        <span class="trial-bound">${pretty(r.cap,1)}${hintsOn?'<small title="'+esc(r.name+' · '+r.kind)+'">'+esc(r.name)+'</small>':''}</span>
         ${r.current?'<span class="trial-current">当前</span>':`<button type="button" class="plain" data-use="${i}" aria-label="应用 ${axis.title} ${r.value}${axis.unit}">应用</button>`}
-        <small>发出 ${pretty(r.sent)}　失败 ${pretty(r.failed)}　截止未完成 ${pretty(r.open)}　峰值未结算 ${pretty(r.peak)}　按时成功 ${pretty(r.timely)}${r.oom?'　OOM '+r.oom+' 次':''}　·　${esc(r.name)} ${r.kind}
+        <small>发出 ${pretty(r.sent)}　失败 ${pretty(r.failed)}　截止未完成 ${pretty(r.open)}　峰值未结算 ${pretty(r.peak)}　按时成功 ${pretty(r.timely)}${r.oom?'　OOM '+r.oom+' 次':''}${hintsOn?'　·　'+esc(r.name)+' '+r.kind:''}
         ${r.background.enabled?'<br>后台入队 '+pretty(r.background.published)+'　最高在途 '+pretty(r.background.peak)+'　最慢确认 '+(r.background.acked?timeText(r.background.worstDelay):'—')+'　重试耗尽 '+pretty(r.background.failed)+'　未确认 '+pretty(r.background.pending):''}</small>
       </div>`).join('');
   }

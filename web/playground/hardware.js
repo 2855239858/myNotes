@@ -26,20 +26,27 @@
     function observe(m) {
       peak(m,'mem',m.mem);peak(m,'files',m.files);peak(m,'volume',m.volume);
     }
-    function mark(m,reason){
+    // Remember the largest *attempt*, independently of the admitted peak.
+    // A refused allocation can leave the usage graph below 100%.
+    function mark(m,reason,requested,node,startup=false){
       m.errors[reason]=(m.errors[reason]||0)+1;
+      if(requested!=null&&requested>(m.denied[reason]?.requested??-1))
+        m.denied[reason]={requested,node:node?.n.id,startup};
+      if(node&&requested!=null&&requested>(node.denied[reason]?.requested??-1))
+        node.denied[reason]={requested,node:node.n.id,host:m.id,startup};
     }
     const dims=(m)=>({cpu:m.spec.cores,ram:m.spec.ram,storage:m.spec.storage*1024,
       files:m.spec.files,net:m.spec.nic,disk:m.spec.diskMB,iops:m.spec.iops});
     for(const m of machines.values()) {
-      Object.assign(m,{limit:dims(m),mem:m.ram,volume:m.vol,files:m.fd,peak:fresh(),errors:{},
+      Object.assign(m,{limit:dims(m),mem:m.ram,volume:m.vol,files:m.fd,peak:fresh(),errors:{},denied:{},
         diskFree:0,tx:[],rx:[],series:[],timeline:[],offline:false,planned:false,
         transfers:new Set(),oom:0,crashes:0,cpuDelay:0,ioDelay:0,networkDelay:0,maxDemand:m.ram});
       if(m.ram>m.limit.ram||m.vol>m.limit.storage||m.fd>m.limit.files) {
         const reason=m.ram>m.limit.ram?'oom':m.vol>m.limit.storage?'storage':'files';
         m.blocked=true;
         if(reason==='oom')m.oom++;
-        mark(m,reason);record('blocked',m,null,reason,m.ram);
+        const demand=reason==='oom'?m.ram:reason==='storage'?m.vol:m.fd;
+        mark(m,reason,demand,null,true);record('blocked',m,null,reason,reason==='files'?null:demand);
         m.mem=m.spec.reserve;m.files=0;
       }
       observe(m);
@@ -50,7 +57,7 @@
         cpuMs:0,cpuWait:0,ioWait:0,throttled:0,resourceTime:[],moves:0,coldStarts:0,
         sumOnlineMs:0,uptimeAt:0,scaleAt:0,normalFrom:null,peakOnline:0,blocked:0,
         nextRx:0,nextTx:0,retained:[],bytesWritten:0,diskMiB:0,maxMemory:0,
-        stored:0,expireAt:0,usedRead:0,usedWrite:0,
+        stored:0,expireAt:0,usedRead:0,usedWrite:0,denied:{},
         clientLimit:L.serviceLimit(s.n,c.t,1),delivery:L.isBroker(s.n)?L.delivery(s.n,c.t):0,
         hold:s.p.hold||c.type==='run'||c.type==='lambda'||s.n.type==='lb'});
       if(c.dynamic)dynamic.push(s);
@@ -64,7 +71,7 @@
           if(!m||fail) {
             s.blocked++;
             if(fail&&m&&(r.initial||!r.index)){
-              mark(m,fail);if(fail==='oom')m.oom++;
+              mark(m,fail,fail==='oom'?r.ram:fail==='storage'?m.vol+r.vol:m.fd+r.fd,s,true);if(fail==='oom')m.oom++;
               record('blocked',m,s,fail,fail==='files'?null:fail==='storage'?r.vol:r.ram);
             }
           }
@@ -144,7 +151,7 @@
     }
     function overflow(s,r,need) {
       const m=r.m;
-      mark(m,'oom');m.oom++;m.maxDemand=Math.max(m.maxDemand,m.mem+need);
+      mark(m,'oom',(s.cfg.dynamic?r.mem:m.mem)+need,s);m.oom++;m.maxDemand=Math.max(m.maxDemand,m.mem+need);
       if(s.cfg.dynamic) {
         // A Pod or execution environment has its own cgroup limit. OOM
         // elsewhere on a node does not evict every other Pod.
@@ -165,7 +172,7 @@
       const m=r.m;
       if(!m)return '';
       if(m.blocked||m.planned||m.offline||r.evicted)return 'down';
-      if(m.files+files>m.limit.files){mark(m,'files');return 'files';}
+      if(m.files+files>m.limit.files){mark(m,'files',m.files+files,s);return 'files';}
       if(m.mem+mb>m.limit.ram+1e-8||(s.cfg.dynamic&&r.mem+mb>s.cfg.h.podRAM+1e-8))
         return overflow(s,r,mb);
       m.mem+=mb;r.mem+=mb;m.files+=files;
@@ -419,7 +426,7 @@
         replicaBytes=job.op==='write'?p.rowBytes/1024:job.kb;
       }
       if(job.spill){
-        if(m.volume+job.spill>m.limit.storage+1e-8){mark(m,'storage');return 'storage';}
+        if(m.volume+job.spill>m.limit.storage+1e-8){mark(m,'storage',m.volume+job.spill,s);return 'storage';}
         m.volume+=job.spill;job.temp=job.spill;observe(m);
       }
       if(io.retain){
@@ -427,7 +434,7 @@
         const locations=owners||[r];
         for(const {m:diskHost} of locations){
           if(diskHost.volume+amount>diskHost.limit.storage+1e-8){
-            mark(diskHost,'storage');
+            mark(diskHost,'storage',diskHost.volume+amount,s);
             for(let j=0;j<(job.reservations||0);j++)locations[j].m.volume-=amount;
             return 'storage';
           }
@@ -601,7 +608,10 @@
         if(m.mem+r.base>m.limit.ram){overflow(s,r,r.base);return;}
         const reason=m.files+r.extraFiles>m.limit.files?'files':
           m.volume+r.extraVol>m.limit.storage?'storage':'';
-        if(reason){mark(m,reason);record('blocked',m,s,reason);return;}
+        if(reason){
+          mark(m,reason,reason==='files'?m.files+r.extraFiles:m.volume+r.extraVol,s,true);
+          record('blocked',m,s,reason);return;
+        }
         m.mem+=r.base;r.mem=r.base;m.files+=r.extraFiles;m.volume+=r.extraVol;observe(m);
         s.maxMemory=Math.max(s.maxMemory,r.mem);
         r.ready=true;refresh([s],null);
@@ -669,7 +679,7 @@
         for(const r of s.instances)if(r.up) {
           const m=r.m;
           if(m.volume+s.t.stateMB>m.limit.storage) {
-            mark(m,'storage');record('checkpoint',m,s,'storage',s.t.stateMB);
+            mark(m,'storage',m.volume+s.t.stateMB,s);record('checkpoint',m,s,'storage',s.t.stateMB);
           } else disk(s,m,s.t.stateMB,1);
         }
       }
@@ -699,14 +709,14 @@
       for(const m of machines.values()) {
         const {id,label,group,kind,members,limit,errors,peak,timeline,oom,crashes,blocked,
           cpuDelay,ioDelay,networkDelay,maxDemand,volume}=m;
-        hosts.push({id,label,group,kind,members,limit,errors,peak,timeline,oom,crashes,
+        hosts.push({id,label,group,kind,members,limit,errors,denied:m.denied,peak,timeline,oom,crashes,
           blocked:!!blocked,cpuDelay,ioDelay,networkDelay,maxDemand,volume});
       }
       for(const s of states.values()){
         const {cfg:c,desired,desiredPeak,peakOnline,coldStarts,online,cpuWait,ioWait,throttled,
           cpuMs,bytesWritten,blocked,maxMemory}=s;
         const liveMs=s.sumOnlineMs+s.online*Math.max(0,end-s.uptimeAt);
-        workloads[s.n.id]={type:c.type,desired,desiredPeak,peakOnline,peakHosts:s.peakHosts,coldStarts,online,cpuWait,ioWait,
+        workloads[s.n.id]={type:c.type,desired,desiredPeak,peakOnline,peakHosts:s.peakHosts,coldStarts,online,cpuWait,ioWait,denied:s.denied,
           throttled,cpuMs,bytesWritten,diskMiB:s.diskMiB,blocked,maxMemory,liveMs,initial:c.initial,limit:c.max,fit:c.fit};
       }
       return {hosts,workloads,events};

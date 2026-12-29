@@ -1,6 +1,7 @@
 let surface='map';
 const historyControls=()=>`<button class="plain" data-action="undo" ${undo.length?'':'disabled'} title="撤销" aria-label="撤销上次修改">${icon('undo')}</button><button class="plain" data-action="redo" ${redo.length?'':'disabled'} title="重做" aria-label="恢复上次修改">${icon('redo')}</button>`;
 function refreshSurface(reset=false){
+  paintHints();
   if(surface==='deploy')renderDeployment();
   if(surface==='overview')renderOverview(reset);
 }
@@ -13,7 +14,7 @@ function changeSurface(view) {
   const changed=surface!==view;
   surface=view;studio.dataset.surface=view;
   $('#deployment').hidden=view!=='deploy';$('#overview').hidden=view!=='overview';
-  for(const el of all('#lab-nav button'))el.setAttribute('aria-pressed',String(el.dataset.view===view));
+  for(const el of all('#lab-nav [data-view]'))el.setAttribute('aria-pressed',String(el.dataset.view===view));
   if(view==='map'){
     if(changed)requestAnimationFrame(()=>{if(autoFit)fitView();renderChart();});
   }else refreshSurface(changed);

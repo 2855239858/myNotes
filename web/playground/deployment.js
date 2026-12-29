@@ -51,24 +51,36 @@
     return result;
   }
   const runRam={1:[512,4096],2:[512,8192],4:[2048,16384],6:[4096,24576],8:[4096,32768]};
+  // One set of rules for the editor and JSON import. A cross-field violation
+  // belongs to both inputs, even if the user changed the other one last.
+  function hostConflicts(h) {
+    const errors=[];
+    const check=(ok,keys,message)=>{if(!ok)errors.push({keys,message});};
+    check(h.reserve<h.ram,['reserve','ram'],'系统预留 '+h.reserve+' MiB 需要小于每台内存 '+h.ram+' MiB。');
+    check(h.victim<=h.units,['victim','units'],'停机序号 '+h.victim+' 超出主机数量 '+h.units+'。');
+    check(h.min<=h.max,['min','max'],'常驻副本 '+h.min+' 不能超过扩容上限 '+h.max+'。');
+    if(h.kind==='hpa')check(h.min>=1,['min'],'CPU 模式 HPA 至少需要 1 个常驻 Pod');
+    if(h.kind==='lambda'){
+      check(h.podRAM>=128&&h.podRAM<=10240,['podRAM'],'Lambda 内存可填 128 至 10,240 MiB');
+      check(h.timeout<=1800,['timeout'],'同步 Lambda 调用超时最大 1,800 秒');
+    }
+    if(h.kind==='run'){
+      const range=runRam[h.podCPU];
+      check(range,['podCPU'],'Cloud Run 示例可选 1、2、4、6、8 vCPU');
+      if(range)check(h.podRAM>=range[0]&&h.podRAM<=range[1],['podRAM','podCPU'],
+        h.podCPU+' 核的容器需要 '+range[0]+' 至 '+range[1]+' MiB 内存，当前为 '+h.podRAM+' MiB。');
+    }
+    return errors;
+  }
   function validHost(h) {
     assert(h&&typeof h.kind==='string'&&own(platforms,h.kind),'未知部署环境');
     assert(typeof h.id==='string'&&/^h[a-zA-Z0-9_-]{1,35}$/.test(h.id),'部署环境 ID 无效');
     assert(typeof h.name==='string'&&h.name.trim()&&h.name.length<=48,'请输入不超过 48 字的部署名称');
     const v=validNumbers(h,hostLimits,h.name);
-    assert(v.reserve<v.ram,'系统预留需要小于内存总量');
-    assert(v.victim<=v.units,'停机序号超出主机数量');
-    assert(v.min<=v.max,'常驻副本不能超过扩容上限');
-    if(h.kind==='hpa')assert(v.min>=1,'CPU 模式 HPA 至少需要 1 个常驻 Pod');
+    const [first]=hostConflicts({...v,kind:h.kind});
+    assert(!first,first?.message);
     if(h.kind==='lambda') {
-      assert(v.podRAM>=128&&v.podRAM<=10240,'Lambda 内存可填 128 至 10,240 MiB');
-      assert(v.timeout<=1800,'同步 Lambda 调用超时最大 1,800 秒');
       v.podCPU=v.podRAM/1769;v.concurrency=1;
-    }
-    if(h.kind==='run'){
-      const range=runRam[v.podCPU];
-      assert(range,'Cloud Run 示例可选 1、2、4、6、8 vCPU');
-      assert(v.podRAM>=range[0]&&v.podRAM<=range[1],v.podCPU+' 核的容器内存在 '+range[0]+' 到 '+range[1]+' MiB 之间');
     }
     return {id:h.id,kind:h.kind,name:h.name.trim(),...v};
   }
@@ -310,6 +322,6 @@
       }
     }
   }
-  Object.assign(L,{runRam,platforms,metal,pod,shapes,hostLimits,host,validHost,hostReason,
+  Object.assign(L,{runRam,platforms,metal,pod,shapes,hostLimits,host,hostConflicts,validHost,hostReason,
     slotFailure,goalLimits,goalDefaults,verifyExtra,effective,plan,hardwareBounds,demands});
 })();

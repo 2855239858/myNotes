@@ -73,6 +73,7 @@
 
 | 想弄清什么 | 可直接操作的实验 |
 | --- | --- |
+| 不看提示能找到瓶颈吗？ | [独立练习](https://notes.yunchuan.dev/system-design-lab.html?example=shop&hints=off)时先记下判断。打开顶部「提醒」，点数字核对本轮数据，再点参数名定位设置。也可以在 [HPA 部署](https://notes.yunchuan.dev/system-design-lab.html?example=elastic&view=deploy&hints=on)里检查为什么放不下第 5 个 Pod。 |
 | 两个系统的延迟相近，成本也一样吗？ | [MySQL 与 PostgreSQL](https://notes.yunchuan.dev/system-design-lab.html?example=shop&compare=mysql,postgres&trial=matched)比较相同点查下的磁盘读量。[Kafka 与 RabbitMQ](https://notes.yunchuan.dev/system-design-lab.html?example=order&compare=kafka,rabbit&trial=matched)比较三副本消息消费完的占用。 |
 | 多个实例共享一台主机会怎样？ | 在[混部实验](https://notes.yunchuan.dev/system-design-lab.html?example=shared&view=deploy)中，观察 13 秒时的整机故障。拖出订单库再复测。 |
 | 为什么扩容跟不上突发流量？ | 对照 [HPA 节点池](https://notes.yunchuan.dev/system-design-lab.html?example=elastic&view=overview)、[KEDA 消费积压](https://notes.yunchuan.dev/system-design-lab.html?example=queueScale&view=overview&lens=business)和[从零启动的托管环境](https://notes.yunchuan.dev/system-design-lab.html?example=functions&view=deploy)。 |
@@ -103,13 +104,14 @@ python3 -m playwright install chromium
 python3 -B tests/browser.py
 python3 -B tests/playground_browser.py
 python3 -B tests/deployment_browser.py
+python3 -B tests/hints_browser.py
 python3 -B tests/examples.py
 ~~~
 
 实验室模型测试使用 Node.js 20+，无需安装 npm 包。可分别运行 Node.js 和 SQLite 实测脚本。它们只在内存中处理合成数据，结果写到标准输出。组件、校准与验证方法见[实验室维护记录](editorial/system-design-lab.md)。
 
 ~~~sh
-node --test tests/playground.test.cjs tests/deployment.test.cjs
+node --test tests/playground.test.cjs tests/deployment.test.cjs tests/diagnostics.test.cjs
 node tests/measure_service.cjs
 python3 -B tests/measure_sqlite.py
 ~~~

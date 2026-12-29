@@ -33,6 +33,21 @@
 5. 在[同输入点查](https://notes.yunchuan.dev/system-design-lab.html?example=shop&compare=mysql,postgres&trial=matched)中，10,000 次请求分别向磁盘提交 117.19 与 58.59 MiB。默认磁盘首先受 IOPS 限制，P95 均约 2.327 ms。在[三副本消息](https://notes.yunchuan.dev/system-design-lab.html?example=order&compare=kafka,rabbit&trial=matched)中，写入提交量均为 58.59 MiB，消费结束后日志和队列的剩余量不同。
 6. 在[队列扩容](https://notes.yunchuan.dev/system-design-lab.html?example=queueScale&view=overview&lens=business)中，使用节点池「参数对比」把轮询从 4 秒改为 30 秒。两轮最终都确认 9,479 条，最高在途从 529 升至 8,252 条。对比 [HPA](https://notes.yunchuan.dev/system-design-lab.html?example=elastic&view=overview)，查看期望 6 与在线峰值 4 的差别。改变采样频率无法突破物理资源上限。
 
+## 诊断提醒与独立练习
+
+[商品查询练习](https://notes.yunchuan.dev/system-design-lab.html?example=shop&hints=off)保留测量值和操作结果，隐藏风险标记、建议与瓶颈解答。点击顶部开关即可核对当前结果。开关单独存为 `yunchuan.design.hints.v1`，不会写入导出文件、修改撤销栈或重跑实验。分享链接可用 `hints=off` 或 `hints=on` 指定打开时的模式，只有手动切换才改变浏览器偏好。
+
+[诊断映射](../web/playground/diagnostics.js)用检查编号、组件或主机 ID 与参数键关联数据。[界面](../web/playground/hints.js)负责列出证据，定位参数，展开折叠区并移入键盘焦点。红色标记冲突、失败和未达到的目标，橙色标记需要核对的约束。标记只能指出相关设置。一次改一项，再用相同流量和种子对照。非法输入、无法部署与不能启动模拟的结构错误在练习时仍要解释。
+
+| 交叉复核发现 | 修正与复测 |
+| --- | --- |
+| 整组资源峰值掩盖单机差异，运行失败也可能覆盖另一台的启动失败 | 区分主机、容器与实例。记录被拒申请量，和已使用峰值分开显示。用同名主机、启动缺 30 MiB 与另一主机运行中耗尽内存的组合核对跳转。 |
+| 资源不足时难以知道该调哪一项 | [HPA 实验](https://notes.yunchuan.dev/system-design-lab.html?example=elastic&view=deploy&hints=on)的 2 台双核主机按每个 Pod 1 核可放 4 个，上限设为 6。检查 CPU 字段有标记，内存未误标。每台调至 4 核后这一项消失。 |
+| 纯写负载误判读取目标，极近的预算比较可能两边看似相同 | 分别检查读写样本，没执行的操作只列待验证说明。比较时按差值增加有效位数，成本只关联实际计价来源。 |
+| 关闭提醒后测容量依赖隐藏的解释表，小屏的错误提示可能遮挡输入框 | 容量计算独立于解答表。桌面及两种手机宽度逐档复测 3 轮，每轮 2 秒。两种模式下最高通过 1,109 RPS，最低未通过 1,111 RPS。检查 320 像素下表单焦点与横屏滚动。 |
+
+[诊断测试](../tests/diagnostics.test.cjs)覆盖静态配置、运行结果和定位地址。[界面验收](../tests/hints_browser.py)覆盖字段跳转、技术对比、部署预检、模拟报告、练习模式、关闭本地存储和键盘触屏操作。
+
 ## 审核与回归
 
 | 发现的问题 | 修复和核对方式 |
