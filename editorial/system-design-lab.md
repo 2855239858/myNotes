@@ -8,7 +8,9 @@
 
 先对 40 篇不同的工程实践、系统论文和参考架构逐篇记录原文、关键机制、类别与实验问题。清单保存在 [cases.json](../web/playground/cases.json)。按直接支持结论的角色标注，A 应用 25 篇、D 数据库 19 篇、Q 队列与事件流 16 篇、E 接入与路由 13 篇、C 缓存 8 篇、S 检索与分析 8 篇、F 流处理 6 篇、O 文件与对象 6 篇。一篇可有多个标签。另设流量源，用于改变到达方式与负载规模。样本侧重公开的大型系统，不能推断各产品的市场占比。
 
-[计算方法](../web/playground/method.html)把访问次数、资源占用和完成条件分开。[校准说明](../web/playground/calibration.html)保留一手资料和限制条件。产品名标识角色与适用的配置，只有 SQLite 样本的三种操作均值来自此仓库实测。其余时间、容量和业务组合为可改的教学假设，不能用来做产品性能排名或采购决策。
+[计算方法](../web/playground/method.html)把访问次数、资源占用和完成条件分开。[部署模型](../web/playground/infrastructure.html)与[校准说明](../web/playground/calibration.html)记录一手资料、单位与限制条件。[选型资料](../web/playground/technology.json)为九类 30 个组件整理了 119 个不同链接，覆盖访问方式、保证、扩缩、运维、资源与选型理由。产品约束、配置示例、台架实测与教学假设在界面上分别说明。来源不支持产品间的固定速度倍数。
+
+三类测量用途不同。SQLite 使用本仓库的操作均值。应用初始进程常驻预算 45 MiB 取自[合成订单微基准](../tests/measure_service.cjs)的[五轮记录](../web/playground/service-sample.json)，仅在主动载入样本时应用实测 CPU 和时间。[关系库对照](../web/playground/sql-samples.json)保存 ClickBench 固定提交、同一机型与日期的三条查询各三次耗时，两边共 18 个数。这组历史分析测试不用于估算线上事务耗时。
 
 ## 怎样扩展
 
@@ -16,16 +18,20 @@
 | --- | --- |
 | 页面与入口 | [构建入口](../build.py)、[专题](../web/library.py)、[笔记库和实验室](../web/hubs.py)、[页面与打包](../web/playground/__init__.py)。静态页与带指纹的资源随原稿提交。 |
 | 引入组件 | [model.js](../web/playground/model.js) 定义类别、技术、业务、默认值、字段范围和校验。新增资源约束要同时检查无竞争上限与 [engine.js](../web/playground/engine.js) 的逐次调度，再接入 [fields.js](../web/playground/fields.js) 与 [experiments.js](../web/playground/experiments.js)。 |
+| 技术与实测 | [traits.js](../web/playground/traits.js) 定义适用范围和字段口径，[decisions.js](../web/playground/decisions.js) 负责同类替换、试跑、计费、诊断与实测换算。[selection.js](../web/playground/selection.js) 与 [calibrate.js](../web/playground/calibrate.js) 只在明确应用时修改设计。新增技术需同步更新来源、分组与构建断言。 |
+| 部署与回放 | [deployment.js](../web/playground/deployment.js) 从 hosts 与节点的 on 生成候选、常驻与可启动实例。[hardware.js](../web/playground/hardware.js) 负责 CPU 调度、内存、文件、磁盘、双向网卡、复制与扩缩。[placement.js](../web/playground/placement.js)、[overview.js](../web/playground/overview.js) 和 [views.js](../web/playground/views.js) 复用同次运行的每秒记录。 |
 | 案例与试验 | [activities.js](../web/playground/activities.js) 用 1 至 40 对应清单顺序。保持 `?case=NN` 和 `#case-NN` 稳定。增加新案例时同步更新篇数、覆盖统计、页面文字、断言和逐篇浏览器测试。 |
 | 参数和数据保存 | 普通画布保存在 `yunchuan.design.v1`。分享例子以独立副本打开，明确选择保存才覆盖草稿。导入先完整校验再替换。旧版缺少消息返回时机字段时，按等待消费完成解释。修改格式需兼容既有文件或提供迁移。 |
 | 统计与可视化 | [monitor.js](../web/playground/monitor.js)、[dialogs.js](../web/playground/dialogs.js)、[trials.js](../web/playground/trials.js)、[trace.js](../web/playground/trace.js)。要区分目标输入、实际到达、输入中成功、排空后成功、失败和未完成。追踪采样不能改变随机流。 |
 
 ## 复现实验
 
-1. 打开[商品查询](https://notes.yunchuan.dev/system-design-lab.html?example=shop)，保留种子 42。30 秒输入，中间 8 秒从 1,200 提高到 3,600 RPS。55,409 次到达，扫描 3% 时 2,306 次失败。只增加商品服务实例，不能扩展数据库读带宽。将扫描改成 1%，相同到达下失败降到 0，P95 从约 2.60 秒降到 8.03 毫秒。
-2. 将「测容量」设为每档 10 秒、3 轮，P95 不超过 100 ms，失败与截止未完成合计不超过 1%。种子 42、43、44 下，扫描 3% 的最高通过档为 1,242 RPS，最低未通过档为 1,245。扫描 1% 时为 4,044 和 4,050。它们是本模型在这些探针中的结果。换种子、窗口和目标都可能改变结果。
+1. 打开[商品查询](https://notes.yunchuan.dev/system-design-lab.html?example=shop)，保留种子 42。30 秒输入，中间 8 秒从 1,200 提高到 3,600 RPS。55,409 次到达，扫描 3% 时 2,306 次失败。只增加商品服务实例，不能扩展数据库读带宽。将扫描改成 1%，相同到达下失败降到 0，P95 从约 2.60 秒降到 8.05 毫秒。
+2. 将「测容量」设为每档 10 秒、3 轮，P95 不超过 100 ms，失败与截止未完成合计不超过 1%，按时成功至少 95%。种子 42、43、44 下，扫描 3% 的最高通过档为 1,242 RPS，最低未通过档为 1,245。扫描 1% 时为 4,044 和 4,050。它们是本模型在这些测试中的结果。换种子、窗口和目标都可能改变结果。
 3. 在[异步订单处理](https://notes.yunchuan.dev/system-design-lab.html?example=order)里，消费者从第 10 秒到第 15 秒停机。RabbitMQ 等消费完成与入队即返回的入口 P95 分别约 3.90 秒和 11.33 ms，峰值未确认均为 2,458。提前返回只改变调用方等待的范围，后台仍可能失败。
 4. 执行 [SQLite 测量脚本](../tests/measure_sqlite.py)，检查查询计划和每种耗时。历史 [样本](../web/playground/sqlite-sample.json) 单独保存。重测时保留批次分布和独立混合测试，记录软件、行数、缓存、并发和事务条件。要更新预设，分别修改样本、组件常量、校准页与测试。构建或打开网页不会启动测量。
+5. 在[同输入点查](https://notes.yunchuan.dev/system-design-lab.html?example=shop&compare=mysql,postgres&trial=matched)中，10,000 次请求分别向磁盘提交 117.19 与 58.59 MiB。默认磁盘首先受 IOPS 限制，P95 均约 2.327 ms。在[三副本消息](https://notes.yunchuan.dev/system-design-lab.html?example=order&compare=kafka,rabbit&trial=matched)中，写入提交量均为 58.59 MiB，消费结束后日志和队列的剩余量不同。
+6. 在[队列扩容](https://notes.yunchuan.dev/system-design-lab.html?example=queueScale&view=overview&lens=business)中，使用节点池「参数对比」把轮询从 4 秒改为 30 秒。两轮最终都确认 9,479 条，最高在途从 529 升至 8,252 条。对比 [HPA](https://notes.yunchuan.dev/system-design-lab.html?example=elastic&view=overview)，查看期望 6 与在线峰值 4 的差别。改变采样频率无法突破物理资源上限。
 
 ## 审核与回归
 
@@ -36,5 +42,13 @@
 | 热点判定会改变操作类型的后续抽样 | SQL 操作、热点、处理抖动各用独立随机流。扫描与写入分别占抽样区间的两端。单槽无争用时切换热点比例，核对 P95 和扫描数不变。 |
 | 入口很快成功时后台仍可能丢消息 | 单列异步队列确认、重试耗尽和未确认。容量测试对入口和后台分别检查。交叉复核的 1,000 组队列组合覆盖 38,743 个入口请求与 43,042 条后台消息，确认、耗尽和未确认之和等于入队数。 |
 | 触屏操作可能穿透到画布，预览可能破坏草稿 | 检查点击、拖放、横竖屏、导入失败保留原图、案例预览与撤销。逐个打开 40 个实验，确认每次只改一项，基线与实验都有结果。 |
+| 关系库耗时缺少可比条件，容易被理解为产品排名 | 选型页列原始 SQL 与数据链接。逐个复查 18 个结果的机器、时间、调优及缓存标记。相同点查用相同处理成本，按页大小与缓冲覆盖推导磁盘工作。 |
+| 实测与教学占比可能混用，独立试跑未沿用目标 | 校准界面用计数器增量换算。2,000 次调用、3 秒 CPU、单次 6 ms 对应 25%。独立试跑沿用系统目标，按时成功的分母为全部发出量。 |
+| 容量估算把不可启动的实例算入分母 | 放置图保留原配置，可用集合扣除启动失败与同机 Pod 启动所需的盘和句柄。异构两机仅一台够内存时从 200 回到 100 RPS，Pod 受句柄或空间限制时从 75 回到 25 RPS。 |
+| 慢读提前占盘，慢链路阻塞空闲网卡 | 等待应用限速结束或复制帧到达再提交磁盘请求。网卡用不重叠的时段记录收发。限速 1 MiB/s 的对象读取与普通调用同机时，普通调用平均约 10.71 ms。将物理磁盘从 125 降至 1 MiB/s 后升至约 568 ms。 |
+| 故障后重复结算或虚报资源 | 中断只撤销未用时段。网卡完成前停机记链路失败，纯传播阶段继续。副本离线立即重评确认条件。7,500 个热点写入遇到停机时，3,750 次主机中断，3,750 次副本不足，未发生栈溢出。调用方超时后下游仍计入观察期。 |
+| 大规模部署和小屏难核对 | 100 个实例在三台异构主机上最多绘三层，当前在线量与部署计划分开。触摸点选与拖动走同一套规则。核对表单错误、恢复、切换视角、同图试跑、直接链接与 JSON 往返。 |
+
+本次升级的[模型回归](../tests/deployment.test.cjs)与[浏览器验收](../tests/deployment_browser.py)和已有测试一起执行。技术交叉复核另跑了 9,300 组随机回放，覆盖 426,337 个入口请求，含 1,492 组收发两端同时停机。核对 CPU、存储、入口和消息计数。此项用于发现守恒或时序错误，不能证明真实产品的吞吐或故障概率。
 
 按[本地验证](../README.md#本地验证)构建和测试。若使用本机安装的 Chrome，可为实验室测试设置 `LAB_CHROME`。中文 Windows 环境可设置 `PYTHONUTF8=1`。浏览器中的模拟有输入、待处理事件和调用次数上限，超出会提示调整。图必须无环，重试次数有界，不模拟真实选主、磁盘故障、网络协议栈或分布式一致性。

@@ -180,6 +180,7 @@ function showNotice(message,bad=false) {
   $('#report').disabled=$('#baseline').disabled=true;
   $('#trace-open').disabled=true;
   if($('#case-run'))$('#case-run').disabled=true;
+  if(bad)refreshSurface();
 }
 function runSimulation(animate=false) {
   cancelRun();stopPlay();
@@ -199,7 +200,9 @@ function runSimulation(animate=false) {
     updateExercise();
     renderMetrics();renderChart();showFrame(null);
     if(!result.sent)$('#run-state').textContent='本轮无到达';
-    if(animate)replay();
+    refreshSurface();
+    if(animate&&surface==='map')replay();
+    else if(animate)toast('模拟完成 · '+pretty(result.sent)+' 次输入 · '+pretty(result.ok)+' 次成功');
   },message=>{stopPlay();showNotice(message,true);});
 }
 function queueSimulation() {
@@ -207,11 +210,22 @@ function queueSimulation() {
   showNotice('正在更新模拟结果…');
   simTimer=setTimeout(()=>runSimulation(),200);
 }
+function comparisonFacts(r,a,d){
+  const i=L.inspect(d,a,r);
+  return {
+    hosts:pretty(i.physical)+' 台',
+    dynamic:pretty(i.services)+' 个',
+    timely:r.sent?percent(r.timely*100/r.sent,2)+'（≤ '+timeText(r.deadline)+'）':'—',
+    oom:pretty(r.resources.hosts.reduce((n,h)=>n+h.oom,0)),
+    cost:i.amounts.priced?'¥'+pretty(i.amounts.amount,5)+(i.amounts.missing?' · 部分':''):'未定价'
+  };
+}
 function captureBaseline() {
   if(!result)return;
   baseline={design:clone(design),values:measures(result,analysis),timeline:clone(result.timeline),
-    sent:result.sent,failed:result.failed,open:result.open,ok:result.ok,p99:result.p99,background:clone(result.background)};
+    sent:result.sent,failed:result.failed,open:result.open,ok:result.ok,p99:result.p99,background:clone(result.background),facts:comparisonFacts(result,analysis,design)};
   renderMetrics();renderChart();
+  refreshSurface();
   toast('已固定本次结果。修改参数即可对比，本次基线仅在本页保留。');
 }
 function initMonitor() {

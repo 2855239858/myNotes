@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>系统设计实验室 · myNotes</title>
-<meta name="description" content="拖放组件，配置流量与故障，模拟端到端延迟、吞吐、排队和恢复。支持导入导出设计。">
+<meta name="description" content="对比 30 种技术，拖放组件，配置共享主机与弹性扩容。用流量和故障实验观察延迟、吞吐、资源与业务目标，支持导入导出。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css"><link rel="stylesheet" href="assets/studio-f86b704b6fd314e6.css">
-<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-bb258488b6848db6.js"></script><script defer src="assets/simulation-c67c39a4ff809e80.js"></script><script defer src="assets/studio-8d7526041ede017d.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css"><link rel="stylesheet" href="assets/studio-88a2f98e13d0b14a.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-bb258488b6848db6.js"></script><script defer src="assets/simulation-208dd3bc64017bdb.js"></script><script defer src="assets/studio-be88bf0c921d434b.js"></script>
 </head><body class="studio-page" id="top">
 <a class="skip" href="#main">跳到画布</a>
 <header class="lab-head">
@@ -22,6 +22,11 @@
   <i class="vline"></i>
   <button class="plain project-pick" id="templates" title="示例、空白画布与重命名"><span id="project-name">商品详情查询</span><i data-icon="chevron"></i></button>
   <span id="save-state" class="save-state"></span>
+  <nav id="lab-nav" aria-label="设计视图">
+    <button class="plain" data-view="map" aria-pressed="true"><i data-icon="layout"></i>拓扑</button>
+    <button class="plain" data-view="deploy" aria-pressed="false"><i data-icon="server"></i>部署</button>
+    <button class="plain" data-view="overview" aria-pressed="false"><i data-icon="dashboard"></i>总览</button>
+  </nav>
   <div class="head-actions">
     <button class="plain search-open" aria-label="搜索全站笔记" title="搜索全站笔记  /" hidden><i data-icon="search"></i></button>
     <button class="plain file-action" id="import" title="导入设计 JSON" aria-label="导入设计"><i data-icon="upload"></i><span>导入</span></button>
@@ -37,7 +42,10 @@
 </header>
 
 
-<main id="main" class="studio">
+<main id="main" class="studio" data-surface="map">
+  <section id="deployment" class="workspace-panel" aria-label="部署与资源" hidden></section>
+  <section id="overview" class="workspace-panel" aria-label="系统总览" hidden></section>
+  <aside id="tech-peek" role="tooltip" hidden></aside>
   <aside id="palette" class="dock" aria-label="组件库">
     <div class="panel-title"><h2>组件库</h2><span class="count" id="component-count"></span><button data-action="palette" aria-label="收起组件库" class="plain"><i data-icon="panel"></i></button></div>
     <label class="filter-box"><i data-icon="search"></i><input id="filter" type="search" aria-label="搜索组件" placeholder="搜索组件…" autocomplete="off"></label>

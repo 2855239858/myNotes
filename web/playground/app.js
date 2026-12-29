@@ -20,6 +20,7 @@ function compareExercise() {
   } catch(e) {toast(e.message,true);}
 }
 function lesson() {
+  changeSurface('map');
   const example=L.example('shop');
   setProject(example);choose('n4',!narrow.matches);
   baseline=null;showNotice('正在保存商品查询基线…');
@@ -31,7 +32,7 @@ function lesson() {
     toast('基线已固定。将 MySQL 的全表扫描改为 1%，观察差值。');
   },e=>showNotice(e,true));
 }
-function chooseFlow() {tab='flow';renderFields(true);showPanel('inspector');}
+function chooseFlow() {changeSurface('map');tab='flow';renderFields(true);showPanel('inspector');}
 function action(key) {
   const n=getNode(selected),edge=getEdge(selected);
   switch(key) {
@@ -76,7 +77,7 @@ function action(key) {
     case 'compare':if(baseline)showComparison();else{closeSheet();captureBaseline();}break;
     case 'capture':closeSheet();captureBaseline();break;
     case 'restore':setProject(clone(baseline.design),true);break;
-    case 'clear-base':baseline=null;closeSheet();renderMetrics();renderChart();break;
+    case 'clear-base':baseline=null;closeSheet();renderMetrics();renderChart();refreshSurface();break;
     case 'arrange':closeSheet();autoLayout();break;
     case 'undo':case 'redo':closeSheet();travel(key==='undo');break;
     case 'theme':{
@@ -92,10 +93,10 @@ function shortcuts(e) {
   if(e.ctrlKey||e.metaKey) {
     if(k==='z'||k==='y'){e.preventDefault();travel(k==='z'&&!e.shiftKey);}
     if(k==='s'){e.preventDefault();exportProject();}
-    if(k==='d'&&getNode(selected)){e.preventDefault();action('duplicate');}
+    if(surface==='map'&&k==='d'&&getNode(selected)){e.preventDefault();action('duplicate');}
     return;
   }
-  if(e.altKey)return;
+  if(e.altKey||surface!=='map')return;
   if(k==='escape') {
     if(cursor!==null)stopPlay();
     if(studio.classList.contains('wide'))$('#expand').click();
@@ -117,7 +118,7 @@ function initApp() {
     if(key)action(key);
     if(example)setProject(L.example(example));
     if(pane){tab=pane;renderFields(true);}
-    if(pick){closeSheet();choose(pick);ensureVisible(pick);}
+    if(pick)openNode(pick);
     if(flowMode)setValue('flow','mode',flowMode);
   });
   document.addEventListener('keydown',shortcuts);
@@ -138,9 +139,10 @@ function initApp() {
     if(e.target===sheet&&(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom))closeSheet();
   });
   $('#veil').onclick=hidePanels;
-  updateTop();save();drawCanvas();fitView();renderFields();
+  updateTop();save();drawCanvas();fitView();renderFields();initViews();
   if(storageError)toast('无法读取本机草稿。请导出 JSON 保留设计。',true);
   else if(preview&&narrow.matches)toast('当前为示例副本。点右上角「···」可保存为草稿。');
-  runSimulation();
+  // An explicitly linked trial owns the worker until its sheet closes.
+  if(!techPair?.exercise)runSimulation();
 }
 initApp();

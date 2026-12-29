@@ -10,7 +10,7 @@ function showTrace() {
   });
   let initial=buckets.find(b=>b.sec===cursor)||longest;
   const choices={slow:'较慢成功',fast:'较快成功',failed:'失败',open:'截止未完成',scan:'全表扫描'};
-  const reasons={full:'等待队列已满',down:'正在停机',crash:'中途宕机',limit:'被限速',error:'处理出错',overflow:'未确认区已满'};
+  const reasons=L.reasons;
   openSheet('trace','追踪一条请求',`<div class="trace-pick"><label>到达时段<select id="trace-second">
     ${buckets.map(({sec})=>`<option value="${sec}" ${initial.sec===sec?'selected':''}>${sec}–${sec+1} s</option>`).join('')}</select></label>
     <label>抽样类型<select id="trace-kind"></select></label>

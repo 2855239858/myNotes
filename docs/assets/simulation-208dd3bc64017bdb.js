@@ -1,0 +1,3058 @@
+/* Shared by the editor, Web Worker and the headless tests. All times in ms,
+ * data sizes in KiB and link rates in decimal Mbit/s unless explicitly noted.
+ * Profiles are teaching assumptions, except the three SQLite operation means
+ * measured with tests/measure_sqlite.py and recorded in sqlite-sample.json. */
+(() => {
+  'use strict';
+  const groups = {
+    source: '流量源', edge: '接入与路由', app: '应用服务', cache: '缓存与 CDN',
+    db: '数据库', broker: '消息队列与事件流', stream: '流处理', store: '对象存储', search: '检索与分析'
+  };
+  const jobs = {
+    query: ['查询与组装', 3, '查询参数'],
+    auth: ['登录与鉴权', 5, '用户身份'],
+    order: ['订单校验', 6, '订单事件'],
+    payment: ['支付调用', 35, '支付结果'],
+    convert: ['事件转换', 1.5, '结构化事件'],
+    notify: ['消息推送', 4, '送达回执'],
+    rank: ['候选排序', 12, '排序结果'],
+    encode: ['媒体转码', 250, '媒体分片'],
+    custom: ['自定义逻辑', 4, '处理结果']
+  };
+  const catalog = {};
+  function add(type, family, title, icon, color, detail, settings, aka = '') {
+    catalog[type] = {type, family, title, icon, color, detail, settings, aka};
+  }
+  add('http','source','HTTP 请求','globe','blue','网页或移动端的请求',{rps:1200,kb:2,data:'HTTP 请求'},'浏览器 Web API client 客户端');
+  add('event','source','业务事件','pulse','blue','订单、日志或埋点事件',{rps:800,kb:1,data:'业务事件'},'event log');
+  add('iot','source','IoT 传感器','radio','blue','设备定期上报读数',{rps:400,kb:0.25,data:'设备读数'},'sensor MQTT');
+  add('lb','edge','负载均衡','route','teal','按权重选择一个下游',{ms:0.25,lanes:16,policy:'split'},'load balancer Nginx HAProxy');
+  add('gateway','edge','API 网关','shield','teal','鉴权、转发与入口限速',{ms:0.6,lanes:16,limit:8000},'gateway proxy');
+  add('socket','edge','WebSocket','radio','teal','双向收发消息的长连接网关',{ms:0.45,lanes:12},'实时 chat');
+  add('service','app','自定义服务','code','violet','编排、查询或自定义业务',{job:'query',copies:2,lanes:10},'service software 业务 API 微服务');
+  add('worker','app','后台 Worker','cpu','violet','消费消息，执行后台任务',{job:'convert',lanes:8},'consumer 异步 消费者');
+  add('lambda','app','函数处理器','lambda','orange','事件处理 · 可部署为云函数',{job:'convert',lanes:1},'Lambda serverless 云函数');
+  add('redis','cache','Redis','redis','coral','命中直接返回，未命中回源',{ms:0.15,lanes:4,hit:80},'key value KV');
+  add('memcached','cache','Memcached','layers','teal','内存键值缓存',{ms:0.15,lanes:4,hit:75});
+  add('cdn','cache','CDN','cloud','blue','边缘命中与分层回源',{ms:1,lanes:64,hit:90},'CloudFront Cloudflare');
+  const sql = {ms:1,lanes:6,writeMs:3,write:10,scan:2,rows:50000,rowBytes:512,readMB:512};
+  add('mysql','db','MySQL','mysql','blue','关系型 · InnoDB',{...sql},'SQL RDBMS 行锁');
+  add('postgres','db','PostgreSQL','postgres','blue','关系型 · 行存储',{...sql},'SQL Postgres PG');
+  add('mongo','db','MongoDB','leaf','green','文档型 · 按文档计量',{...sql,rowBytes:2048,scan:1},'document NoSQL');
+  add('objectdb','db','ObjectDB','cube','violet','面向对象 · 关联对象加载',{...sql,refs:3,identityHit:60},'object oriented OODB 对象数据库');
+  add('cassandra','db','Cassandra','ring','teal','宽列 · 分区键读取',{...sql,scan:0,write:60,lanes:12},'ScyllaDB wide column NoSQL');
+  add('dynamo','db','DynamoDB','db','blue','键值 · 按键访问',{...sql,rowBytes:1024,scan:0,lanes:12},'key value KV NoSQL');
+  add('sqlite','db','SQLite','db','blue','嵌入式 · 内存库实测样本',
+    {...sql,rows:100000,lanes:1,cv:0,write:1,scan:1,hot:100,ms:0.001392,writeMs:0.002148,scanMs:3.335889},'SQL 本地 memory');
+  add('kafka','broker','Kafka','kafka','slate','分区日志 · 分区内有序消费',{ms:0.5,lanes:12,partitions:8,consumers:8},'Apache Kafka stream MQ 流');
+  add('rabbit','broker','RabbitMQ','rabbit','orange','手动确认与预取窗口',{ms:0.6,lanes:8,consumers:4,prefetch:4},'AMQP MQ 消息');
+  add('sqs','broker','Amazon SQS','queue','violet','托管任务队列',{ms:3,lanes:32,consumers:8,prefetch:4},'AWS 简单队列');
+  add('pubsub','broker','Pub/Sub','share','blue','主题消息与订阅分发',{ms:2,lanes:32,consumers:8,prefetch:4},'Google 发布订阅');
+  add('flink','stream','Apache Flink','stream','pink','逐条转换、过滤与聚合',{ms:0.8,lanes:8,keep:100,windowMs:0,data:'分析事件'},'Flink streaming 消费者');
+  add('spark','stream','Spark Structured Streaming','spark','orange','微批处理与输出过滤',{ms:1.2,lanes:16,keep:80,windowMs:100,data:'聚合记录'},'streaming 消费者');
+  add('s3','store','Amazon S3','bucket','green','对象读写与共享带宽',{ms:8,lanes:40,readMB:250},'AWS bucket 文件');
+  add('minio','store','MinIO','bucket','coral','对象读写与共享带宽',{ms:8,lanes:40,readMB:250},'文件 bucket');
+  add('elastic','search','Elasticsearch','search','orange','倒排索引检索',{ms:8,lanes:16,units:1,data:'候选集'},'ES 文本 search');
+  add('vector','search','向量检索','dots','violet','向量近邻查询',{ms:12,lanes:12,units:1,data:'近邻结果'},'Qdrant vector');
+  add('click','search','ClickHouse','bars','orange','分析查询 · 投影行与列',{ms:2,lanes:10,rows:100000,rowBytes:32,readMB:1024,data:'分析结果'},'OLAP 列存');
+  const policies = {parallel:'并行调用全部',split:'按权重选一路',serial:'依次调用全部'};
+  const modes = {steady:'平稳',spike:'突发',ramp:'爬坡',wave:'周期',trace:'自定义'};
+  const faults = {off:'无故障',all:'全部停机',one:'一台停机',slow:'处理变慢'};
+  const limits = {nodes:60,edges:130,bytes:1024*1024,arrivals:1500000,visits:7500000,pending:450000};
+  const profile = () => ({mode:'spike',seconds:30,begin:10,length:8,factor:3,drain:15,seed:42,arrival:'poisson',trace:[]});
+  function defaults(type) {
+    const {family,settings} = catalog[type];
+    if (family==='source') return {...settings,policy:'parallel'};
+    const p = {copies:1,lanes:8,ms:1,cv:35,queue:1000,policy:'parallel',data:'',kb:0,error:0,
+      fault:'off',at:12,down:5,slow:5};
+    if (family==='app') Object.assign(p,{hold:false,ms:jobs[settings.job][1],data:jobs[settings.job][2]});
+    if (family==='edge') p.limit=0;
+    if (family==='db') Object.assign(p,{hot:0,scanMs:0,data:'查询结果'});
+    if (family==='broker') Object.assign(p,{buffer:20000,retries:2,backoff:200,cv:20,early:false,data:'队列消息'});
+    return {...p,...settings};
+  }
+  const makeNode = (id,type,x,y,name='',opts={}) => ({id,type,x,y,name:name||catalog[type].title,p:{...defaults(type),...opts}});
+  const makeEdge = (id,from,to,overrides={}) => ({id,from,to,delay:0.4,mbps:1000,weight:1,calls:1,label:'',kb:0,...overrides});
+  const familyOf = n=>catalog[n.type].family;
+  const isSource = n=>familyOf(n)==='source';
+  const isBroker = n=>familyOf(n)==='broker';
+  const dispatchSlots = (n,t)=>globalThis.DesignLab.delivery(n,t||globalThis.DesignLab.tune(n));
+  const scanIO = p => p.rows*p.rowBytes*1000/(1048576*p.readMB);
+  const pointMs = p => p.ms*(1+(p.refs||0)*(1-(p.identityHit||0)/100));
+  const scanTime = p => p.scanMs||p.ms+scanIO(p);
+  const transfer = (kb,mbps) => 8.192*kb/mbps;
+  function cost(n,kb=1,t=globalThis.DesignLab.tune(n)) {
+    const L=globalThis.DesignLab;
+    const p=n.p, kind=familyOf(n);
+    if (kind==='source') return {ms:0,io:0,lock:0,cpu:0};
+    let io=0, lock=0, ms=p.ms, added=0;
+    if (kind==='db') {
+      io=p.scanMs?0:scanIO(p)*p.scan/100;
+      ms=(pointMs(p)*(100-p.write-p.scan)+p.writeMs*p.write+scanTime(p)*p.scan)/100;
+      lock=(n.type==='sqlite'?100:p.hot)*p.write*(p.writeMs+L.costExtra(n,t,'write').wait)/10000;
+      for(const [op,fraction] of [['read',100-p.write-p.scan],['write',p.write],['scan',p.scan]]){
+        const delta=L.costExtra(n,t,op);
+        added+=delta.wait*fraction/100;io+=delta.io*fraction/100;ms+=delta.io*fraction/100;
+      }
+    } else if (kind==='store'||n.type==='click') {
+      io=n.type==='click'?scanIO(p):kb*L.storageRatio(n,t)*1000/(1024*p.readMB);
+      ms+=io;
+    } else if(kind==='broker')added+=L.costExtra(n,t,'publish').wait;
+    else if(n.type==='gateway')ms+=t.authMs;
+    else if (p.units) ms*=p.units;
+    return {ms:ms+added,io,lock,cpu:Math.max(0,ms-io)};
+  }
+  const pass=(n,t,kb=1)=>familyOf(n)==='cache'?1-globalThis.DesignLab.hitRate(n,t||globalThis.DesignLab.tune(n),kb)/100:familyOf(n)==='stream'?n.p.keep/100:1;
+  const outName = (n,e) => e.label || n.p.data || (familyOf(n)==='cache'?'未命中查询':'沿用输入');
+  const serial = n=>n.p.policy==='serial';
+  const atSecond = (f,s) => f.mode==='steady'?1:
+    f.mode==='spike'?(s>=f.begin&&s<f.begin+f.length?f.factor:1):
+    f.mode==='ramp'?1+(f.factor-1)*s/Math.max(1,f.seconds-1):
+    f.mode==='wave'?1+(f.factor-1)*(1-Math.cos(2*Math.PI*s/f.length))/2:1;
+  function rateAt(f,s,base) { return f.mode==='trace'?f.trace[s]||0:base*atSecond(f,s); }
+
+  // Numeric constraints also drive the editor, so imported projects obey the same bounds.
+  const ranges = {
+    rps:[1,1000000],kb:[0,1048576,0.001],copies:[1,128],lanes:[1,4096],ms:[0.001,600000,0.001],
+    cv:[0,200],queue:[0,1000000],error:[0,100,0.01],at:[0,599],down:[1,600],slow:[1,200,0.1],
+    limit:[0,10000000],hit:[0,100,0.1],
+    writeMs:[0.001,600000,0.001],write:[0,100,0.01],scan:[0,100,0.01],hot:[0,100,0.1],
+    rows:[1,1000000000],rowBytes:[1,1048576],readMB:[0.1,100000,0.1],scanMs:[0,3600000,0.001],
+    refs:[0,1000],identityHit:[0,100,0.1],buffer:[1,1000000],retries:[0,10],backoff:[1,60000],
+    partitions:[1,4096],consumers:[1,4096],prefetch:[0,4096],keep:[0,100,0.1],windowMs:[0,60000],
+    units:[1,1000],delay:[0,60000,0.01],mbps:[0.1,1000000,0.1],weight:[0,100000,0.01],calls:[1,32],
+    seconds:[1,300],begin:[0,299],length:[1,300],factor:[1,100,0.1],drain:[0,300],seed:[1,2147483647],
+    budget:[0.001,3600000,0.001],loss:[0,100,0.01],period:[2,60]
+  };
+  const keys = {policy:policies,job:jobs,fault:faults,mode:modes,arrival:{poisson:'随机到达',fixed:'等间隔'}};
+  const own = (object,key) => Object.prototype.hasOwnProperty.call(object,key);
+  function assert(ok,reason) { if (!ok) throw Error(reason); }
+  const validId = id=>typeof id==='string'&&/^[a-zA-Z][a-zA-Z0-9_-]{0,39}$/.test(id)&&
+    !['flow','title'].includes(id)&&!own(Object.prototype,id);
+  function title(x) {
+    assert(typeof x==='string'&&x.trim()&&x.length<=48,'设计和组件名称需为 1 至 48 个字符');
+    return x.trim();
+  }
+  function checked(obj,base) {
+    assert(obj&&typeof obj==='object'&&!Array.isArray(obj),'缺少参数对象');
+    const out={};
+    for (const [key,def] of Object.entries(base)) {
+      // Original v1 designs always waited for the consumer to finish.
+      const val=key==='early'&&!own(obj,key)?false:obj[key];
+      if (own(ranges,key)) {
+        const [min,max,step=1]=ranges[key];
+        assert(Number.isFinite(val)&&val>=min&&val<=max&&(step<1||Number.isInteger(val)),
+          key+' 应在 '+min+' 到 '+max+' 之间'+(step===1?'，且为整数':''));
+      } else if (own(keys,key)) assert(typeof val==='string'&&own(keys[key],val),'未知选项 '+key);
+      else if (key==='trace') assert(Array.isArray(val)&&val.length<=300&&val.every(v=>Number.isFinite(v)&&v>=0&&v<=1000000),'流量序列无效');
+      else if (typeof def==='string') assert(typeof val==='string'&&val.length<=48,'标签内容过长或缺失');
+      else assert(typeof val===typeof def,'参数类型不正确 '+key);
+      out[key]=val;
+    }
+    return out;
+  }
+  function graph(d) {
+    const map=new Map(d.nodes.map(n=>[n.id,n]));
+    const incoming=new Map(),out=new Map();
+    for(const n of d.nodes) { incoming.set(n.id,0);out.set(n.id,[]); }
+    const pairs=new Set();
+    for(const e of d.edges) {
+      assert(map.has(e.from)&&map.has(e.to),'连线指向不存在的组件');
+      assert(!isSource(map.get(e.to)),'流量源只能输出，不能作为下游');
+      assert(e.from!==e.to,'不能把组件连接到自己');
+      assert(!pairs.has(e.from+'>'+e.to),'两者已经连接，可在连线上修改调用次数');
+      pairs.add(e.from+'>'+e.to);
+      out.get(e.from).push(e);
+      incoming.set(e.to,incoming.get(e.to)+1);
+    }
+    const order=d.nodes.filter(n=>!incoming.get(n.id));
+    const roots=order.filter(isSource);
+    for(let i=0;i<order.length;i++) for(const e of out.get(order[i].id)) {
+      const left=incoming.get(e.to)-1;
+      incoming.set(e.to,left);
+      if (!left) order.push(map.get(e.to));
+    }
+    assert(order.length===d.nodes.length,'这条连线会形成环。请用消息队列的有限重试处理失败。');
+    return {map,out,order,roots};
+  }
+  function validate(d) {
+    assert(d&&d.version===1&&d.format==='myNotes-system-design','请选择本实验室导出的 v1 设计 JSON');
+    assert(Array.isArray(d.nodes)&&d.nodes.length<=limits.nodes&&Array.isArray(d.edges)&&d.edges.length<=limits.edges,
+      '最多支持 '+limits.nodes+' 个组件和 '+limits.edges+' 条连线');
+    const ids=new Set();
+    function checkId(id) { assert(validId(id)&&!ids.has(id),'组件或连线 ID 重复或无效');ids.add(id);return id; }
+    const nodes=d.nodes.map(n=>{
+      assert(typeof n?.type==='string'&&own(catalog,n.type),'未知组件类型');
+      assert([n.x,n.y].every(x=>Number.isFinite(x)&&Math.abs(x)<=100000),'画布位置无效');
+      const p=checked(n.p,defaults(n.type));
+      if(n.type==='sqlite')p.hot=100;
+      if (isSource(n)) assert(p.kb>0,'输入大小必须大于零');
+      if (familyOf(n)==='db') assert(p.write+p.scan<=100+1e-9,'写入与扫描比例之和不能超过 100%');
+      return makeNode(checkId(n.id),n.type,n.x,n.y,title(n.name),p);
+    });
+    const edges=d.edges.map(e=>{
+      assert(validId(e?.from)&&validId(e.to),'无效的连线端点');
+      return checked(e,makeEdge(checkId(e.id),e.from,e.to));
+    });
+    const flow=checked(d.flow,profile());
+    if (flow.mode==='trace') assert(flow.trace.length===flow.seconds&&flow.trace.some(Boolean),'请提供逐秒请求数，至少一秒有流量');
+    if (flow.mode==='spike') assert(flow.begin+flow.length<=flow.seconds,'突发时段要落在输入时间内');
+    if (flow.mode==='wave') assert(flow.length>=2,'周期至少为 2 秒');
+    const clean={format:d.format,version:1,name:title(d.name),nodes,edges,flow};
+    graph(clean);
+    globalThis.DesignLab.verifyExtra(d,clean);
+    return clean;
+  }
+  function preflight(d) {
+    const {out,roots,order}=graph(d);
+    const issues=[];
+    if (!roots.length) issues.push('请先添加 HTTP 请求、业务事件或传感器作为流量源。');
+    const seen=new Set(roots.map(n=>n.id));
+    for (const n of order) {
+      const links=out.get(n.id);
+      if (!links.length&&(isSource(n)||isBroker(n))) issues.push(n.name+' 还没有连接下游'+(isBroker(n)?'消费者':'组件')+'。');
+      if (links.length&&n.p.policy==='split'&&!links.some(e=>e.weight>0)) issues.push(n.name+' 至少需要一条权重大于 0 的连线。');
+      if (seen.has(n.id)) for (const e of links) seen.add(e.to);
+    }
+    const detached=d.nodes.filter(n=>!seen.has(n.id));
+    for(const n of d.nodes)if(n.on?.length&&globalThis.DesignLab.effective(d,n)?.kind==='keda'&&
+        !d.edges.some(e=>e.to===n.id&&isBroker(d.nodes.find(v=>v.id===e.from)))) {
+      issues.push(n.name+' 的 KEDA 需要直接连接上游队列，或改为 CPU 驱动的 HPA。');
+    }
+    if (detached.length) issues.push('没有输入路径的组件为 '+detached.map(n=>n.name).join('、')+'。请连接或删除。');
+    return issues;
+  }
+  // Propagate visits and expected message bytes. This computes the sustainable
+  // rate bound for the source mix, not a percentile or an SLO guarantee.
+  function analyze(d) {
+    const L=globalThis.DesignLab;
+    const {order,out,roots,map}=graph(d);
+    const base=roots.reduce((v,n)=>v+n.p.rps,0);
+    const stat=new Map(order.map(n=>[n.id,{ratio:0,kb:0,own:0,full:0}]));
+    const links=new Map(),bounds=[];
+    for (const n of order) {
+      const s=stat.get(n.id), edges=out.get(n.id);
+      const t=L.tune(n);
+      if (isSource(n)) {s.ratio=n.p.rps/base;s.kb=L.inputKB(n,t);}
+      else s.kb=s.ratio?s.kb/s.ratio:0;
+      Object.assign(s,cost(n,s.kb,t));
+      s.pass=pass(n,t,s.kb);
+      const total=edges.reduce((v,e)=>v+e.weight,0);
+      for(const e of edges) {
+        const kb=e.kb||(isSource(n)?s.kb:n.p.kb||s.kb);
+        const share=n.p.policy==='split'?(total?e.weight/total:0):1;
+        const ratio=s.ratio*s.pass*share*e.calls;
+        const target=stat.get(e.to);
+        target.ratio+=ratio;target.kb+=kb*ratio;
+        const wire=transfer(kb,e.mbps);
+        links.set(e.id,{ratio,kb,wire,share});
+        if (ratio&&wire) bounds.push({id:e.id,name:n.name+' → '+map.get(e.to).name,kind:'链路带宽',
+          ratio,local:1000/wire,cap:1000/wire/ratio});
+      }
+    }
+    const plan=L.plan(d,stat);
+    for (const n of [...order].reverse()) {
+      const s=stat.get(n.id),p=n.p;
+      const c=plan.nodes.get(n.id);
+      let wait=0;
+      for (const e of out.get(n.id)) {
+        const l=links.get(e.id), rt=e.delay+l.wire+stat.get(e.to).full;
+        if (p.policy==='split') wait+=(rt+(e.calls-1)*l.wire)*l.share;
+        else if (serial(n)) wait+=rt*e.calls;
+        else wait=Math.max(wait,rt+(e.calls-1)*l.wire);
+      }
+      s.own=s.ms+(p.windowMs||0)/2;
+      s.full=s.own+(p.early?0:wait*s.pass);
+      if (isSource(n)||!s.ratio) continue;
+      const costs=[[c.fit*c.lanes*1000/(p.hold||c.type==='lambda'||c.type==='run'||n.type==='lb'?s.full:s.ms),'处理并发']];
+      if(c.dynamic&&s.cpu*c.t.cpuPct>0)costs.push([c.fit*c.perCPU*100000/(s.cpu*c.t.cpuPct),'容器 CPU']);
+      if(!c.fit)costs.unshift([0,'无可用实例']);
+      const required=Math.min(p.write===100?Infinity:L.required(n,c.t,'read'),
+        p.write?L.required(n,c.t,'write'):Infinity);
+      if(c.t.voters>c.max||required>Math.min(c.fit,L.copiesFor(n,c.t)))
+        costs.push([0,'副本配置']);
+      if(n.type==='dynamo'&&c.t.itemKB>400)costs.push([0,'项目过大']);
+      if(n.type==='dynamo'&&p.scan===100&&L.dynUnits(n,c.t,'scan')>3000*c.t.keys)
+        costs.push([0,'单次扫描超过读预算']);
+      if(c.type==='lambda')costs.push([c.max*10,'函数请求率']);
+      if (s.io) costs.push([c.fit*1000/s.io,'读写带宽']);
+      if (s.lock) costs.push([1000/s.lock,'热点写入']);
+      if (p.limit) costs.push([p.limit,'入口限速']);
+      if (isBroker(n)&&wait) costs.push([dispatchSlots(n,c.t)*1000/wait,n.type==='kafka'?'分区消费':'确认窗口']);
+      costs.push([L.serviceLimit(n,c.t,s.kb),'服务配额']);
+      const [local,kind]=costs.sort((a,b)=>a[0]-b[0])[0];
+      Object.assign(s,{local,kind,cap:local/s.ratio});
+      bounds.push({id:n.id,name:n.name,kind,ratio:s.ratio,local,cap:s.cap});
+    }
+    L.hardwareBounds(d,plan,stat,links,bounds);
+    bounds.sort((a,b)=>a.cap-b.cap);
+    const offered=Array.from({length:d.flow.seconds},(_,s)=>rateAt(d.flow,s,base));
+    return {stat,links,base,bounds,bottleneck:bounds[0],offered,peak:Math.max(...offered),plan};
+  }
+
+  const examples={
+    shop:['商品详情查询','查询商品，未命中时回源，同时通过 Kafka 处理浏览事件。'],
+    order:['异步订单处理','消息已入队，消费者宕机 5 秒，恢复后多久能追上？'],
+    stream:['实时数据管道','传感器 → Kafka → Flink → ClickHouse，试试增加分区。'],
+    search:['并行搜索','关键词与向量检索并行执行，慢分支决定何时完成。'],
+    media:['图片分发','CDN 未命中时访问对象存储，比较大文件和小请求。'],
+    chat:['消息广播','把一条消息分发给多位订阅者，放大下游工作量。'],
+    object:['对象关联查询','跟随关联加载多个对象，观察命中率对点查成本的影响。'],
+    sqlite:['SQLite 实测样本','用十万行内存表的实测均值，观察 1% 扫描对突发请求的影响。'],
+    shared:['混部与故障域','API、RabbitMQ 和 MySQL 共用一台主机。迁出数据库，观察内存和 CPU。'],
+    elastic:['容器扩容','流量突增时观察 HPA 的采样、启动等待和节点池上限。'],
+    queueScale:['队列驱动扩容','用 KEDA 按未确认消息数拉起 Worker，比较轮询与积压。'],
+    functions:['从零启动','同一个处理器在 Cloud Run 和 Lambda 上的启动、配额与并发。'],
+    empty:['空白画布','从一个流量源开始，自己搭建系统。']
+  };
+  function example(key='shop') {
+    if (!own(examples,key)) key='shop';
+    const d={format:'myNotes-system-design',version:1,name:examples[key][0],flow:profile(),nodes:[],edges:[]};
+    const node=(type,x,y=0,name='',opts={})=>{
+      const n=makeNode('n'+(d.nodes.length+1),type,Math.round(x*236),Math.round(y*188),name,opts);
+      d.nodes.push(n);return n.id;
+    };
+    const link=(a,b,opts={})=>d.edges.push(makeEdge('e'+(d.edges.length+1),a,b,opts));
+    const chain=(...ns)=>ns.slice(1).forEach((v,i)=>link(ns[i],v));
+    if (key==='shop') {
+      const web=node('http',0,0,'网页请求',{data:'商品 ID'});
+      const api=node('service',1,0,'商品服务',{data:'商品查询'});
+      const cache=node('redis',2,-0.57);
+      const mysql=node('mysql',3,-0.57,'MySQL',{lanes:4,write:0,scan:3,rows:100000});
+      const queue=node('kafka',2,0.57);
+      const analytics=node('flink',3,0.57,'Flink');
+      chain(web,api,cache,mysql);link(api,queue,{label:'浏览事件',kb:0.5});link(queue,analytics);
+    } else if (key==='order') {
+      d.flow.mode='steady';
+      const api=node('service',1,0,'下单服务',{job:'order',ms:6,data:'新订单'});
+      chain(node('http',0,0,'下单请求',{rps:500}),api,node('rabbit',2,0),
+        node('worker',3,0,'订单处理',{fault:'all',at:10,down:5}),node('mysql',4,0,'订单库',{write:100,scan:0}));
+    } else if (key==='stream') {
+      chain(node('iot',0,0,'设备上报',{rps:2000}),node('kafka',1,0,'Kafka',{partitions:4}),
+        node('flink',2,0,'Flink 聚合',{keep:5}),node('click',3,0,'ClickHouse',{rows:2000}));
+    } else if (key==='search') {
+      const svc=node('service',1,0,'搜索服务',{data:'搜索词'});
+      chain(node('http',0,0,'搜索请求',{rps:550}),svc);
+      link(svc,node('elastic',2,-0.52));
+      link(svc,node('vector',2,0.52));
+    } else if (key==='media') {
+      chain(node('http',0,0,'图片请求',{rps:600,kb:0.5}),node('cdn',1,0,'CDN',{kb:512}),
+        node('s3',2,0));
+    } else if (key==='chat') {
+      const gateway=node('socket',1,0);
+      const bus=node('pubsub',2,0.52);
+      chain(node('event',0,0,'聊天消息',{rps:300}),gateway);
+      link(gateway,node('cassandra',2,-0.52,'消息存档',{write:100}));
+      link(gateway,bus);
+      link(bus,node('worker',3,0.52,'推送服务',{job:'notify',ms:4,copies:2,lanes:10,data:'送达回执'}),{calls:6});
+    } else if (key==='object') {
+      chain(node('http',0,0,'查询请求',{rps:500}),node('service',1,0,'客户资料服务'),
+        node('objectdb',2,0,'ObjectDB',{refs:6,identityHit:40,scan:0,write:0}));
+    } else if (key==='shared') {
+      chain(node('http',0,0,'下单请求',{rps:130}),node('service',1,0,'订单 API',{ms:5,job:'order',copies:2}),
+        node('rabbit',2,0,'RabbitMQ',{early:true}),node('worker',3,0,'入账任务',{ms:3}),
+        node('mysql',4,0,'订单库',{scan:0,write:100,rows:100000}));
+      d.hosts=[globalThis.DesignLab.host('h1','server','订单主机',{cores:2,ram:1024,reserve:256,at:13,down:3})];
+      for(const i of [1,2,4])d.nodes[i].on=['h1'];
+      d.nodes[2].tune={rss:96};d.nodes[4].tune={bufferMB:384};
+    } else if (key==='elastic') {
+      Object.assign(d.flow,{seconds:60,begin:15,length:24,factor:6});
+      chain(node('http',0,0,'网页请求',{rps:90}),node('service',1,0,'用户服务',{ms:6,lanes:10}),
+        node('redis',2,0),node('postgres',3,0,'用户库',{scan:0,write:5}));
+      d.hosts=[globalThis.DesignLab.host('h1','hpa','API 节点池',{units:2,cores:2,max:6,boot:2000,cool:15,period:5})];
+      d.nodes[1].on=['h1'];
+    } else if (key==='queueScale') {
+      Object.assign(d.flow,{seconds:45,begin:12,length:10,factor:7,drain:30});
+      chain(node('event',0,0,'通知事件',{rps:90}),node('rabbit',1,0,'待发送',{early:true}),
+        node('worker',2,0,'推送任务',{job:'notify',ms:8}),node('redis',3,0,'发送记录'));
+      d.hosts=[globalThis.DesignLab.host('h1','keda','消费节点池',{units:2,cores:3,max:6,boot:1500,cool:6,period:4,backlog:80})];
+      d.nodes[2].on=['h1'];
+    } else if (key==='functions') {
+      Object.assign(d.flow,{mode:'trace',seconds:25,arrival:'fixed',
+        trace:[1,10,30,30,30,0,0,0,0,0,0,0,0,1,20,60,150,200,300,500,300,200,60,20,1]});
+      chain(node('http',0,0,'图片请求',{rps:100,kb:12}),node('service',1,0,'生成缩略图',{job:'custom',ms:12,kb:64}),
+        node('s3',2,0));
+      d.hosts=[globalThis.DesignLab.host('h1','run','缩略图容器',{cool:4,boot:800,max:10,concurrency:8}),
+        globalThis.DesignLab.host('h2','lambda','备选函数环境',{max:20,cool:4,boot:160})];
+      d.nodes[1].on=['h1'];d.nodes[2].tune={action:'put'};
+    } else if (key==='sqlite') {
+      Object.assign(d.flow,{seconds:12,begin:4,length:4});
+      link(node('event',0,0,'本地查询',{rps:12000,kb:0.125,data:'查询参数'}),node('sqlite',1),
+        {delay:0,mbps:1000000});
+    }
+    return d;
+  }
+  globalThis.DesignLab={groups,catalog,jobs,policies,modes,faults,limits,keys,ranges,profile,defaults,makeNode,makeEdge,
+    familyOf,isSource,isBroker,dispatchSlots,scanIO,pointMs,scanTime,transfer,cost,pass,outName,serial,
+    rateAt,own,assert,validate,graph,preflight,analyze,examples,example};
+})();
+
+/* Technology-specific decisions, resource parameters and validation.
+ * An unset override follows the profile. Observed costs, upstream defaults
+ * and workload assumptions have deliberately different labels in the UI. */
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab;
+  const managed=new Set(['cdn','dynamo','sqs','pubsub','s3']);
+  const number=(name,value,unit,max,note,min=0,integer=false)=>({name,value,unit,min,max,integer,note});
+  const count=(name,value,max,note,min=1)=>number(name,value,'',max,note,min,true);
+  const choice=(name,value,options,note)=>({name,value,options,note});
+  const percent=(name,value,note)=>number(name,value,'%',100,note);
+  const mb=(name,value,note)=>number(name,value,'MiB',1048576,note);
+  const ms=(name,value,note)=>number(name,value,'ms',600000,note);
+  const conn=(value,note,min=1)=>count('每实例连接上限',value,1000000,note,min);
+  const response=()=>ms('复制确认往返',0,'填实测增量。0 表示原耗时已含确认，写入仍须满足副本要求。');
+  const sync=(name,v='sync')=>({
+    flush:choice(name,v,{sync:'等待刷盘',defer:'异步刷盘'},'异步可能丢失最后一段已确认写入。该风险也进入系统总览。'),
+    flushMs:ms('额外刷盘等待',0,'仅同步写入等待。原写耗时已含持久化时设 0，避免重复。')
+  });
+  const cache=(size,where)=>({
+    dataset:mb('有效工作集',size,'场景输入。按活跃键和实测单键内存估算，没有通用命中率。'),
+    quota:mb('数据内存上限',size,where)
+  });
+  const formatKB=(name,def,note)=>number(name,def,'KiB',1048576,note);
+  const replication=()=>count('复制因子 RF',1,128,'同一条记录的副本数，与总工作实例数分开。超过实例数会给出诊断。');
+  const pages=pageKB=>({
+    activeMB:mb('点查热数据',0,'填实际反复访问的页总量。0 表示本地耗时已含随机读，关闭此附加估算。'),
+    pageKB:choice('数据库页大小',String(pageKB),Object.fromEntries((pageKB===16?[4,8,16,32,64]:[1,2,4,8,16,32]).map(v=>[v,v+' KiB'])),
+      '按均匀访问、每次点查请求一页估算未命中读。另有操作系统缓存时，可下调热数据量。')
+  });
+  function product(n) {
+    switch(n.type) {
+      case 'http':return {
+        reuse:choice('HTTP/1.1 连接','keep',{keep:'复用已建连接',fresh:'每次新建'},'重建时给每次调用增加下方握手延迟。'),
+        handshake:ms('连接建立耗时',0,'填入 TCP、TLS 建连时延，0 代表尚未计入。'),
+        header:formatKB('附加请求头',0,'额外字节进入每条出站链路。')
+      };
+      case 'event':return {
+        records:count('单个信封的事件数',1,10000,'入口速率计信封数，单条大小为单个事件。组包会放大消息、带宽和缓冲占用。'),
+        meta:formatKB('信封开销',0,'包括实际元数据和序列化开销。')
+      };
+      case 'iot':return {
+        qos:choice('MQTT 交付级别','q0',{q0:'0 · 不等确认',q1:'1 · 至少一次',q2:'2 · 恰好一次'},'只估发布方到代理一跳。QoS 2 用于通用 MQTT，AWS IoT Core 仅支持 0 和 1。业务去重另计。'),
+        rtt:ms('设备网络 RTT',0,'QoS 1 加一轮，QoS 2 加两轮。按链路观测填写。')
+      };
+      case 'lb':return {
+        balance:choice('分流策略','weighted',{weighted:'按权重',healthy:'跳过不可用后端',least:'最少在途请求'},'只对按权重选一路的分支生效。后两项假设能立即识别故障。'),
+        clients:conn(512,'参考 NGINX 单个 worker 的默认连接数，代理的上下游都要占用连接。',2)
+      };
+      case 'gateway':return {
+        bodyKB:formatKB('请求大小上限',0,'0 不限制。可参照 API Gateway REST API 10 MB 设置。'),
+        authMs:ms('额外鉴权开销',0,'企业网关可叠加实际策略执行耗时。')
+      };
+      case 'socket':return {
+        idle:count('每实例常驻连接',0,10000000,'常驻连接单独占用句柄，活动调用另计。',0),
+        socketKB:formatKB('每连接基线内存',64,'参考 websockets 15 asyncio 默认压缩时的单连接基线。另计应用内存。'),
+        bodyKB:formatKB('消息大小上限',0,'0 不限制。自建 WebSocket 不继承云网关配额。')
+      };
+      case 'service':return {
+        pool:count('下游连接池上限',0,100000,'每实例的同步调用池。0 表示未单独限制，等待下游占槽时才生效。',0)
+      };
+      case 'worker':return {
+        batchKB:formatKB('单任务解码空间',0,'解析、反序列化额外占用，按正在处理的任务数计入内存。')
+      };
+      case 'lambda':return {
+        initMB:mb('依赖与运行时增量',0,'函数包和扩展的实测常驻增量，随执行环境复制。冷启动由部署层调度。')
+      };
+      case 'mysql':return {
+        bufferMB:mb('InnoDB 缓冲池',128,'8.4 默认 128 MiB。独占主机的内存比例不能直接套在每个混部实例上。'),
+        ...pages(16),
+        clients:conn(151,'MySQL 8.4 默认 151 个连接。这里按每次活动查询独占一个连接。'),
+        ...sync('事务日志提交')
+      };
+      case 'postgres':return {
+        bufferMB:mb('shared_buffers',128,'通常为 128 MiB。专用服务器可从内存的 25% 起调。'),
+        ...pages(8),
+        clients:conn(100,'通常为 100。此处未扣除超级用户预留的连接。'),
+        workMB:mb('work_mem',4,'PostgreSQL 18 默认每个排序操作 4 MiB，超出部分写临时文件。'),
+        sortMB:mb('扫描附加排序量',0,'仅在扫描需要排序时填写。每次扫描假设一个排序算子，溢写部分一写一读。'),
+        ...sync('synchronous_commit')
+      };
+      case 'mongo':return {
+        bufferMB:mb('WiredTiger 内部缓存',0,'0 表示按容器或主机 RAM 自动估算。混部时应明确限制每个进程的缓存。'),
+        voters:count('投票数据节点',1,7,'按全员投票、无仲裁者的副本集估算。失去多数后无法继续维持主节点。'),
+        majority:choice('写关注','majority',{majority:'majority · 多数确认',one:'w:1 · 主节点确认'},'少数分区内的主节点按立即退位处理。w:1 不等待复制确认，存在回滚风险。'),
+        replicaMs:response()
+      };
+      case 'objectdb':return {
+        bufferMB:mb('页缓存',64,'参考 ObjectDB 引擎配置示例，不是内存下限。'),
+        resultMB:mb('查询结果缓存',32,'配置示例。关联对象在请求类型区域单独设置。'),
+        clients:count('引擎并发线程上限',10,100000,'以配置示例中的 max-threads 为起点。')
+      };
+      case 'cassandra':return {
+        heap:mb('JVM 堆预算',2048,'Cassandra 生产建议从 2 GiB 堆起，还需给页缓存和堆外留空间。'),
+        voters:replication(),
+        readCL:choice('读一致性','one',{one:'ONE',majority:'QUORUM',all:'ALL'},'提高要求会减少可容忍的离线副本数。'),
+        writeCL:choice('写一致性','one',{one:'ONE',majority:'QUORUM',all:'ALL'},'模型按单数据中心计算，未模拟冲突修复。'),
+        replicaMs:response()
+      };
+      case 'dynamo':return {
+        consistency:choice('读取方式','eventual',{eventual:'最终一致',strong:'强一致'},'表读取每 4 KiB 向上取整，最终一致使用一半的读单位。'),
+        keys:count('均匀受载分区',1,10000,'按每分区 3,000 RCU 和 1,000 WCU 做稳态预算。热点只填热点命中的分区。'),
+        itemKB:number('单个项目大小',n.p.rowBytes/1024,'KiB',1024,'上限 400 KiB。实验一次扣除全扫的读单位，超过单秒预算就拒绝。实际可分页跨秒读取。',1/1024)
+      };
+      case 'sqlite':return {pageMB:mb('额外内存页开销',0,'内存库按行数 × 负载字节计内存下界，页、索引和驱动开销请另加。')};
+      case 'redis':return {
+        ...cache(0,'maxmemory。0 按给定的有效工作集保留，不模拟逐键驱逐。'),
+        clients:conn(10000,'默认 maxclients 还受操作系统文件描述符约束。'),
+        policy:choice('满载策略','lru',{lru:'近似 LRU',deny:'noeviction'},'工作集大于上限时按均匀访问估算命中率。拒绝新写时会提示缓存填充风险。')
+      };
+      case 'memcached':return {
+        ...cache(0,'-m 限制数据内存。0 按给定的有效工作集保留。'),
+        quota:mb('数据内存上限',64,'Memcached 1.6.39 默认 -m 64。0 按给定工作集估算。'),
+        threads:count('worker 线程',4,1024,'默认 4，限制同时处理的命令数。'),
+        clients:conn(1024,'常见默认 1,024。一个工作线程可管理多个连接。'),
+        maxItem:formatKB('最大条目',1024,'常用默认 1 MiB。超过限制视为不能缓存，直接回源。')
+      };
+      case 'cdn':return {
+        bypass:percent('禁止缓存比例',0,'例如含私人数据的响应，直接回源。其余才按命中率抽样。'),
+        rate:count('分发 RPS 配额',250000,100000000,'按 CloudFront 常规分发的可调默认值，不适用于固定费率计划。')
+      };
+      case 'kafka':return {
+        heap:mb('Broker 堆预算',1024,'4.2 启动脚本未设置 KAFKA_HEAP_OPTS 时的示例。操作系统页缓存另计。'),
+        voters:replication(),acks:choice('写入确认','all',{all:'acks=all',one:'acks=1'},'all 等待当前所有 ISR，min ISR 是准入门槛。acks=1 只等 leader。'),
+        minISR:count('min.insync.replicas',1,128,'近似假设存活副本均在 ISR。'),
+        retention:number('日志保留',168,'小时',87600,'按删除策略 7 天起算。已消费仍占盘。可用小数模拟短保留。'),
+        replicaMs:response()
+      };
+      case 'rabbit':return {
+        queueType:choice('队列实现','classic',{classic:'Classic',quorum:'Quorum'},'Quorum 需要可用副本过半。每份在途索引按至少 32 B 计。'),
+        walMB:mb('仲裁队列 WAL',512,'4.2 默认 512 MiB，同一 broker 节点只算一次，按上限预留。'),
+        watermark:percent('发布内存水位',60,'按 RabbitMQ 4.2 参考值。到达水位暂不接收新发布，统计为限流。'),
+        replicaMs:response()
+      };
+      case 'sqs':return {
+        mode:choice('队列类型','standard',{standard:'Standard',fifo:'FIFO · 非高吞吐'},'单分区 FIFO、每次一条消息，按每操作 300 次/秒建模。'),
+        groups:count('活跃消息组',1,4096,'FIFO 模式逐组顺序消费。'),
+        inFlight:count('在途预算',120000,10000000,'Standard 常见约 120,000 条。未投递的不占在途。')
+      };
+      case 'pubsub':return {
+        ordered:count('有序键数',0,1000000,'0 为无序。每个有序键按发布 1 MB/s 和组内顺序消费估算。',0)
+      };
+      case 'flink':return {
+        taskMB:mb('TaskManager 进程',1728,'Flink 2.1 发行配置值。用本作业不含下方额外状态的预算覆盖。'),
+        stateMB:mb('额外任务状态',0,'超出进程预算的内存状态，同时作为单次全量快照的有效数据大小。'),
+        checkpoint:count('快照间隔（秒）',0,3600,'0 表示不做周期快照。按每轮一次全量顺序写计本地暂存带宽。',0)
+      };
+      case 'spark':return {
+        heap:mb('Executor 堆',1024,'Spark JVM executor 默认 1 GiB，另计常规 YARN/K8s 开销预算。'),
+        cacheMB:mb('额外堆外缓存',0,'仅填 executor 堆外另行保留的缓存。')
+      };
+      case 's3':return {
+        action:choice('对象操作','get',{get:'GET / HEAD',put:'PUT'},'在总览中核对每前缀参考速率。该参考是服务能力的下界。'),
+        prefixes:count('均匀分区前缀',1,1000000,'仅对通用桶估算。AWS 可以逐渐扩容，未将公开的最低能力设为硬限速。'),
+        quota:count('客户端请求预算',0,10000000,'每个前缀的应用限额，0 表示不额外限制。',0)
+      };
+      case 'minio':return {
+        action:choice('对象操作','get',{get:'完整读取',put:'持续写入'},'写入按纠删码计算实际磁盘写量，读路径假设无损坏分片。'),
+        drives:count('纠删组盘数',16,16,'示例为一个 16 盘的纠删组。',4),
+        parity:count('校验分片数',4,8,'不得超过组盘数一半。增大冗余会减少可用空间。')
+      };
+      case 'elastic':return {
+        heap:mb('JVM 堆',0,'0 表示用可用额度 50% 作预算上界。同机堆之和也要留出文件系统缓存。'),
+        shards:count('每次查询的分片数',1,1024,'按每个搜索分片一个线程的处理工作估算总 CPU，单次耗时为单片基准。')
+      };
+      case 'vector':return {
+        vectors:count('每副本向量数',0,1000000000,'0 表示未填语料规模。',0),dims:count('向量维数',768,65536,'按实际 embedding 维数设置。'),
+        precision:choice('内存表示','float',{float:'Float32',int8:'Int8 · 标量量化'},'内存按 4 或 1 字节计，量化仍保留原始磁盘数据。召回率需实测。'),
+        graphM:count('HNSW m',16,512,'图边额外内存按 Qdrant 的容量指南估算。')
+      };
+      case 'click':return {
+        block:count('并发处理块行数',8192,10000000,'按小内存调优示例。单次活跃内存按投影宽度 × 块行数。'),
+        aggregateMB:mb('每查询聚合状态',0,'按观测值填入，按活动查询数计。')
+      };
+      default:return {};
+    }
+  }
+  function fields(n) {
+    const app=L.familyOf(n)==='app';
+    const base=product(n);
+    if(!L.isSource(n)&&!managed.has(n.type)) Object.assign(base,{
+      rss:mb('额外常驻内存',app?45:n.type==='gateway'?500:0,app?'示例为实测 Node.js 进程 RSS 向上取整。用本服务实测常驻量覆盖。':n.type==='gateway'?'以 Kong 单 worker 的参考预算起步。按实际 worker 数和插件调高。':'实例的进程、系统库等额外常驻量，不重复计上面的缓存和堆。0 为未校准。'),
+      cpuPct:percent('本地耗时中 CPU 占比',100,'未校准时按本地固定处理完全占用一个核的上界估算。磁盘传输和网络等待不占核。'),
+      workKB:formatKB('每任务额外工作内存',0,'每个活动请求已保留一份输入，额外工作集可按实测添加。'),
+      volume:mb('额外已用磁盘',0,'每实例已有文件、索引和日志，不重复计入模型已有的数据量。'),
+      ioKiB:formatKB('每次附加磁盘传输',0,'只填模型外的平均磁盘字节，例如缓存未命中后的随机读取。'),
+      ioOps:number('每次附加 I/O 次数',0,'IO',100000,'额外磁盘操作或其期望值。例如 10% 点查触发一次随机读，填 0.1。')
+    });
+    return base;
+  }
+  function tune(n) {
+    const defaults=Object.fromEntries(Object.entries(fields(n)).map(([k,v])=>[k,v.value]));
+    return Object.assign(defaults,n.tune);
+  }
+  function validateTuning(n,custom) {
+    L.assert(custom&&typeof custom==='object'&&!Array.isArray(custom),'组件选型设置格式错误');
+    const allowed=fields(n),clean={};
+    for (const [key,value] of Object.entries(custom)) {
+      L.assert(L.own(allowed,key),'未知的组件决策参数');
+      const f=allowed[key];
+      L.assert(f.options?typeof value==='string'&&L.own(f.options,value):
+        Number.isFinite(value)&&value>=f.min&&value<=f.max&&(!f.integer||Number.isInteger(value)),
+        n.name+' · '+f.name+' 超出允许范围');
+      clean[key]=value;
+    }
+    const v=tune({...n,tune:clean});
+    if(n.type==='minio')L.assert(v.parity*2<=v.drives,'校验分片数不能超过纠删组盘数的一半');
+    return clean;
+  }
+
+  function inputKB(n,t=tune(n)) {
+    if(n.type==='http')return n.p.kb+t.header;
+    if(n.type==='event')return n.p.kb*t.records+t.meta;
+    return n.p.kb;
+  }
+  function inputDelay(n,t=tune(n)) {
+    if(n.type==='http')return t.reuse==='fresh'?t.handshake:0;
+    if(n.type==='iot')return t.rtt*({q0:0,q1:1,q2:2}[t.qos]);
+    return 0;
+  }
+  function hitRate(n,t,kb) {
+    if(n.type==='cdn')return n.p.hit*(1-t.bypass/100);
+    if(n.type==='memcached'&&t.maxItem&&(n.p.kb||kb)>t.maxItem)return 0;
+    const ratio=t.quota&&t.dataset?Math.min(1,t.quota/t.dataset):1;
+    return n.p.hit*ratio;
+  }
+  function copiesFor(n,t) {
+    return n.type==='rabbit'&&t.queueType==='quorum'?n.p.copies:t.voters||1;
+  }
+  function required(n,t,op) {
+    const rf=copiesFor(n,t),quorum=Math.floor(rf/2)+1;
+    if(n.type==='rabbit'&&t.queueType==='quorum')return quorum;
+    if(n.type==='kafka')return t.acks==='all'?t.minISR:1;
+    if(n.type==='mongo'&&op==='write')return quorum;
+    if(n.type==='cassandra') {
+      const level=op==='write'?t.writeCL:t.readCL;
+      return level==='all'?rf:level==='majority'?quorum:1;
+    }
+    return 1;
+  }
+  function maxSlots(n,t,hold=n.p.hold) {
+    if(L.isSource(n))return 1;
+    let slots=n.p.lanes;
+    if(t.clients)slots=Math.min(slots,Math.floor(t.clients/(n.type==='lb'?2:1)));
+    if(n.type==='service'&&t.pool&&hold)slots=Math.min(slots,t.pool);
+    if(n.type==='memcached')slots=Math.min(slots,t.threads);
+    if(n.type==='redis')slots=1;
+    return Math.max(1,slots);
+  }
+  function staticMemory(n,t,limit) {
+    const p=n.p;
+    let reserved=t.rss||0;
+    switch(n.type) {
+      case 'mysql': case 'postgres': reserved+=t.bufferMB;break;
+      case 'mongo':reserved+=t.bufferMB||Math.max(256,(limit-1024)*.5); break;
+      case 'objectdb':reserved+=t.bufferMB+t.resultMB;break;
+      case 'sqlite':reserved+=p.rows*p.rowBytes/1048576+t.pageMB;break;
+      case 'cassandra':reserved+=t.heap;break;
+      case 'socket':reserved+=t.idle*t.socketKB/1024;break;
+      case 'lambda':reserved+=t.initMB;break;
+      case 'kafka':reserved+=t.heap;break;
+      case 'flink':reserved+=t.taskMB+t.stateMB;break;
+      case 'spark':reserved+=t.heap+Math.max(384,t.heap*.1)+t.cacheMB;break;
+      case 'rabbit':if(t.queueType==='quorum')reserved+=t.walMB;break;
+      case 'elastic':reserved+=t.heap||limit/2;break;
+      case 'vector':reserved+=t.vectors*(t.dims*(t.precision==='int8'?1:4)+t.graphM*2*4*1.2)/1048576;break;
+      case 'redis':case 'memcached':reserved+=Math.min(t.dataset||t.quota,t.quota||Infinity);break;
+    }
+    return reserved;
+  }
+  function staticDisk(n,t) {
+    let total=t.volume||0;
+    if(n.type==='vector') total+=t.vectors*t.dims*(t.precision==='int8'?5:4)/1048576;
+    if(n.p.rows&&n.type!=='sqlite'&&!managed.has(n.type))total+=n.p.rows*n.p.rowBytes/1048576;
+    return total;
+  }
+  function workMB(n,t,op,kb) {
+    let amount=((t.workKB||0)+(t.batchKB||0)+kb)/1024;
+    if(n.type==='postgres'&&op==='scan')amount+=Math.min(t.workMB,t.sortMB);
+    if(n.type==='click')amount+=Math.min(n.p.rows,t.block)*n.p.rowBytes/1048576+t.aggregateMB;
+    return amount;
+  }
+  function costExtra(n,t,op) {
+    const write=op==='write';
+    const spill=n.type==='postgres'&&op==='scan'?Math.max(0,t.sortMB-t.workMB):0;
+    const wait=(write&&t.flush==='sync'?t.flushMs:0)+
+      ((required(n,t,op)>1&&t.majority!=='one')||n.type==='kafka'&&t.acks==='all'&&t.voters>1?t.replicaMs||0:0);
+    return {wait,spill,io:spill*2*1000/(n.p.readMB||1)};
+  }
+  function storageRatio(n,t) {
+    return n.type==='minio'&&t.action==='put'?t.drives/(t.drives-t.parity):1;
+  }
+  function opsFor(n,t,op,kb) {
+    let bytes=t.ioKiB||0,ops=t.ioOps||0,retain=0;
+    const p=n.p;
+    if(op==='read'&&t.activeMB){
+      const miss=Math.max(0,1-t.bufferMB/t.activeMB);
+      bytes+=Number(t.pageKB)*miss;ops+=miss;
+    }
+    if(n.type==='kafka'||n.type==='rabbit') {
+      retain=kb*copiesFor(n,t);
+      bytes+=retain;
+    } else if(n.type==='minio'&&t.action==='put')retain=kb*storageRatio(n,t);
+    if(op==='write'&&L.familyOf(n)==='db'&&n.type!=='sqlite'&&!managed.has(n.type)){
+      bytes+=p.rowBytes*copiesFor(n,t)/1024;
+      if(t.flush==='sync')ops+=1;
+    }
+    return {bytes,ops,retain};
+  }
+  function dynUnits(n,t,op) {
+    return op==='write'?Math.ceil(Math.max(.001,t.itemKB)):
+      Math.ceil(Math.max(.001,op==='scan'?n.p.rows*t.itemKB:t.itemKB)/4)*(t.consistency==='strong'?1:.5);
+  }
+  function serviceLimit(n,t,kb) {
+    if(n.type==='sqs'&&t.mode==='fifo')return 300;
+    if(n.type==='pubsub'&&t.ordered&&kb)return t.ordered*1e6/(kb*1024);
+    if(n.type==='s3'&&t.quota)return t.prefixes*t.quota;
+    if(n.type==='cdn')return t.rate;
+    if(n.type==='dynamo') {
+      const w=n.p.write/100,s=n.p.scan/100,r=1-w-s;
+      const read=dynUnits(n,t,'scan')*s+dynUnits(n,t,'read')*r;
+      const write=dynUnits(n,t,'write')*w;
+      return t.keys*Math.min(3000/read,1000/write);
+    }
+    return Infinity;
+  }
+  function fitsPayload(n,t,kb) {
+    if(n.type==='sqs')return kb<=1024;
+    if(n.type==='pubsub')return kb*1024<=1e7;
+    if(n.type==='dynamo')return t.itemKB<=400;
+    return !t.bodyKB||kb<=t.bodyKB;
+  }
+  function delivery(n,t) {
+    const p=n.p;
+    if(n.type==='kafka')return Math.min(p.buffer,p.consumers,p.partitions);
+    let cap=Math.min(p.buffer,p.prefetch===0?p.buffer:p.prefetch*p.consumers);
+    if(n.type==='sqs')cap=Math.min(cap,t.inFlight,t.mode==='fifo'?t.groups:Infinity);
+    if(n.type==='pubsub'&&t.ordered)cap=Math.min(cap,t.ordered);
+    return cap;
+  }
+  Object.assign(L,{managed,fields,tune,validateTuning,inputKB,inputDelay,hitRate,copiesFor,required,
+    maxSlots,staticMemory,staticDisk,workMB,costExtra,storageRatio,opsFor,dynUnits,serviceLimit,fitsPayload,delivery});
+})();
+
+/* The physical placement plan is shared by the capacity estimate, runtime,
+ * source-code-free editor and reports. Replicas are not data copies by default. */
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab,{assert,own}=L;
+  const platforms={
+    server:['自建服务器','server','直接共享主机资源。内存超限按整机停机处理，所有同机实例受影响。'],
+    hpa:['Kubernetes HPA','layers','按 CPU 与 request 的比值增减 Pod。已有节点放不下时，新增 Pod 等待调度。'],
+    keda:['KEDA 队列扩缩','queue','按上游未确认量扩缩 Worker，可缩到零。轮询与启动会延迟消费。'],
+    run:['Cloud Run','cloud','按请求并发与 CPU 扩缩无状态容器，支持缩到零。后台任务按推送调用模拟。'],
+    lambda:['AWS Lambda','lambda','每个普通事件执行环境同时处理一个请求。内存决定 CPU 份额，受并发配额限制。']
+  };
+  const metal=k=>['server','hpa','keda'].includes(k);
+  const pod=k=>['hpa','keda'].includes(k);
+  const shapes={
+    small:['2 核 · 8 GiB',2,8192,781,77.49],
+    medium:['4 核 · 16 GiB',4,16384,1562,125],
+    large:['8 核 · 32 GiB',8,32768,3125,125]
+  };
+  const hostLimits={
+    units:[1,128],cores:[1,256],ram:[1,4194304],reserve:[0,4194304],
+    storage:[.001,1048576,1],diskMB:[.1,1000000,1],iops:[1,10000000],nic:[.1,1000000,1],
+    files:[1,100000000],restart:[1,600],at:[0,599],down:[0,600],victim:[0,128],
+    min:[0,128],max:[1,128],target:[1,100],period:[1,300],cool:[0,600],
+    boot:[0,600000,1],podCPU:[.01,256,1],podRAM:[1,4194304],concurrency:[1,1000],
+    backlog:[1,1000000],rate:[0,1000000,1],perCall:[0,1000000,1],timeout:[1,3600]
+  };
+  const goalLimits={p95:[.001,3600000,1],success:[0,100,1],slo:[0,100,1],value:[0,10000000,1],
+    hourly:[0,10000000,1],budget:[0,1e9,1],durable:[0,1],strong:[0,1],ordered:[0,1],isolate:[0,1]};
+  const goalDefaults={p95:100,success:99,slo:95,value:0,hourly:0,budget:0,
+    durable:0,strong:0,ordered:0,isolate:0};
+  function host(id,kind='server',name='',overrides={}) {
+    assert(own(platforms,kind),'未知部署类型');
+    return {id,kind,name:name||platforms[kind][0],
+      units:pod(kind)?2:1,cores:4,ram:16384,reserve:0,storage:100,diskMB:125,iops:3000,nic:1562,
+      files:65536,restart:5,at:10,down:0,victim:0,
+      min:kind==='hpa'?1:0,max:kind==='lambda'?20:8,target:60,
+      period:kind==='hpa'?15:kind==='keda'?30:1,cool:pod(kind)?300:60,
+      boot:kind==='lambda'?80:1000,podCPU:1,podRAM:kind==='lambda'?1769:512,
+      concurrency:kind==='lambda'?1:80,backlog:20,rate:0,perCall:0,timeout:kind==='run'?300:kind==='lambda'?3:30,...overrides};
+  }
+  function validNumbers(obj,limits,label) {
+    assert(obj&&typeof obj==='object'&&!Array.isArray(obj),'缺少'+label+'参数');
+    const result={};
+    for(const [key,[lo,hi,decimal]] of Object.entries(limits)){
+      const v=obj[key];
+      assert(Number.isFinite(v)&&v>=lo&&v<=hi&&(decimal||Number.isInteger(v)),
+        label+' · '+key+' 需要'+(decimal?'':'整数')+' '+lo+' 至 '+hi);
+      result[key]=v;
+    }
+    return result;
+  }
+  const runRam={1:[512,4096],2:[512,8192],4:[2048,16384],6:[4096,24576],8:[4096,32768]};
+  function validHost(h) {
+    assert(h&&typeof h.kind==='string'&&own(platforms,h.kind),'未知部署环境');
+    assert(typeof h.id==='string'&&/^h[a-zA-Z0-9_-]{1,35}$/.test(h.id),'部署环境 ID 无效');
+    assert(typeof h.name==='string'&&h.name.trim()&&h.name.length<=48,'请输入不超过 48 字的部署名称');
+    const v=validNumbers(h,hostLimits,h.name);
+    assert(v.reserve<v.ram,'系统预留需要小于内存总量');
+    assert(v.victim<=v.units,'停机序号超出主机数量');
+    assert(v.min<=v.max,'常驻副本不能超过扩容上限');
+    if(h.kind==='hpa')assert(v.min>=1,'CPU 模式 HPA 至少需要 1 个常驻 Pod');
+    if(h.kind==='lambda') {
+      assert(v.podRAM>=128&&v.podRAM<=10240,'Lambda 内存可填 128 至 10,240 MiB');
+      assert(v.timeout<=1800,'同步 Lambda 调用超时最大 1,800 秒');
+      v.podCPU=v.podRAM/1769;v.concurrency=1;
+    }
+    if(h.kind==='run'){
+      const range=runRam[v.podCPU];
+      assert(range,'Cloud Run 示例可选 1、2、4、6、8 vCPU');
+      assert(v.podRAM>=range[0]&&v.podRAM<=range[1],v.podCPU+' 核的容器内存在 '+range[0]+' 到 '+range[1]+' MiB 之间');
+    }
+    return {id:h.id,kind:h.kind,name:h.name.trim(),...v};
+  }
+  function hostReason(n,h) {
+    if(L.isSource(n))return '外部流量源无需部署。';
+    if(L.managed.has(n.type))return '该产品由供应商托管。请调整服务配额或改用可自行部署的实现。';
+    if(h.kind==='server')return '';
+    if(h.kind==='keda')return L.familyOf(n)==='app'?'':'KEDA 示例仅接收队列下游的应用处理器。';
+    if(h.kind==='hpa'&&L.familyOf(n)==='edge')return '';
+    return L.familyOf(n)==='app'?'':'此模板仅部署无状态处理器。持久化存储请使用独立主机或托管产品。';
+  }
+  function verifyExtra(original,clean) {
+    const all=new Set([...clean.nodes,...clean.edges].map(x=>x.id));
+    if(own(original,'hosts')){
+      assert(Array.isArray(original.hosts)&&original.hosts.length<=60,'最多保留 60 个部署环境');
+      clean.hosts=original.hosts.map(h=>{
+        const v=validHost(h);assert(!all.has(v.id),'部署环境 ID 重复');all.add(v.id);return v;
+      });
+      assert(clean.hosts.reduce((sum,h)=>sum+(metal(h.kind)?h.units:0),0)<=512,'自管主机总数不能超过 512');
+    }
+    for(const [i,n] of clean.nodes.entries()) {
+      const raw=original.nodes[i];
+      if(own(raw,'tune'))n.tune=L.validateTuning(n,raw.tune);
+      // Old v1 function nodes exposed a cold-start probability. Migrate
+      // their duration to an explicit policy and let traffic drive starts.
+      if(n.type==='lambda'&&!own(raw,'on')&&own(raw.p,'coldMs')) {
+        let seq=i+1;while(all.has('hLegacy'+seq))seq++;
+        const id='hLegacy'+seq;all.add(id);
+        (clean.hosts??=[]).push(validHost(host(id,'lambda','导入的函数环境 '+seq,{
+          boot:raw.p.coldMs,max:Math.min(128,n.p.copies*n.p.lanes)
+        })));
+        assert(clean.hosts.length<=60,'部署环境过多');
+        n.on=[id];
+      }
+      if(n.type==='dynamo'&&n.tune?.itemKB)n.p.rowBytes=Math.max(1,Math.round(n.tune.itemKB*1024));
+      if(own(raw,'on')){
+        assert(Array.isArray(raw.on)&&raw.on.length<=60&&new Set(raw.on).size===raw.on.length,'每个环境只能放置一次');
+        n.on=raw.on.map(id=>{
+          const h=clean.hosts?.find(g=>g.id===id);
+          assert(h,'放置指向不存在的部署环境');
+          const reason=hostReason(n,h);assert(!reason,n.name+' · '+reason);
+          assert(raw.on.length===1||h.kind==='server','弹性托管与手动分布不能同时启用');
+          return id;
+        });
+      }
+    }
+    if(own(original,'goals'))clean.goals=validNumbers(original.goals,goalLimits,'目标');
+    return clean;
+  }
+  function privateSpec(n,t,kb) {
+    // A transparent envelope, not an invented vendor machine. Isolated by
+    // default, auto-sized from service slots, working set and input bytes.
+    const p=n.p,lanes=L.maxSlots(n,t);
+    const min=n.type==='cassandra'?8192:n.type==='click'?32768:
+      n.type==='rabbit'&&t.queueType==='quorum'?3*t.walMB:1024;
+    let ram=min;
+    const active=L.workMB(n,t,'scan',kb)*lanes;
+    for(let i=0;i<24;i++){
+      const need=L.staticMemory(n,t,ram)+active;
+      if(need<=ram)break;
+      ram=Math.max(ram*2,2**Math.ceil(Math.log2(need)));
+    }
+    const cores=Math.max(n.type==='cassandra'?2:1,Math.ceil(lanes*(t.cpuPct??100)/100*(t.shards||1)));
+    const io=Math.max(125,p.readMB||0);
+    return host('hPrivate','server',n.name+' · 独立',{
+      cores,ram,diskMB:io,nic:Math.max(1000,p.readMB?Math.ceil(p.readMB*8.388608):0),
+      storage:Math.max(100,Math.ceil(L.staticDisk(n,t)/1024)+1),files:Math.max(65536,(t.idle||0)+2*lanes)
+    });
+  }
+  function effective(d,n) {
+    return d.hosts?.find(h=>h.id===n.on?.[0]);
+  }
+  function slotFailure(c,m,r) {
+    if(!c.dynamic)return '';
+    if(r.blocker)return r.blocker;
+    if(r.ram>c.h.podRAM)return 'oom';
+    if(r.vol>m.spec.storage*1024)return 'storage';
+    if(r.fd>m.spec.files)return 'files';
+    return '';
+  }
+  function plan(d,stat) {
+    const machines=new Map(),nodes=new Map(),groups=new Map((d.hosts||[]).map(h=>[h.id,h]));
+    const incoming=new Map(d.nodes.map(n=>[n.id,[]]));
+    for(const e of d.edges)incoming.get(e.to)?.push(e.from);
+    function machine(id,label,spec,kind,group,position=0) {
+      const m={id,label,spec,kind,group,position,members:[],ram:spec.reserve,vol:0,fd:0,
+        reservedCPU:0,reservedRAM:0,cpuDemand:0,ioDemand:0,rxDemand:0,txDemand:0};
+      machines.set(id,m);return m;
+    }
+    for(const h of groups.values())if(metal(h.kind))for(let i=0;i<h.units;i++){
+      machine(h.id+'~'+i,h.name+(h.units>1?' #'+(i+1):''),h,h.kind,h.id,i);
+    }
+    const physical=Array.from(machines.values());
+    for(const n of d.nodes) {
+      const p=n.p,t=L.tune(n),kb=stat.get(n.id)?.kb||1;
+      const h=effective(d,n),dynamic=h&&h.kind!=='server';
+      const managed=L.managed.has(n.type),source=L.isSource(n);
+      const type=source?'external':managed?'managed':h?.kind||'private';
+      const max=dynamic?h.max:p.copies||1,initial=dynamic?h.min:max;
+      const lanes=type==='lambda'?1:Math.min(L.maxSlots(n,t,p.hold||type==='run'),type==='run'?h.concurrency:Infinity);
+      const config={id:n.id,t,h,type,lanes,max,initial,dynamic:!!dynamic,managed,source,
+        upstream:incoming.get(n.id),slots:[],count:0,fit:max,perCPU:0};
+      nodes.set(n.id,config);
+      if(source||managed)continue;
+      if(h&&!groups.has(h.id))groups.set(h.id,h);
+      const list=physical.filter(m=>n.on?.includes(m.group))
+        .sort((a,b)=>a.position-b.position||n.on.indexOf(a.group)-n.on.indexOf(b.group));
+      const standalone=!h?privateSpec(n,t,kb):null;
+      if(standalone){
+        const bandwidth=side=>d.edges.reduce((sum,e)=>sum+(e[side]===n.id?e.mbps:0),0);
+        standalone.nic=Math.max(standalone.nic,bandwidth('from'),bandwidth('to'));
+      }
+      const virtual=h&&!metal(h.kind)?{...h,cores:type==='lambda'?h.podRAM/1769:h.podCPU,
+        ram:h.podRAM,reserve:0,files:type==='lambda'?1024:65536,
+        nic:type==='lambda'?625:0,storage:type==='lambda'?.5:h.podRAM/1024}:null;
+      for(let i=0;i<max;i++){
+        let m;
+        if(standalone) m=machine(n.id+'~p'+i,n.name+' #'+(i+1),standalone,type,null,i);
+        else if(virtual)m=machine(n.id+'~v'+i,n.name+' #'+(i+1),virtual,type,h.id,i);
+        else if(dynamic){
+          // First schedule minimums, then reserve possible placements below.
+          m=list[i%list.length];
+          if(i>=initial)m=null;
+        } else m=list[i%list.length];
+        const r={index:i,host:m?.id||null,ram:L.staticMemory(n,t,(dynamic?h.podRAM:m?.spec.ram)||0),
+          vol:L.staticDisk(n,t),fd:t.idle||0,initial:i<initial};
+        config.slots.push(r);
+        if(m&&!pod(type))assign(m,config,r);
+      }
+      config.perCPU=dynamic?virtual?.cores||h.podCPU:0;
+    }
+    function assign(m,c,r) {
+      r.host=m.id;m.members.push({id:c.id,index:r.index});
+      // A Pod that cannot initialize must not bring the other residents down.
+      if(pod(c.type)&&r.initial){
+        if(m.vol+r.vol>m.spec.storage*1024)r.blocker='storage';
+        else if(m.fd+r.fd>m.spec.files)r.blocker='files';
+      }
+      if(r.initial&&!slotFailure(c,m,r)){
+        m.ram+=r.ram;m.vol+=r.vol;m.fd+=r.fd;
+      }
+      if(pod(c.type)){m.reservedCPU+=c.h.podCPU;m.reservedRAM+=c.h.podRAM;}
+    }
+    const clustered=[...nodes.values()].filter(c=>pod(c.type));
+    // Reserve in rounds to avoid one service consuming all possible Pod slots.
+    for(const initial of [true,false])for(let i=0;i<Math.max(0,...clustered.map(c=>c.max));i++){
+      for(const c of clustered){
+        const r=c.slots[i];if(!r||initial!==r.initial)continue;
+        r.host=null;
+        const pool=physical.filter(m=>m.group===c.h.id&&
+          m.reservedCPU+c.h.podCPU<=m.spec.cores+1e-8&&m.reservedRAM+c.h.podRAM+m.spec.reserve<=m.spec.ram);
+        pool.sort((a,b)=>a.members.length-b.members.length);
+        if(pool[0])assign(pool[0],c,r);
+      }
+    }
+    for(const c of nodes.values()) {
+      c.count=new Set(c.slots.filter(r=>r.initial&&r.host).map(r=>r.host)).size;
+      c.hosts=[...new Set(c.slots.filter(r=>r.host).map(r=>r.host))];
+      // Keep placements for the editor, even when some machines cannot
+      // start. Only schedulable replicas contribute concurrency or I/O.
+      const additional=new Map();
+      c.usable=c.slots.filter(r=>{
+        const m=machines.get(r.host);
+        if(!m||m.ram>m.spec.ram||m.vol>m.spec.storage*1024||m.fd>m.spec.files||slotFailure(c,m,r))return false;
+        // Start with all residents. Bound each workload's extra slots on
+        // the same node together, allowing others to stay at their minima.
+        if(!r.initial&&pod(c.type)){
+          const used=additional.get(m)||{vol:m.vol,fd:m.fd};
+          if(used.vol+r.vol>m.spec.storage*1024||used.fd+r.fd>m.spec.files)return false;
+          used.vol+=r.vol;used.fd+=r.fd;additional.set(m,used);
+        }
+        return true;
+      });
+      if(!c.source&&!c.managed)c.fit=c.usable.length;
+    }
+    return {machines,nodes,groups};
+  }
+
+  function demands(n,t,s) {
+    const p=n.p;
+    const write=(p.write||0)/100,scan=(p.scan||0)/100;
+    let extraMB=0,extraOps=0;
+    for(const [op,fraction] of [['write',write],['scan',scan],['read',1-write-scan]]) {
+      if(!fraction)continue;
+      const io=L.opsFor(n,t,op,s.kb);
+      extraOps+=io.ops*fraction;extraMB+=io.bytes*fraction/1024;
+    }
+    const cpu=s.cpu*(t.cpuPct??100)/100*(t.shards||1);
+    return {cpu,extraMB,extraOps,scanMB:s.io*(p.readMB||0)/1000};
+  }
+  function hardwareBounds(d,compiled,stat,links,bounds) {
+    for(const n of d.nodes) {
+      const c=compiled.nodes.get(n.id),s=stat.get(n.id);
+      if(c.managed||c.source||!s.ratio)continue;
+      const cost=demands(n,c.t,s),q=s.ratio/Math.max(1,c.fit);
+      for(const [index,r] of c.usable.entries()) {
+        const m=compiled.machines.get(r.host),h=m.spec;
+        m.cpuDemand+=cost.cpu*q;
+        const busy=L.familyOf(n)==='db'?n.p.scan/100:1;
+        const io=Math.max(1000*cost.scanMB/h.diskMB,cost.scanMB>0?1000*busy/h.iops:0);
+        const rf=L.copiesFor(n,c.t),liveRF=Math.min(c.fit,rf);
+        const bytes=L.isBroker(n)?s.kb:(n.p.write||0)*(n.p.rowBytes||0)/102400;
+        if(liveRF>1&&h.nic) {
+          for(let i=1;i<liveRF;i++){
+            const peer=compiled.machines.get(c.usable[(index+i)%c.fit].host);
+            if(peer&&peer!==m) {
+              m.txDemand+=q*L.transfer(bytes,h.nic);
+              peer.rxDemand+=q*L.transfer(bytes,peer.spec.nic);
+            }
+          }
+        }
+        const extraMB=Math.max(0,cost.extraMB-(rf-liveRF)*bytes/1024);
+        m.ioDemand+=q*(io+Math.max(1000*extraMB/h.diskMB,1000*cost.extraOps/h.iops));
+      }
+    }
+    for(const e of d.edges) {
+      const a=compiled.nodes.get(e.from),b=compiled.nodes.get(e.to),link=links.get(e.id);
+      for(const [c,opposite,key] of [[a,b,'txDemand'],[b,a,'rxDemand']]) {
+        if(!c.hosts.length)continue;
+        const shares=new Map();
+        for(const r of opposite.usable)shares.set(r.host,(shares.get(r.host)||0)+1/opposite.fit);
+        for(const r of c.usable){
+          const m=compiled.machines.get(r.host);
+          if(m.spec.nic)m[key]+=L.transfer(link.kb,m.spec.nic)*link.ratio*Math.max(0,1-(shares.get(r.host)||0))/c.fit;
+        }
+      }
+    }
+    for(const m of compiled.machines.values()) {
+      if(!m.members.length)continue;
+      const member=m.members[0].id;
+      const cap=Math.min(1000*m.spec.cores/m.cpuDemand,1000/m.ioDemand,1000/m.rxDemand,1000/m.txDemand);
+      const kind=cap===1000*m.spec.cores/m.cpuDemand?'共享 CPU':cap===1000/m.ioDemand?'共享磁盘':'共享网卡';
+      const failed=m.ram>m.spec.ram||m.vol>m.spec.storage*1024||m.fd>m.spec.files;
+      // Do not count a failed machine as zero capacity for its healthy siblings.
+      if(failed&&m.members.some(({id})=>compiled.nodes.get(id).hosts.length===1&&stat.get(id).ratio)){
+        bounds.push({id:member,name:m.label,kind:'主机无法启动',ratio:1,local:0,cap:0,host:m.id});
+      } else if(Number.isFinite(cap)&&cap>=0){
+        bounds.push({id:member,name:m.label,kind,ratio:1,local:cap,cap,host:m.id});
+      }
+    }
+  }
+  Object.assign(L,{runRam,platforms,metal,pod,shapes,hostLimits,host,validHost,hostReason,
+    slotFailure,goalLimits,goalDefaults,verifyExtra,effective,plan,hardwareBounds,demands});
+})();
+
+/* Finite resource scheduling. Every placement has independent CPU, disk and
+ * NIC budgets. Containers on a node share the node's clocks and also have
+ * their own CPU and memory ceiling. The event engine owns task completion. */
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab;
+  const fresh=()=>({mem:0,volume:0,files:0,cpu:0,io:0,tx:0,rx:0});
+  const peak=(m,k,x)=>m.peak[k]=Math.max(m.peak[k],x);
+  function account(a,key,start,duration,end,factor=1){
+    const until=Math.min(start+duration,end);
+    for(let t=start;t<until;){
+      const sec=Math.floor(t/1000),next=Math.min((sec+1)*1000,until);
+      if(next<=t)break;
+      if(!a[sec])a[sec]=fresh();
+      a[sec][key]+=(next-t)*factor;t=next;
+    }
+  }
+  function hardware(d,a,states,api) {
+    const {plan}=a,{at,time,stop}=api;
+    const machines=plan.machines,events=[],dynamic=[],stores=[];
+    const active=s=>s.instances.filter(r=>r.up);
+    const hostCount=s=>new Set(active(s).map(r=>r.m).filter(Boolean)).size;
+    function record(type,m,s,reason,detail) {
+      if(events.length<300)events.push({t:time(),type,host:m?.id,node:s?.n.id,reason,detail});
+    }
+    function observe(m) {
+      peak(m,'mem',m.mem);peak(m,'files',m.files);peak(m,'volume',m.volume);
+    }
+    function mark(m,reason){
+      m.errors[reason]=(m.errors[reason]||0)+1;
+    }
+    const dims=(m)=>({cpu:m.spec.cores,ram:m.spec.ram,storage:m.spec.storage*1024,
+      files:m.spec.files,net:m.spec.nic,disk:m.spec.diskMB,iops:m.spec.iops});
+    for(const m of machines.values()) {
+      Object.assign(m,{limit:dims(m),mem:m.ram,volume:m.vol,files:m.fd,peak:fresh(),errors:{},
+        diskFree:0,tx:[],rx:[],series:[],timeline:[],offline:false,planned:false,
+        transfers:new Set(),oom:0,crashes:0,cpuDelay:0,ioDelay:0,networkDelay:0,maxDemand:m.ram});
+      if(m.ram>m.limit.ram||m.vol>m.limit.storage||m.fd>m.limit.files) {
+        const reason=m.ram>m.limit.ram?'oom':m.vol>m.limit.storage?'storage':'files';
+        m.blocked=true;
+        if(reason==='oom')m.oom++;
+        mark(m,reason);record('blocked',m,null,reason,m.ram);
+        m.mem=m.spec.reserve;m.files=0;
+      }
+      observe(m);
+    }
+    for(const s of states.values()){
+      const c=plan.nodes.get(s.n.id),h=c.h;
+      Object.assign(s,{cfg:c,t:c.t,lanes:c.lanes,desired:c.initial,desiredPeak:c.initial,
+        cpuMs:0,cpuWait:0,ioWait:0,throttled:0,resourceTime:[],moves:0,coldStarts:0,
+        sumOnlineMs:0,uptimeAt:0,scaleAt:0,normalFrom:null,peakOnline:0,blocked:0,
+        nextRx:0,nextTx:0,retained:[],bytesWritten:0,diskMiB:0,maxMemory:0,
+        stored:0,expireAt:0,usedRead:0,usedWrite:0,
+        clientLimit:L.serviceLimit(s.n,c.t,1),delivery:L.isBroker(s.n)?L.delivery(s.n,c.t):0,
+        hold:s.p.hold||c.type==='run'||c.type==='lambda'||s.n.type==='lb'});
+      if(c.dynamic)dynamic.push(s);
+      if(s.n.type==='kafka')stores.push(s);
+      if(c.source||c.managed){
+        s.instances.forEach(r=>Object.assign(r,{up:true,ready:true,mem:0,base:0}));
+      } else {
+        s.instances=c.slots.map(r=>{
+          const m=machines.get(r.host);
+          const fail=m&&L.slotFailure(c,m,r);
+          if(!m||fail) {
+            s.blocked++;
+            if(fail&&m&&(r.initial||!r.index)){
+              mark(m,fail);if(fail==='oom')m.oom++;
+              record('blocked',m,s,fail,fail==='files'?null:fail==='storage'?r.vol:r.ram);
+            }
+          }
+          return {m,used:0,disk:0,mem:r.initial&&m&&!fail?r.ram:0,base:r.ram,extraFiles:r.fd,extraVol:r.vol,
+            ready:r.initial&&!!m&&!fail,up:r.initial&&!!m&&!m.blocked&&!fail,clocks:[],
+            warming:false,index:r.index,unfit:!m||fail};
+        });
+      }
+      s.online=active(s).length;s.peakOnline=s.online;
+      s.hostsUp=hostCount(s);s.peakHosts=s.hostsUp;
+      for(const r of s.instances)if(r.up)s.maxMemory=Math.max(s.maxMemory,r.mem);
+      s.livePeak=0;
+    }
+    function isUp(s,r,i) {
+      return r.ready&&!r.evicted&&!r.unfit&&!r.m?.offline&&!r.m?.planned&&!r.m?.blocked&&
+        !s.stopped&&s.downIndex!==i;
+    }
+    function sync(s){
+      api.update(s);
+      s.sumOnlineMs+=s.online*(time()-s.uptimeAt);s.uptimeAt=time();
+      let count=0;
+      for(const [i,r] of s.instances.entries()){
+        const was=r.up;r.up=isUp(s,r,i);if(r.up)count++;
+        if(was&&!r.up){
+          r.epoch=(r.epoch||0)+1;r.disk=0;
+          // Recheck the surviving voting set now, even when the failed
+          // follower's original response was beyond the observation window.
+          for(const wake of r.followers||[])at(time(),wake);
+        }
+      }
+      s.online=count;s.hostsUp=hostCount(s);
+      if(count>s.peakOnline){s.peakOnline=count;s.peakHosts=s.hostsUp;}
+    }
+    function refresh(nodes,reason) {
+      const affected=[...new Set(nodes)];
+      for(const s of affected)sync(s);
+      for(const s of affected)api.refresh(s,reason);
+      api.pump();
+    }
+    function affected(m) {
+      return m.members.map(v=>states.get(v.id));
+    }
+    function resetClocks(m){
+      // CPU reservations are released per job. Cancel only the unconsumed
+      // part of the current disk queue and the NIC calendar, including gaps.
+      const now=time();
+      if(m.diskFree>now)account(m.series,'io',now,m.diskFree-now,stop,-1);
+      m.diskFree=0;
+      for(const frame of m.transfers){
+        const end=frame.src===m?frame.txEnd:frame.rxEnd;
+        if(end<=now)continue; // Already off this NIC, e.g. propagation only.
+        closeFrame(frame);
+        if(frame.src!==m)unbook(frame.src,'tx',frame.begin,frame.txEnd);
+        if(frame.dst!==m)unbook(frame.dst,'rx',frame.begin,frame.rxEnd);
+        frame.lost=true;
+        at(now,frame.interrupt);
+      }
+      for(const key of ['tx','rx']){
+        for(const {start,end} of m[key]){
+          const begin=Math.max(now,start);
+          if(end>begin)account(m.series,key,begin,end-begin,stop,-1);
+        }
+        m[key]=[];
+      }
+    }
+    function outage(m,on,why) {
+      if(m.blocked)return;
+      if(why==='oom')m.offline=on;else m.planned=on;
+      if(on) {
+        m.crashes++;resetClocks(m);
+        for(const v of m.members){
+          const r=states.get(v.id).instances[v.index];r.clocks=[];r.disk=0;
+        }
+      }
+      record(on?'stop':'recover',m,null,why);
+      refresh(affected(m),on?why:null);
+    }
+    function overflow(s,r,need) {
+      const m=r.m;
+      mark(m,'oom');m.oom++;m.maxDemand=Math.max(m.maxDemand,m.mem+need);
+      if(s.cfg.dynamic) {
+        // A Pod or execution environment has its own cgroup limit. OOM
+        // elsewhere on a node does not evict every other Pod.
+        r.evicted=true;r.clocks=[];
+        record('evict',m,s,'oom',r.mem+need);
+        at(time(),()=>refresh([s],'oom'));
+        at(time()+Math.max(1,s.cfg.h.boot),()=>{
+          r.evicted=false;record('recover',m,s,'container');refresh([s],null);
+        });
+      } else if(!m.offline){
+        m.offline=true;
+        at(time(),()=>outage(m,true,'oom'));
+        at(time()+m.spec.restart*1000,()=>outage(m,false,'oom'));
+      }
+      return 'oom';
+    }
+    function claim(s,r,mb,files=0) {
+      const m=r.m;
+      if(!m)return '';
+      if(m.blocked||m.planned||m.offline||r.evicted)return 'down';
+      if(m.files+files>m.limit.files){mark(m,'files');return 'files';}
+      if(m.mem+mb>m.limit.ram+1e-8||(s.cfg.dynamic&&r.mem+mb>s.cfg.h.podRAM+1e-8))
+        return overflow(s,r,mb);
+      m.mem+=mb;r.mem+=mb;m.files+=files;
+      s.maxMemory=Math.max(s.maxMemory,r.mem);observe(m);return '';
+    }
+    function give(r,mb,files=0) {
+      if(!r?.m)return;
+      r.m.mem=Math.max(0,r.m.mem-mb);r.mem=Math.max(0,r.mem-mb);r.m.files=Math.max(0,r.m.files-files);
+    }
+    function waiting(s,job){
+      const r=s.instances.find(v=>v.up);
+      if(!r||!r.m)return '';
+      const why=claim(s,r,job.kb/1024);
+      if(!why)job.buffered=r;
+      return why;
+    }
+    function unbuffer(job) {
+      if(job.buffered){give(job.buffered,job.kb/1024);job.buffered=null;}
+    }
+    function hold(s,job) {
+      const r=s.instances[job.replica];
+      if(!r.m)return '';
+      const mb=L.workMB(s.n,s.t,job.op,job.kb),fd=s.n.type==='lb'?2:1;
+      const why=claim(s,r,mb,fd);
+      if(!why){job.reserved=mb;job.fd=fd;}
+      return why;
+    }
+    function free(s,job) {
+      if(job.cancelled)cancelCPU(job);
+      if(job.reserved!=null){
+        give(s.instances[job.replica],job.reserved,job.fd);
+        job.reserved=null;
+      }
+    }
+    function pick(s,field,preferred) {
+      if(preferred!=null&&s.instances[preferred]?.up)return preferred;
+      const length=s.instances.length;
+      if(length===1)return 0;
+      if(s.cfg.type==='private'){
+        let best=-1;
+        for(let i=0;i<length;i++)if(s.instances[i].up&&(best<0||s.instances[i].used<s.instances[best].used))best=i;
+        return Math.max(0,best);
+      }
+      for(let i=0;i<length;i++) {
+        const idx=(s[field]++)%length;
+        if(s.instances[idx].up)return idx;
+      }
+      return 0;
+    }
+    // Half-open, disjoint intervals. A future send on a slow logical link
+    // does not monopolize the idle NIC between now and the send itself.
+    function nextBooking(a,t) {
+      let i=0,j=a.length;
+      while(i<j){
+        const k=(i+j)>>>1;
+        if(a[k].end<=t)i=k+1;else j=k;
+      }
+      return i;
+    }
+    function firstGap(a,t,duration) {
+      if(!duration||!a.length||a.at(-1).end<=t)return t;
+      for(let i=nextBooking(a,t);i<a.length&&a[i].start<t+duration;i++)t=a[i].end;
+      return t;
+    }
+    function book(m,key,start,duration,delay) {
+      const a=m[key],now=time(),end=start+duration;
+      if(a.length&&a.at(-1).end<=now)a.length=0;
+      else if(a.length>128&&a[64].end<=now)a.splice(0,nextBooking(a,now));
+      const i=a.length&&a.at(-1).end>start?nextBooking(a,start):a.length;
+      const left=a[i-1],right=a[i];
+      if(left?.end===start){
+        left.end=end;
+        if(right?.start===end){left.end=right.end;a.splice(i,1);}
+      }else if(right?.start===end)right.start=start;
+      else a.splice(i,0,{start,end});
+      m.networkDelay+=delay;
+      account(m.series,key,start,duration,stop);
+    }
+    function unbook(m,key,start,end) {
+      const begin=Math.max(start,time());
+      if(!m||begin>=end)return;
+      const a=m[key],i=nextBooking(a,begin),v=a[i];
+      if(!v||v.start>=end)return;
+      const keep=[];
+      if(v.start<begin)keep.push({start:v.start,end:begin});
+      if(v.end>end)keep.push({start:end,end:v.end});
+      a.splice(i,1,...keep);
+      account(m.series,key,begin,end-begin,stop,-1);
+    }
+    function closeFrame(frame) {
+      frame.src?.transfers.delete(frame);frame.dst?.transfers.delete(frame);
+    }
+    function network(src,dst,kb,ready,line=0) {
+      const local=src&&src===dst;
+      const up=!local&&src?.limit.net?L.transfer(kb,src.limit.net):0;
+      const down=!local&&dst?.limit.net?L.transfer(kb,dst.limit.net):0;
+      let begin=ready;
+      for(;;) {
+        const start=up?firstGap(src.tx,begin,up):begin;
+        begin=down?firstGap(dst.rx,start,down):start;
+        if(start===begin)break;
+      }
+      if(up)book(src,'tx',begin,up,begin-ready);
+      if(down)book(dst,'rx',begin,down,begin-ready);
+      const frame={begin,wire:Math.max(line,up,down),txEnd:begin+up,rxEnd:begin+down};
+      if(up){frame.src=src;src.transfers.add(frame);}
+      if(down){frame.dst=dst;dst.transfers.add(frame);}
+      return frame;
+    }
+    function transmit(s,target,w,kb,tx){
+      const now=time(),preferred=pick(target,'nextRx');
+      const from=s.instances[pick(s,'nextTx',tx)]?.m,to=target.instances[preferred]?.m;
+      const usable=m=>m&&!m.blocked&&!m.offline&&!m.planned?m:null;
+      const src=usable(from),dst=usable(to);
+      // A machine that is offline at submission cannot receive a packet
+      // for free simply because it comes back before the nominal arrival.
+      if(from&&!src||to&&!dst)return {unavailable:true,begin:now,wire:0,preferred};
+      const frame=network(src,dst,kb,Math.max(now,w.free),L.transfer(kb,w.e.mbps));
+      frame.preferred=preferred;
+      return frame;
+    }
+    function traffic(s,kb){
+      if(!L.fitsPayload(s.n,s.t,kb))return 'payload';
+      if(['redis','memcached'].includes(s.n.type)&&s.active.size+s.waiting.size>=s.online*s.t.clients)return 'quota';
+      const h=s.cfg.h;
+      if(s.cfg.type==='lambda'&&kb>6144)return 'payload';
+      const sec=Math.floor(time()/1000);
+      if(s.budgetAt!==sec){s.budgetAt=sec;s.usedRead=s.usedWrite=s.quota=s.byteQuota=0;}
+      if(s.cfg.type==='lambda'&&s.quota>=h.max*10)return 'quota';
+      if(s.n.type==='pubsub'&&s.t.ordered&&(s.byteQuota+kb)*1024>s.t.ordered*1e6)return 'quota';
+      if(!['pubsub','dynamo'].includes(s.n.type)&&s.quota>=s.clientLimit)return 'quota';
+      s.quota++;s.byteQuota+=kb;
+      return '';
+    }
+    function policy(s,job) {
+      const {n,t}=s,op=job.op;
+      if(n.type==='dynamo'){
+        const sec=Math.floor(time()/1000);
+        if(s.unitSec!==sec){s.unitSec=sec;s.readUnits=s.writeUnits=0;}
+        const key=op==='write'?'writeUnits':'readUnits';
+        const cost=L.dynUnits(n,t,op);
+        if(s[key]+cost>t.keys*(op==='write'?1000:3000))return 'quota';
+        s[key]+=cost;
+      }
+      const copies=L.copiesFor(n,t);
+      if(copies>s.instances.length||Math.min(s.online,copies)<L.required(n,t,op))return 'quorum';
+      if(n.type==='rabbit'&&t.watermark>0) {
+        const r=s.instances[job.replica],cap=r.m?.limit.ram||Infinity;
+        if(r.mem>=cap*t.watermark/100)return 'watermark';
+      }
+      return '';
+    }
+    function disk(s,m,mb,ops) {
+      // Called only at the instant the application submits physical I/O.
+      s.diskMiB+=mb;
+      const now=time(),dur=Math.max(mb*1000/m.limit.disk,ops*1000/m.limit.iops);
+      if(!dur)return now;
+      const begin=Math.max(now,m.diskFree);
+      m.ioDelay+=begin-now;
+      account(m.series,'io',begin,dur,stop);m.diskFree=begin+dur;
+      return m.diskFree;
+    }
+    // A CPU queue starts work only when a core is available. Active work
+    // can release its lane immediately on cancellation. A partial core runs
+    // at the residual CPU quota, e.g. 1.8 vCPU has lanes of 1.0 and 0.8.
+    function fill(pool) {
+      if(pool.pumping)return;
+      pool.pumping=true;
+      while(pool.queue.size&&pool.free.length) {
+        const burst=pool.queue.values().next().value,{job,m,s}=burst;
+        if(job.cancelled||m.offline||m.planned){pool.queue.delete(burst);continue;}
+        const lane=pool.free.pop(),now=time(),delay=now-burst.since;
+        if(--burst.waiting===0)pool.queue.delete(burst);
+        const duration=burst.work/lane.rate;
+        const part={lane,start:now,duration,burst};
+        burst.active.add(part);
+        if(delay>burst.delay){
+          const diff=delay-burst.delay;
+          s.cpuWait+=diff;m.cpuDelay+=diff;burst.delay=delay;
+        }
+        if((delay>0||lane.rate<1)&&!burst.delayed){s.throttled++;burst.delayed=true;}
+        if(job.span)job.span.cpuWait=burst.delay;
+        usage(part,now,1);
+        at(now+duration,()=>{
+          if(!burst.active.delete(part))return;
+          pool.free.push(lane);
+          if(lane.rate<1)pool.free.unshift(pool.free.pop());
+          if(!burst.active.size&&!burst.waiting){
+            job.burst=null;burst.done();
+          }
+          fill(pool);
+        });
+      }
+      pool.pumping=false;
+    }
+    function usage(part,begin,sign){
+      const {lane,start,duration,burst:{m,s}}=part;
+      const factor=sign*lane.rate;
+      const left=Math.max(0,start+duration-begin);
+      s.cpuMs+=factor*Math.max(0,Math.min(stop,start+duration)-begin);
+      account(m.series,'cpu',begin,left,stop,factor);
+      if(s.cfg.dynamic)account(s.resourceTime,'cpu',begin,left,stop,factor);
+    }
+    function submit(s,r,job,work,done){
+      if(!work)return done();
+      const m=r.m,owner=s.cfg.dynamic?r:m;
+      if(!owner.cpuPool){
+        const size=s.cfg.perCPU||m.limit.cpu,free=[];
+        if(size%1>1e-8)free.push({rate:size%1});
+        for(let i=0;i<Math.floor(size);i++)free.push({rate:1});
+        owner.cpuPool={free,queue:new Set()};
+      }
+      const pool=owner.cpuPool;
+      const burst={s,m,job,pool,waiting:s.t.shards||1,work,done,since:time(),delay:0,active:new Set()};
+      job.burst=burst;pool.queue.add(burst);fill(pool);
+    }
+    function cancelCPU(job){
+      const burst=job.burst;
+      if(!burst)return;
+      const {pool,active}=burst;
+      pool.queue.delete(burst);
+      for(const part of active){
+        usage(part,time(),-1);
+        if(part.lane.rate<1)pool.free.unshift(part.lane);
+        else pool.free.push(part.lane);
+      }
+      active.clear();job.burst=null;fill(pool);
+    }
+    function compute(s,job,cb) {
+      const {n,t,cfg}=s,r=s.instances[job.replica],m=r.m,now=time();
+      if(!m){
+        // Managed services still share their configured per-unit bandwidth.
+        const begin=job.io?Math.max(now,r.disk):now;
+        if(job.io){s.ioWait+=begin-now;r.disk=begin+job.io;}
+        return at(begin+job.io+job.work+job.extra,cb);
+      }
+      const p=s.p,io=L.opsFor(n,t,job.op,job.kb);
+      // RF is copies of each record, not a capacity multiplier. Spread
+      // replica data around the live replica ring, charging co-located disks
+      // once per copy and rejecting the whole reservation if any disk is full.
+      const rf=L.copiesFor(n,t);
+      const copies=rf>1&&(job.op==='publish'||job.op==='write');
+      let owners,replicaBytes=0,doneAt=now;
+      if(copies){
+        owners=[r];
+        for(let i=1;i<s.instances.length&&owners.length<rf;i++){
+          const other=s.instances[(job.replica+i)%s.instances.length];
+          if(other.up&&!other.m.offline&&!other.m.blocked)owners.push(other);
+        }
+        if(owners.length<L.required(n,t,job.op))return 'quorum';
+        replicaBytes=job.op==='write'?p.rowBytes/1024:job.kb;
+      }
+      if(job.spill){
+        if(m.volume+job.spill>m.limit.storage+1e-8){mark(m,'storage');return 'storage';}
+        m.volume+=job.spill;job.temp=job.spill;observe(m);
+      }
+      if(io.retain){
+        const amount=io.retain/1024/(copies?rf:1);
+        const locations=owners||[r];
+        for(const {m:diskHost} of locations){
+          if(diskHost.volume+amount>diskHost.limit.storage+1e-8){
+            mark(diskHost,'storage');
+            for(let j=0;j<(job.reservations||0);j++)locations[j].m.volume-=amount;
+            return 'storage';
+          }
+          diskHost.volume+=amount;observe(diskHost);
+          job.reservations=(job.reservations||0)+1;
+        }
+        job.storage={amount,locations};
+      }
+      const mb=job.io*(p.readMB||0)/1000+(io.bytes-replicaBytes*(rf-1))/1024;
+      // The application read rate is per instance. The physical disk is
+      // reserved for its own service time, not for the slower application's
+      // entire read interval. Different instances can share the spare rate.
+      const ready=job.io?Math.max(now,r.disk):now;
+      if(job.io)r.disk=ready+job.io;
+      if(copies){
+        job.mirrors=[];
+        for(const target of owners.slice(1)){
+          const host=target.m;
+          const frame=network(m,host,replicaBytes,now);
+          const arrival=frame.begin+frame.wire,info={end:arrival,target,epoch:target.epoch||0};
+          frame.interrupt=()=>{
+            info.lost=true;
+            if(info.settle)info.settle();
+            if(job.wake)job.wake();
+          };
+          job.mirrors.push(info);
+          // Until delivery, the network arrival is the earliest possible
+          // confirmation. At delivery, queue behind actual disk users.
+          at(arrival,()=>{
+            closeFrame(frame);
+            if(job.cancelled||!mirrorOk(info))return;
+            info.end=disk(s,host,replicaBytes/1024,0);
+          });
+        }
+      }
+      // A calibrated write/publication already includes its uncontended
+      // commit. Allow that I/O to overlap its service interval. Scans and
+      // user-entered additional operations are explicit serial work.
+      const overlap=!job.io&&!t.ioOps&&!t.ioKiB&&!(job.op==='read'&&t.activeMB);
+      function issue() {
+        if(job.cancelled)return;
+        const physical=disk(s,m,mb,io.ops+(job.io?1:0));
+        doneAt=Math.max(physical,ready+job.io);
+        s.ioWait+=Math.max(0,doneAt-now-(overlap?job.work:job.io));
+        if(!overlap&&doneAt>time())at(doneAt,cpu);else cpu();
+      }
+      function cpu(){
+        if(job.cancelled)return;
+        const raw=job.work*t.cpuPct/100;
+        if(job.span){job.span.ioMs=doneAt-now;job.span.host=m.id;}
+        submit(s,r,job,raw,()=>{
+          if(job.cancelled)return;
+          const until=Math.max(doneAt,time()+job.work-raw)+job.extra;
+          if(until<=time()+1e-10)cb();else at(until,cb);
+        });
+      }
+      if(ready>now)at(ready,issue);else issue();
+    }
+    // A follower that restarts before receiving a record cannot acknowledge
+    // it simply because it is online again. The epoch changes at each outage.
+    function mirrorOk(v){
+      return !v.lost&&v.target.up&&(v.target.epoch||0)===v.epoch;
+    }
+    function confirmCopies(s,job,resume){
+      if(!job.mirrors)return '';
+      const valid=job.mirrors.filter(mirrorOk);
+      const needed=L.required(s.n,s.t,job.op)-1;
+      if(valid.length<needed)return 'quorum';
+      const waitFor=s.n.type==='kafka'&&s.t.acks==='all'?valid.length:
+        s.t.majority==='one'?0:needed;
+      if(waitFor){
+        const until=valid.map(v=>v.end).sort((a,b)=>a-b)[waitFor-1]+job.extra;
+        if(until>time()){
+          const began=time();
+          function wake(){
+            if(job.wake!==wake)return;
+            for(const v of valid)v.target.followers.delete(wake);
+            job.wake=null;
+            s.ioWait+=time()-began;
+            if(job.span)job.span.ioMs+=time()-began;
+            if(!job.cancelled)resume();
+          }
+          for(const v of valid)(v.target.followers??=new Set()).add(wake);
+          job.wake=wake;
+          at(until,wake);
+          return 'pending';
+        }
+      }
+      if(job.storage){
+        const {amount,locations}=job.storage;
+        for(const info of job.mirrors)if(!mirrorOk(info)){
+          info.target.m.volume=Math.max(0,info.target.m.volume-amount);
+          locations.splice(locations.indexOf(info.target),1);
+        }
+      }
+      return '';
+    }
+    function keepRecord(s,target,amount){
+      const sec=Math.floor(time()/1000);
+      const tail=s.retained.at(-1);
+      if(tail&&tail.sec===sec)tail.byHost.set(target,(tail.byHost.get(target)||0)+amount);
+      else s.retained.push({sec,byHost:new Map([[target,amount]])});
+      s.bytesWritten+=amount*1048576;
+    }
+    function releaseDisk(s,job,success) {
+      if(job.wake)job.wake();
+      const r=s.instances[job.replica],m=r.m;
+      if(!m)return;
+      if(job.temp){m.volume=Math.max(0,m.volume-job.temp);job.temp=0;}
+      if(!job.storage)return;
+      const {amount,locations}=job.storage;
+      for(const replica of locations){
+        const target=replica.m;
+        if(!success)target.volume=Math.max(0,target.volume-amount);
+        else if(s.n.type==='kafka'){
+          const info=job.mirrors?.find(v=>v.target===replica);
+          if(info&&info.end>time()){
+            // acks=1 can release the caller before remote writes complete.
+            const endCall=api.backgroundCall();
+            function settle(){
+              if(!info.settle)return;
+              if(mirrorOk(info)&&info.end>time())return at(info.end,settle);
+              replica.followers.delete(settle);info.settle=null;
+              if(mirrorOk(info))keepRecord(s,target,amount);
+              else target.volume=Math.max(0,target.volume-amount);
+              endCall();
+            }
+            info.settle=settle;
+            (replica.followers??=new Set()).add(settle);
+            at(info.end,settle);
+          }else keepRecord(s,target,amount);
+        } else s.bytesWritten+=amount*1048576;
+      }
+      job.storage=null;
+    }
+    function retain(s,job) {
+      if(!job.storage)return {release:()=>{}};
+      const {amount,locations}=job.storage,rabbit=s.n.type==='rabbit';
+      const mem=rabbit&&s.t.queueType==='quorum'?32/1048576:0;
+      if(mem)for(let i=0;i<locations.length;i++){
+        const error=claim(s,locations[i],mem);
+        if(error){
+          for(let j=0;j<i;j++)give(locations[j],mem);
+          return {error};
+        }
+      }
+      releaseDisk(s,job,true);
+      return {release:rabbit?()=>{
+        for(const r of locations){
+          if(mem)give(r,mem);
+          r.m.volume=Math.max(0,r.m.volume-amount);
+        }
+      }:()=>{}};
+    }
+    function tickStorage(sec){
+      for(const s of stores){
+        while(s.retained.length&&s.retained[0].sec+s.t.retention*3600<=sec){
+          for(const [m,size] of s.retained.shift().byHost)m.volume=Math.max(0,m.volume-size);
+        }
+      }
+    }
+    function startUnit(s,r) {
+      const h=s.cfg.h,m=r.m;
+      if(!m||r.unfit||r.ready||r.warming||m.blocked||m.offline||m.planned)return;
+      r.warming=true;s.coldStarts++;
+      const armed=++s.moves;
+      r.armed=armed;
+      at(time()+h.boot,()=>{
+        if(!r.warming||r.armed!==armed)return;
+        r.warming=false;
+        if(m.mem+r.base>m.limit.ram){overflow(s,r,r.base);return;}
+        const reason=m.files+r.extraFiles>m.limit.files?'files':
+          m.volume+r.extraVol>m.limit.storage?'storage':'';
+        if(reason){mark(m,reason);record('blocked',m,s,reason);return;}
+        m.mem+=r.base;r.mem=r.base;m.files+=r.extraFiles;m.volume+=r.extraVol;observe(m);
+        s.maxMemory=Math.max(s.maxMemory,r.mem);
+        r.ready=true;refresh([s],null);
+        record('ready',m,s,h.kind,s.online);
+      });
+    }
+    function resize(s,amount,immediate=false) {
+      const c=s.cfg,h=c.h;
+      const desired=Math.max(h.min,Math.min(h.max,Math.ceil(amount)));
+      if(desired<s.desired&&!immediate) {
+        s.normalFrom??=time();
+        if(time()-s.normalFrom<h.cool*1000)return;
+      } else s.normalFrom=null;
+      if(s.desired!==desired){
+        record(desired>s.desired?'grow':'shrink',null,s,c.type,desired);
+        s.scaleAt=time();s.desired=desired;
+      }
+      s.desiredPeak=Math.max(s.desiredPeak,desired);
+      let changed=false;
+      for(const [i,r] of s.instances.entries()){
+        if(i<desired){if(!r.ready&&!r.warming)startUnit(s,r);}
+        else if(r.warming)r.warming=false;
+        else if(r.ready&&!r.used&&!s.waiting.size){
+          r.ready=false;r.m.mem-=r.mem;r.mem=0;
+          r.m.files-=r.extraFiles;r.m.volume-=r.extraVol;r.clocks=[];changed=true;
+        }
+      }
+      if(changed)refresh([s],null);
+    }
+    function onDemand(s,increment=1) {
+      const c=s.cfg,h=c.h;
+      if(c.type!=='lambda'&&c.type!=='run')return '';
+      const pending=s.active.size+s.waiting.size+increment;
+      if(c.type==='lambda'&&pending>h.max)return 'quota';
+      const target=c.type==='run'?h.target/100:1;
+      const desired=Math.ceil(pending/(s.lanes*target));
+      if(desired>s.desired||s.online===0)resize(s,Math.max(1,desired,s.desired),true);
+      if(s.online===0&&!s.instances.some(r=>r.warming))return 'down';
+      return '';
+    }
+    function control(s,second){
+      const c=s.cfg,h=c.h;
+      if(second%h.period)return;
+      const pending=s.active.size+s.waiting.size;
+      let usage=0;
+      for(let i=second-h.period;i<second;i++)usage+=s.resourceTime[i]?.cpu||0;
+      const cores=usage/(1000*h.period);
+      const cpu=cores/(c.perCPU*h.target/100);
+      let goal=cpu;
+      if(c.type==='keda') {
+        const queue=c.upstream.reduce((sum,id)=>sum+states.get(id).depth,0);
+        goal=Math.max(queue/h.backlog,pending/s.lanes);
+      } else if(c.type==='lambda')goal=pending;
+      else if(c.type==='run')goal=Math.max(cpu,pending/(s.lanes*h.target/100));
+      else if(s.online&&Math.abs(1-cpu/s.online)<=.1)goal=s.online;
+      resize(s,goal);
+    }
+    function tick() {
+      const second=Math.round(time()/1000);
+      tickStorage(second);
+      for(const s of dynamic)control(s,second);
+      for(const n of d.nodes)if(n.type==='flink'){
+        const s=states.get(n.id);
+        if(!s.t.checkpoint||second%s.t.checkpoint||!s.t.stateMB)continue;
+        for(const r of s.instances)if(r.up) {
+          const m=r.m;
+          if(m.volume+s.t.stateMB>m.limit.storage) {
+            mark(m,'storage');record('checkpoint',m,s,'storage',s.t.stateMB);
+          } else disk(s,m,s.t.stateMB,1);
+        }
+      }
+      if(time()+1000<stop)at(time()+1000,tick);
+    }
+    function start() {
+      for(const m of machines.values()) {
+        const h=m.spec;
+        if(!h.down||!L.metal(m.kind)||h.victim&&h.victim!==m.position+1)continue;
+        at(h.at*1000,()=>outage(m,true,'host'));
+        at((h.at+h.down)*1000,()=>outage(m,false,'host'));
+      }
+      if(dynamic.length||stores.length||d.nodes.some(n=>n.type==='flink'&&states.get(n.id).t.checkpoint))at(1000,tick);
+    }
+    function snapshot(second) {
+      for(const m of machines.values()){
+        const v=m.series[second]||fresh(),offline=m.blocked||m.offline||m.planned;
+        const sample={cpu:Math.min(1,Math.max(0,v.cpu)/(m.limit.cpu*1000)),io:Math.min(1,Math.max(0,v.io)/1000),
+          rx:Math.min(1,Math.max(0,v.rx)/1000),tx:Math.min(1,Math.max(0,v.tx)/1000),mem:offline?0:m.mem,files:offline?0:m.files,
+          volume:m.volume,up:!offline};
+        if(!api.light&&machines.size<=512)m.timeline.push(sample);
+        for(const k of ['cpu','io','tx','rx'])peak(m,k,sample[k]);
+      }
+    }
+    function report(end) {
+      const hosts=[],workloads={};
+      for(const m of machines.values()) {
+        const {id,label,group,kind,members,limit,errors,peak,timeline,oom,crashes,blocked,
+          cpuDelay,ioDelay,networkDelay,maxDemand,volume}=m;
+        hosts.push({id,label,group,kind,members,limit,errors,peak,timeline,oom,crashes,
+          blocked:!!blocked,cpuDelay,ioDelay,networkDelay,maxDemand,volume});
+      }
+      for(const s of states.values()){
+        const {cfg:c,desired,desiredPeak,peakOnline,coldStarts,online,cpuWait,ioWait,throttled,
+          cpuMs,bytesWritten,blocked,maxMemory}=s;
+        const liveMs=s.sumOnlineMs+s.online*Math.max(0,end-s.uptimeAt);
+        workloads[s.n.id]={type:c.type,desired,desiredPeak,peakOnline,peakHosts:s.peakHosts,coldStarts,online,cpuWait,ioWait,
+          throttled,cpuMs,bytesWritten,diskMiB:s.diskMiB,blocked,maxMemory,liveMs,initial:c.initial,limit:c.max,fit:c.fit};
+      }
+      return {hosts,workloads,events};
+    }
+    return {start,snapshot,report,sync,refresh,hold,free,waiting,unbuffer,transmit,policy,traffic,
+      compute,confirmCopies,releaseDisk,retain,onDemand,claim,give,closeFrame};
+  }
+  Object.assign(L,{hardware});
+})();
+
+/* One small, controlled experiment for each source. These teach a mechanism,
+ * not the scale, hardware or complete design of the referenced organization. */
+(() => {
+  const L=globalThis.DesignLab;
+  function activity(id) {
+    if(!Number.isInteger(id)||id<1||id>40)throw Error('不存在此练习');
+    const d=L.example('empty');
+    d.name='架构实验 '+id;
+    Object.assign(d.flow,{mode:'steady',seconds:15,begin:5,length:5,drain:15});
+    const peak=()=>d.flow.mode='spike';
+    const node=(type,x,y=0,p={},name='')=>{
+      const n=L.makeNode('n'+(d.nodes.length+1),type,236*x,105*y,name,p);
+      d.nodes.push(n);return n;
+    };
+    const link=(a,b,opts={})=>{
+      const e=L.makeEdge('e'+(d.edges.length+1),a.id,b.id,opts);
+      d.edges.push(e);return e;
+    };
+    const chain=(...list)=>list.slice(1).map((n,i)=>link(list[i],n));
+    const http=(rps=1000,kb=1)=>node('http',0,0,{rps,kb});
+    const event=(rps=600,kb=1)=>node('event',0,0,{rps,kb});
+    const sql=(x,y=0,p={},name='')=>node('mysql',x,y,{scan:0,write:0,...p},name);
+    const handler=(x,y=0,p={},name='后台处理')=>node('worker',x,y,p,name);
+    const push=(x,y=0)=>handler(x,y,{job:'notify',ms:4,lanes:12,data:'送达回执'},'推送服务');
+    const down={fault:'all',at:5,down:4};
+    const slow={fault:'slow',at:5,down:4,slow:8};
+    function change(target,overrides,action) {
+      if(overrides===down) {
+        // Keep the same fault interval, change only whether it is active.
+        Object.assign(target.p,{at:down.at,down:down.down});
+        overrides={fault:down.fault};
+      }
+      return {design:d,target:target.id,overrides,action};
+    }
+    let a,b,c,e;
+    switch(id) {
+      case 1:
+        a=node('memcached',1,0,{hit:95});chain(http(2500),a,sql(2,0,{lanes:2}));
+        return change(a,{hit:40},'把命中率降到 40%');
+      case 2:
+        a=node('redis',2,0,{hit:0},'二级缓存');chain(http(2000),node('redis',1,0,{hit:80},'一级缓存'),a,sql(3));
+        return change(a,{hit:80},'二级命中率改为 80%');
+      case 3:
+        a=node('s3',1,0,{ms:2,lanes:8},'图片存储');link(http(600,32),a);
+        return change(a,{ms:16},'寻址开销增至 16 ms');
+      case 4:
+        a=node('cassandra',1,0,{...down,copies:2,fault:'one'},'消息存储');link(event(1000),a);
+        return change(a,{fault:'all'},'中断整个存储组');
+      case 5:
+        a=node('service',1,0,{job:'rank',lanes:10,ms:12,data:'候选查询'},'排序服务');
+        link(http(700),a);e=link(a,node('elastic',2));
+        return change(e,{calls:4},'检索次数改为 4 次');
+      case 6:case 8:case 18:case 22:case 24:{
+        const gateway=id===22,chat=id===6;
+        a=node('lb',1,0,{},chat?'频道路由':'负载均衡');link(http(gateway?1200:1500),a);
+        const branch=(y,name)=>gateway?node('gateway',2,y,{limit:800},name):
+          chat?node('cassandra',2,y,{lanes:2,write:40},name):sql(2,y,{lanes:1},name);
+        const label=gateway?'入口':id===24?'读副本':'分片';
+        b=branch(-1,label+' A');c=branch(1,label+' B');
+        e=link(a,b);link(a,c);
+        if(id===18)return change(b,down,'停掉分片 A 四秒');
+        if(id===24)return change(e,{weight:0},'摘除读副本 A');
+        return change(e,{weight:id===6?19:9},id===6?'95% 路由到 A':'90% 路由到 A');
+      }
+      case 7:case 28:
+        a=node('socket',1);link(event(500),a);e=link(a,push(2),{calls:2,label:'频道消息'});
+        return change(e,{calls:id===7?8:12},id===7?'每条分发 8 次':'广播给 12 个接收端');
+      case 9:
+        a=http(45,512);link(a,node('s3',1),{calls:2,label:'文件块'});
+        return change(a,{kb:2048},'块大小增加到 2 MiB');
+      case 10:case 33:
+        a=node('service',1,0,{data:'搜索词'},'并行查询');link(http(400),a);
+        b=node('elastic',2,-1,{},'索引 A');c=node('elastic',2,1,{},'索引 B');
+        link(a,b);link(a,c);
+        return id===10?change(b,{ms:28},'索引 A 增至 28 ms'):change(c,{cv:160},'提高索引 B 耗时波动');
+      case 11:
+        a=node('kafka',1,0,{retries:0,backoff:40});chain(event(250),a,handler(2,0,{error:15}));
+        return change(a,{retries:2},'失败后最多重试 2 次');
+      case 12:case 39:
+        a=node('flink',1,0,{lanes:2,ms:1.5},'Flink');
+        b=node(id===12?'event':'iot',0,-1,{rps:900},id===12?'实时事件':'传感器 A');
+        c=node(id===12?'event':'iot',0,1,{rps:100},id===12?'历史回填':'传感器 B');
+        link(b,a);link(c,a);
+        e=link(a,sql(2,0,{lanes:2},'查表补充'),{label:'关联键'});
+        return id===12?change(c,{rps:850},'回填增加到 850 条/s'):change(e,{calls:3},'每条执行 3 次查询');
+      case 13:
+        a=node('rabbit',1,0,{buffer:200});chain(event(),a,sql(2,0,{...down,write:100}));
+        return change(a,{buffer:5000},'未确认上限改为 5,000');
+      case 14:
+        a=push(2);chain(event(450),node('sqs',1),a);
+        return change(a,down,'通知服务下线 4 秒');
+      case 15:case 37:
+        a=node('flink',1,0,{},id===15?'指标聚合':'事件过滤');
+        chain(event(1100),a,sql(2,0,{write:100,lanes:2},id===15?'指标写入':'履约记录'));
+        return change(a,{keep:id===15?10:30},id===15?'保留 10% 的指标':'仅转发 30% 的事件');
+      case 16:case 19:
+        peak();a=node('gateway',1,0,{limit:0});chain(http(750),a,id===16?
+          node('service',2,0,{copies:1,lanes:5,ms:4},'鉴权服务'):sql(2,0,{write:100,lanes:4},'订单写入'));
+        return change(a,{limit:1000},'每秒最多放行 1,000 次');
+      case 17:
+        a=node('service',1,0,{data:'新记录'},'双写服务');link(http(850),a);
+        b=sql(2,-1,{write:100},'旧表');c=sql(2,1,{write:100},'新表');
+        link(a,b);link(a,c);return change(c,{lanes:2},'新表并发降到 2');
+      case 20:
+        a=node('s3',2);chain(event(600,64),node('pubsub',1),a);
+        return change(a,{readMB:18},'写入带宽降至 18 MiB/s');
+      case 21:
+        a=node('cdn',1,0,{hit:60},'边缘缓存');b=node('cdn',2,0,{hit:80},'上层缓存');
+        link(http(),a);e=link(a,b);link(b,node('s3',3));
+        return change(e,{delay:40},'跨层延迟增至 40 ms');
+      case 23:
+        a=node('rabbit',1,0,{consumers:1,prefetch:1});chain(event(800),a,handler(2,0,{ms:5}));
+        return change(a,{consumers:8},'消费者增加到 8 个');
+      case 25:
+        a=node('service',1,0,{policy:'split',data:'仓库块'},'仓库服务');link(http(260,256),a);
+        link(a,node('s3',2,-1,{},'仓库 A'));link(a,node('s3',2,1,{},'仓库 B'));
+        return change(a,{policy:'parallel'},'每次都写两个副本');
+      case 26:case 29:
+        a=node('rabbit',1,0,{buffer:350});chain(event(700),a,id===26?
+          handler(2,0,down):sql(2,0,{...slow,write:100,lanes:4},'业务库'));
+        return change(a,{buffer:5000},'未确认上限改为 5,000');
+      case 27:
+        a=node('kafka',1,0,{partitions:12,consumers:12});
+        b=node('flink',2,-1,{ms:3,lanes:4},'实时统计');
+        c=node('flink',2,1,{ms:3,lanes:4},'数据清洗');
+        link(event(900),a);link(a,b);link(a,c);
+        return change(c,{lanes:1},'清洗并发降到 1');
+      case 30:
+        a=node('service',1,0,{policy:'split',data:'播放记录'},'查询入口');link(http(1100),a);
+        link(a,node('elastic',2,-1,{ms:4},'历史记录'));
+        link(a,handler(2,1,{ms:9,lanes:8},'偏好过滤'));
+        return change(a,{policy:'parallel'},'两条路径全部计算');
+      case 31:
+        a=handler(1,0,{copies:3,lanes:2,ms:5,...down,fault:'one'},'任务执行池');link(event(1050),a);
+        return change(a,{copies:4},'预留一台实例');
+      case 32:
+        a=node('cassandra',1,0,{lanes:6,scan:1,write:0});link(http(900),a);
+        return change(a,{scan:5},'扫描比例增加到 5%');
+      case 34:
+        a=node('click',1,0,{rows:500000,rowBytes:32},'列式分析');link(http(120),a);
+        return change(a,{rowBytes:8},'每行只读 8 字节');
+      case 35:
+        a=node('flink',2,0,{windowMs:30,lanes:8},'Flink');
+        chain(event(180),node('kafka',1,0,{partitions:12,consumers:12}),a,sql(3));
+        return change(a,down,'中断流处理 4 秒');
+      case 36:
+        a=node('service',1,0,{data:'购物车记录'},'购物车服务');link(http(600),a);
+        link(a,sql(2,-1,{write:100,...down},'写入 A'));link(a,sql(2,1,{write:100},'写入 B'));
+        return change(a,{policy:'split'},'改为每次只选一路');
+      case 38:
+        a=handler(2,0,{job:'encode',data:'视频片段',ms:250,lanes:4},'视频转码');
+        chain(http(25,2048),node('s3',1),a);
+        return change(a,{lanes:10},'转码并发增加到 10');
+      case 40:
+        d.hosts=[L.host('h1','lambda','事件函数',{max:80})];
+        a=node('rabbit',1,0,{consumers:2,prefetch:1});chain(event(520),a,node('lambda',2,0,{ms:5}));
+        d.nodes.at(-1).on=['h1'];
+        return change(a,{prefetch:5},'每个消费者预取 5 条');
+    }
+  }
+  function variant(d,experiment) {
+    const next=L.validate(d);
+    const n=next.nodes.find(n=>n.id===experiment.target);
+    const e=next.edges.find(e=>e.id===experiment.target);
+    if(!n&&!e)throw Error('实验对象已移除。请从案例页重新打开。');
+    const object=n?.p||e;
+    if(Object.keys(experiment.overrides).some(key=>!(key in object)))throw Error('技术选型发生变化。请从案例页重新打开。');
+    Object.assign(object,experiment.overrides);
+    return L.validate(next);
+  }
+  Object.assign(L,{activity,variant});
+})();
+
+/* One-factor trials. Preserve the exact workload and all parameters except
+ * the explicitly selected number. Never normalize another setting implicitly. */
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab;
+  function additionalAxes(d,n,host) {
+    const axes=[];
+    function offer(key,title,unit,current,min,max,integer,candidates) {
+      if(max<=min)return;
+      const magnitude=current||1;
+      const guesses=candidates||[.25,.5,1,2,4].map(v=>v*magnitude);
+      const rounded=guesses.map(v=>Math.max(min,Math.min(max,integer?Math.round(v):Number(v.toPrecision(6)))));
+      const values=[...new Set([current,...rounded])].sort((a,b)=>a-b);
+      if(values.length>=2)axes.push({key,title,unit,current,min,max,integer,values});
+    }
+    if(n){
+      const cfg=L.tune(n);
+      for(const [k,v] of Object.entries(L.fields(n)))if(!v.options){
+        let {min,max}=v;
+        if(n.type==='minio'&&k==='parity')max=Math.floor(cfg.drives/2);
+        if(n.type==='minio'&&k==='drives')min=Math.max(min,2*cfg.parity);
+        const defaults={cpuPct:[10,25,50,75,100],rss:[0,64,128,256,512],activeMB:[0,128,256,512],
+          ioOps:[0,.1,.5,1,2],workKB:[0,16,128,512,1024],sortMB:[0,2,4,8,16],volume:[0,128,512,1024]};
+        offer('tune.'+k,v.name,v.unit,cfg[k],min,max,v.integer,defaults[k]);
+      }
+    }
+    if(host) {
+      const {kind}=host;
+      const opts={};
+      if(L.metal(kind))Object.assign(opts,{
+        cores:['每台 vCPU','核',[1,2,4,8,16]],ram:['主机内存','MiB'],units:['主机数量','台',[1,2,3,4,6]],
+        diskMB:['磁盘带宽','MiB/s'],iops:['磁盘 IOPS',''],nic:['网卡带宽','Mbit/s'],storage:['磁盘容量','GiB'],files:['描述符上限','']});
+      if(kind!=='server')Object.assign(opts,{
+        min:['最小实例数','',[0,1,2,4,8]],max:['实例上限',''],boot:['启动时间','ms',[0,50,200,500,1000]],cool:['缩容等待','秒'],podRAM:['实例内存','MiB']});
+      if(L.pod(kind))opts.podCPU=['实例 CPU','核',[.25,.5,1,1.5,2]];
+      if(kind==='run')opts.concurrency=['容器并发上限',''];
+      if(kind==='keda')opts.backlog=['目标未确认量','条'];
+      if(['run','keda','hpa'].includes(kind))opts.period=['采样间隔','秒'];
+      if(['run','hpa'].includes(kind))opts.target=['目标利用率','%',[30,50,60,75,90]];
+      for(const [k,[title,unit,candidates]] of Object.entries(opts)){
+        let [min,max,decimal]=L.hostLimits[k];
+        if(k==='min'){min=kind==='hpa'?1:0;max=host.max;}
+        if(k==='max')min=Math.max(1,host.min);
+        if(k==='units'){
+          min=Math.max(1,host.victim);
+          max=Math.min(max,512-d.hosts.filter(h=>h.id!==host.id&&L.metal(h.kind)).reduce((v,h)=>v+h.units,0));
+        }
+        if(k==='ram')min=host.reserve+1;
+        if(k==='podRAM'&&kind==='lambda'){min=128;max=10240;}
+        if(k==='podRAM'&&kind==='run')[min,max]=L.runRam[host.podCPU];
+        offer(k,title,unit,host[k],min,max,!decimal,candidates);
+      }
+    }
+    return axes;
+  }
+  function applyAxis(input,id,key,value){
+    const d=L.validate(input),n=d.nodes.find(v=>v.id===id),h=d.hosts?.find(v=>v.id===id);
+    const axis=dimensions(d,id).find(a=>a.key===key);
+    L.assert(axis,'该参数与当前设计不匹配');
+    if(key.startsWith('tune.'))(n.tune??={})[key.slice(5)]=value;
+    else (h||n?.p||d.edges.find(e=>e.id===id))[key]=value;
+    return L.validate(d);
+  }
+  function dimensions(d,id) {
+    const h=d.hosts?.find(v=>v.id===id);
+    if(h)return additionalAxes(d,null,h);
+    const n=d.nodes.find(v=>v.id===id),p=n?.p||d.edges.find(v=>v.id===id);
+    L.assert(p,'找不到选中的组件或连线');
+    const list=[];
+    function add(key,title,unit='',points=null,upper=Infinity) {
+      if(!L.own(p,key))return;
+      const [min,ceiling,step=1]=L.ranges[key],max=Math.min(ceiling,upper);
+      if(max<=min)return;
+      const current=p[key],scale=current||1;
+      const series=points||[.25,.5,1,2,4].map(m=>m*scale);
+      const guesses=series.map(x=>step===1?Math.round(x):Number(x.toPrecision(5)))
+        .map(x=>Math.min(max,Math.max(min,x)));
+      const values=[...new Set([current,...guesses])].sort((a,b)=>a-b);
+      if(values.length<2) values.push(current===min?max:min);
+      list.push({key,title,unit,current,min,max,integer:step===1,values});
+    }
+    if(!n) {
+      add('mbps','可用带宽','Mbit/s');
+      add('delay','额外网络延迟','ms',[0,.5,2,10,50]);
+      add('calls','每次调用次数','次',[1,2,4,8]);
+      add('kb','单条大小','KiB',[0,.5,2,8,64]);
+      return list;
+    }
+    if(L.isSource(n)) {
+      if(d.flow.mode!=='trace'||d.nodes.filter(L.isSource).length>1)
+        add('rps',d.flow.mode==='trace'?'入口权重':'基础请求率',d.flow.mode==='trace'?'':'RPS');
+      add('kb','单条大小','KiB');
+      return list.concat(additionalAxes(d,n));
+    }
+    if(L.familyOf(n)==='db') {
+      const scans=p.scan<=1?[0,.1,.5,1,2]:p.scan<=5?[0,1,2,3,5]:[0,1,5,10,25,50];
+      add('scan','全表扫描','%',scans,100-p.write);
+      add('write','写入更新','%',[0,10,25,50,100],100-p.scan);
+      add('refs','关联对象数','个',[0,1,2,4,8]);
+      add('identityHit','上下文命中率','%',[0,50,80,95,100]);
+      if(p.write) {
+        if(n.type!=='sqlite')add('hot','热点写入占比','%',[0,10,25,50,100]);
+        add('writeMs','单次写入','ms');
+      }
+      if(p.scanMs)add('scanMs','扫描均值','ms');
+    }
+    add('hit','缓存命中率','%',[0,50,80,90,95,99]);
+    add('partitions','分区数','',[1,2,4,8,16]);
+    add('consumers','消费者数','',[1,2,4,8,16]);
+    add('prefetch','每消费者预取','条',[1,2,4,8,16]);
+    add('buffer','未确认上限','条');
+    add('keep','输出比例','%',[5,10,25,50,100]);
+    add('windowMs','窗口长度','ms',[0,10,50,100,500]);
+    if(!p.scanMs) {add('rows','扫描行数','行');add('readMB','单实例带宽','MiB/s');}
+    add('units','工作量','倍',[1,2,4,8]);
+    const env=L.effective(d,n);
+    if(!env||env.kind==='server')add('copies',L.managed.has(n.type)?'逻辑分片数':'实例数','',[1,2,4,8]);
+    if(env?.kind!=='lambda'&&n.type!=='redis')add('lanes','每实例并发','');
+    add('ms',L.familyOf(n)==='db'?'点查耗时':'本地处理耗时','ms');
+    add('queue','等待上限','条',[0,50,250,1000,5000]);
+
+    add('cv','耗时变异系数','%',[0,25,50,100,150]);
+    if(p.fault!=='off')add('down','故障时长','秒',[1,3,5,10,15]);
+    return list.concat(additionalAxes(d,n));
+  }
+  function compare(input,{id,key,values},report=()=>{}) {
+    const d=L.validate(input);
+    const axis=dimensions(d,id).find(a=>a.key===key);
+    L.assert(axis,'请选择可以比较的参数');
+    L.assert(Array.isArray(values)&&values.length<=7,'最多输入 7 档');
+    const levels=[...new Set([axis.current,...values])].sort((a,b)=>a-b);
+    L.assert(levels.length>=2&&levels.length<=7,'含当前值在内，请比较 2 至 7 个不同取值。');
+    for(const v of levels) {
+      L.assert(Number.isFinite(v)&&v>=axis.min&&v<=axis.max&&(!axis.integer||Number.isInteger(v)),
+        axis.title+' 应在 '+axis.min+' 至 '+axis.max+' 之间'+(axis.integer?'且为整数。':'。'));
+    }
+    return levels.map(value=>{
+      const sample=applyAxis(d,id,key,value),a=L.analyze(sample);
+      const r=L.simulate(sample,{trace:false,light:true});
+      const b=a.bottleneck;
+      const row={value,current:value===axis.current,throughput:r.throughput,p95:r.p95,sent:r.sent,ok:r.ok,
+        failed:r.failed,open:r.open,loss:r.loss,peak:r.openPeak,cap:b.cap,name:b.name,kind:b.kind,
+        background:r.background,timely:r.timely,oom:r.resources.hosts.reduce((v,m)=>v+m.oom,0)};
+      report(row);
+      return row;
+    });
+  }
+  Object.assign(L,{dimensions,compare,applyAxis});
+})();
+
+/* The same inspection runs in the worker's side-by-side trial and the
+ * interactive report. It separates violations from unknown guarantees. */
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab;
+  const reasons={
+    full:'等待队列已满',down:'无在线实例',crash:'停机中断',limit:'入口限速',error:'处理出错',overflow:'未确认区已满',
+    oom:'内存耗尽',host:'主机停机',files:'文件描述符用尽',storage:'存储空间不足',quorum:'可用副本不足',
+    quota:'超出服务配额',payload:'超过消息大小限制',watermark:'触及发布水位',timeout:'托管调用超时',network:'网卡传输中断'
+  };
+  const pct=(n,total)=>total?100*n/total:null;
+  const lookup=(d,id)=>d.nodes.find(n=>n.id===id);
+  const common=['rss','cpuPct','workKB','volume','ioKiB','ioOps'];
+  function substitute(d,id,type){
+    const old=lookup(d,id);
+    L.assert(old&&L.own(L.catalog,type)&&L.catalog[type].family===L.familyOf(old),'只能在同一分类中切换技术');
+    if(old.type===type)return old;
+    const base=L.defaults(type),was=L.defaults(old.type);
+    // Reuse the workload even if its values happened to match the old preset.
+    // Keep deliberate overrides on common controls. Technology-specific defaults
+    // (e.g. SQLite's measured timings and Kafka partitions) belong to the target.
+    const workload=['rps','kb','policy','job','data','write','scan','rows','rowBytes','early','hold','keep','fault','at','down','slow','error'];
+    for(const key of Object.keys(base))if(key in was&&(old.p[key]!==was[key]||workload.includes(key)))base[key]=old.p[key];
+    if(base.job&&base.job!=='custom'&&old.p.ms===L.jobs[old.p.job]?.[1])base.ms=L.jobs[base.job][1];
+    if(type==='sqlite'&&old.type!=='sqlite'&&!old.p.scanMs&&base.rows!==100000)base.scanMs=0;
+    const name=old.name===L.catalog[old.type].title?'':old.name;
+    const node=L.makeNode(id,type,old.x,old.y,name,base);
+    if(old.on?.length&&old.on.every(h=>!L.hostReason(node,d.hosts.find(v=>v.id===h))))node.on=old.on.slice();
+    const next=L.fields(node);
+    for(const [k,v] of Object.entries(old.tune||{})){
+      if(next[k]&&(common.includes(k)||['activeMB','dataset','quota','flush','flushMs','action'].includes(k))&&
+        (!next[k].options||L.own(next[k].options,v))) (node.tune??={})[k]=v;
+    }
+    d.nodes[d.nodes.indexOf(old)]=node;
+    return node;
+  }
+  function reference(type) {
+    const d=L.example('empty');
+    d.name='固定输入小实验';
+    Object.assign(d.flow,{seconds:12,begin:4,length:4,arrival:'fixed'});
+    const node=L.makeNode('nt',type,236,0);
+    d.nodes.push(node);
+    if(!L.isSource(node)){
+      d.nodes.unshift(L.makeNode('ns','http',0,0,'',{rps:500,kb:2}));
+      d.edges.push(L.makeEdge('ei','ns','nt'));
+    }else Object.assign(node.p,{rps:500,kb:2});
+    if(L.isSource(node)||['cache','broker','edge','stream'].includes(L.familyOf(node))){
+      d.nodes.push(L.makeNode('ne',L.isBroker(node)?'worker':'service',472,0));
+      d.edges.push(L.makeEdge('eo','nt','ne'));
+    }
+    return d;
+  }
+  function variantFor(project,slot,type,changes={}){
+    const d=L.validate(project),n=substitute(d,slot,type);
+    if(changes[type]){
+      const {tune,p}=changes[type];
+      for(const key of Object.keys(p||{})){
+        L.assert(L.own(n.p,key)&&typeof n.p[key]==='number','无法比较该基础参数');
+        n.p[key]=p[key];
+      }
+      if(tune)n.tune={...n.tune,...tune};
+    }
+    return L.validate(d);
+  }
+  // Paired exercises use explicit workload assumptions. Only the model's
+  // product knobs differ. Nothing is written back until a column is applied.
+  function pairedExercise(left,right){
+    const pair=[left,right].sort().join('/');
+    if(pair==='mysql/postgres'){
+      const options=pageKB=>({p:{scan:0,write:0,rows:262144,rowBytes:512,ms:1},
+        tune:{activeMB:128,bufferMB:32,pageKB}});
+      return {label:'比较同一组点查',changes:{mysql:options('16'),postgres:options('8')},
+        note:'两列都用 262,144 行、每行 512 B，点查 1 ms，读 128 MiB 热数据，缓冲 32 MiB。每次读一页的假设下，比较 16 和 8 KiB 页的磁盘提交量，再看 IOPS 是否限制了速度。'};
+    }
+    if(pair==='kafka/rabbit')return {label:'比较三副本消息',
+      changes:{kafka:{p:{copies:3},tune:{voters:3,minISR:2,acks:'all'}},rabbit:{p:{copies:3},tune:{queueType:'quorum'}}},
+      note:'两列均为三个实例。Kafka 等待当前 ISR，最少需要两个同步副本。RabbitMQ 使用仲裁队列。观察消费完成后两种存储的占用，再核对主机隔离。'};
+    return null;
+  }
+  function benchPair(input,{id,left,right,changes}){
+    const rows=[];
+    const project=id?L.validate(input):reference(left);
+    if(!id&&input.goals)project.goals={...input.goals};
+    const slot=id||'nt';
+    for(const type of [left,right]){
+      const d=variantFor(project,slot,type,changes),prior=lookup(project,slot);
+      const n=lookup(d,slot);
+      const a=L.analyze(d),p=a.plan.nodes.get(slot);
+      const row={type,p:n.p,t:p.t,hosting:p.type,detached:!!(prior.on?.length&&!n.on?.length),
+        lanes:p.lanes,initial:p.initial,cap:a.bottleneck?.cap,cost:a.stat.get(slot).ms,source:p.source,
+        staticMB:p.slots[0]?.ram,blocking:a.bottleneck?.kind};
+      rows.push(row);
+      try{
+        const r=L.simulate(d,{trace:false,light:true}),s=r.nodes[slot],w=r.resources.workloads[slot];
+        const report=inspect(d,a,r);
+        const relevant=r.resources.hosts.filter(m=>m.members.some(v=>v.id===slot));
+        const notices=report.issues.filter(v=>v.level!=='info'&&
+          (v.id===slot||v.host&&relevant.some(m=>m.id===v.host)));
+        Object.assign(row,{sent:r.sent,throughput:r.throughput,p95:r.p95,loss:r.loss,deadline:r.deadline,timely:pct(r.timely,r.sent),
+          arrived:s.arrived,dropped:s.dropped,background:r.background.loss,peakBuffer:s.peakBuffer,mem:w.maxMemory,
+          peak:w.peakOnline,hosts:w.peakHosts,physical:report.physical,
+          cpuMs:w.cpuMs,cpuWait:w.cpuWait,diskMiB:w.diskMiB,ioWait:w.ioWait,
+          volume:relevant.reduce((v,m)=>v+m.volume,0),ioPeak:Math.max(0,...relevant.map(m=>m.peak.io)),
+          knownCost:report.amounts.priced?report.amounts.amount:null,partial:!!report.amounts.missing,
+          issues:notices.map(v=>v.title)});
+      }catch(e){row.error=e.message;}
+    }
+    return rows;
+  }
+  function budget(d,a,r){
+    const g=d.goals||L.goalDefaults;
+    let amount=0,items=[],missing=0;
+    const entry=(label,units,hours,calls,rate,perCall=0)=>{
+      const cost=hours*rate+calls*perCall/1e6;
+      items.push({label,units,hours,calls,cost,rate,perCall});
+      if(!rate&&!perCall)missing++;
+      amount+=cost;
+    };
+    for(const h of d.hosts||[])if(L.metal(h.kind))
+      entry(h.name,h.units,h.units*r.observedMs/36e5,0,h.rate||g.hourly);
+    for(const n of d.nodes){
+      const c=a.plan.nodes.get(n.id),w=r.resources.workloads[n.id],s=r.nodes[n.id];
+      if(c.type==='private')entry(n.name,c.max,c.max*r.observedMs/36e5,0,g.hourly);
+      if(c.type==='lambda'||c.type==='run')entry(n.name,w.peakOnline,w.liveMs/36e5,s.started,c.h.rate,c.h.perCall);
+      if(c.managed)entry(n.name,null,0,0,0);
+    }
+    return {amount,items,missing,priced:items.length-missing,exposure:g.value*(r.failed+r.open)};
+  }
+  // Convert a low-load observation of ONE component into editable settings.
+  // Preserve the original. A blank measurement does not erase an override.
+  function measuredVariant(input,id,sample){
+    const d=L.validate(input),n=lookup(d,id);
+    L.assert(n&&!L.isSource(n)&&!L.managed.has(n.type),'请选择可部署的组件');
+    const {count,cpuSeconds,localMs,rss,extraMiB,extraOps}=sample;
+    L.assert(Number.isSafeInteger(count)&&count>0,'填写本次窗口内完成的组件调用次数。');
+    L.assert([cpuSeconds,localMs,rss,extraMiB,extraOps].some(v=>v!=null),'请至少填写一项实测值。');
+    for(const v of [cpuSeconds,localMs,rss,extraMiB,extraOps])if(v!=null)
+      L.assert(Number.isFinite(v)&&v>=0,'测量值需要是非负数。');
+    if(localMs!=null){
+      L.assert(L.familyOf(n)==='app','请用组件设置中的各操作均值表示当前工作负载。');
+      n.p.ms=localMs;n.p.job='custom';
+    }
+    const t=L.tune(n),updated={...n.tune};
+    if(cpuSeconds!=null){
+      const limit=L.cost(n,1,t).cpu*(t.shards||1);
+      const ms=cpuSeconds*1000/count;
+      L.assert(limit>0&&ms<=limit+1e-9,'每次 CPU 时间超过本地处理预算。检查单位、多核工作和操作组合，或修正处理均值。');
+      updated.cpuPct=Math.min(100,ms/limit*100);
+    }
+    if(rss!=null)updated.rss=rss;
+    if(extraMiB!=null)updated.ioKiB=1024*extraMiB/count;
+    if(extraOps!=null){
+      L.assert(Number.isSafeInteger(extraOps),'额外磁盘操作总数需填整数。');
+      updated.ioOps=extraOps/count;
+    }
+    if(Object.keys(updated).length)n.tune=updated;
+    return L.validate(d);
+  }
+  function inspect(d,a,r){
+    const g=d.goals||L.goalDefaults,issues=[],grouped=new Map(),physical=new Set(),external=new Set();
+    const add=(level,title,detail,id,host)=>issues.push({level,title,detail,id,host});
+    const hosts=r?.resources.hosts||[];
+    const amounts=r?budget(d,a,r):null;
+    for(const m of a.plan.machines.values()){
+      if(m.kind==='private'||L.metal(m.kind))physical.add(m.id);
+    }
+    let fixed=0,services=0;
+    for(const n of d.nodes){
+      const id=n.id,p=n.p,c=a.plan.nodes.get(id),t=c.t,s=r?.nodes[id],w=r?.resources.workloads[id];
+      if(c.source)continue;
+      const alert=(title,detail,level='risk')=>add(level,title,detail,id);
+      if(c.managed)external.add(id);
+      else if(c.dynamic)services++;
+      else fixed+=c.max;
+      const state=a.stat.get(id);
+      if(!c.managed&&c.slots.length&&c.slots.every(v=>!v.ram))
+        alert('尚未计入进程常驻内存','当前只计活动工作集等已设置的开销。在实例资源预算里填入实测值，再判断能否安全混部。','info');
+      if(!c.dynamic&&!c.managed&&c.count<c.initial)
+        alert(c.initial+' 个实例共用 '+c.count+' 台主机','同机实例无法抵御整机故障。可增加主机数或选多个不同规格的主机组。',g.isolate?'bad':'risk');
+      if(!c.dynamic&&!c.managed&&c.count===1&&c.initial===1&&g.isolate)
+        alert('只有一个故障域','要求跨机容灾时，至少安排两个实例并分散放置。数据库还需要复制与故障切换。','bad');
+      if(L.pod(c.type)&&c.fit<c.max)
+        alert('最多放得下 '+c.fit+' / '+c.max+' 个 Pod','检查 CPU 和内存请求、启动占用及节点池的容量。减小单个 Pod 或增加节点。',c.fit<c.initial?'bad':'risk');
+      if(!c.dynamic&&!c.managed&&c.fit<c.max)
+        alert('仅 '+c.fit+' / '+c.max+' 个实例可启动','部分主机放不下启动所需的内存、文件或句柄。容量估算已排除这些实例。','bad');
+      if(c.dynamic&&c.slots.some(v=>v.ram>c.h.podRAM))
+        alert('运行时内存超过容器额度','提高每个容器的内存，或减少依赖、缓存与进程常驻量。','bad');
+      if(c.type==='keda'&&!c.upstream.some(v=>L.isBroker(lookup(d,v))))
+        alert('找不到队列指标','KEDA 示例读取直接上游队列的未确认量。接入队列，或换用 CPU 驱动的 HPA。',c.initial?'risk':'bad');
+      if(L.pod(c.type)&&c.h.period>=d.flow.seconds)
+        alert('扩容采样晚于输入窗口','延长输入时长或缩短观察间隔。第一轮采样之前只能使用常驻 Pod。');
+      if(c.type==='run'&&p.lanes<c.h.concurrency)
+        alert('应用并发低于容器上限','每容器取应用与平台两个上限的较小值。提高并发前先看 CPU 和每个请求的内存。','info');
+      if(w?.desiredPeak>w?.peakOnline)
+        alert('期望 '+w.desiredPeak+'，实际峰值 '+w.peakOnline,'查看启动等待、容器内存上限、主机故障和调度余量。');
+      if(w?.coldStarts&&c.initial===0)
+        alert('从零启动了 '+w.coldStarts+' 次','从零扩容需要先完成初始化。提高最小副本可减少首批请求的等待，也会增加驻留时长。','info');
+      if(p.lanes>c.lanes&&!c.dynamic&&n.type!=='redis')
+        alert('有效并行度为 '+c.lanes,'已设置每实例 '+p.lanes+' 并发，实际还受执行线程、连接池或代理连接数限制。','info');
+      if(!L.fitsPayload(n,t,state.kb)||c.type==='lambda'&&state.kb>6144)
+        alert('平均负载超过大小限制','尝试拆分消息，或将文件存到对象存储，只传递引用。','bad');
+      if(t.voters&&t.voters>c.max||n.type==='kafka'&&t.minISR>t.voters&&t.acks==='all')
+        alert('复制设置无法满足','副本总数不能超过可用实例数，Kafka 的最小同步副本数也不能大于复制因子。','bad');
+      if(n.type==='rabbit'&&t.queueType==='quorum'&&p.copies<3)
+        alert('仲裁队列不足三个成员','节点只有一两个时，失去一个就会丢失多数派。建议使用三个独立故障域。');
+      if(n.type==='redis'&&t.policy==='deny'&&t.quota&&t.dataset>t.quota)
+        alert('Redis 新键可能写入失败','noeviction 会拒绝增加内存的命令。模型只估读命中率，请单独验证填充失败后的处理。');
+      if(L.familyOf(n)==='cache'&&L.hitRate(n,t,state.kb)+1e-7<p.hit)
+        alert('有效命中率低于设定值','考虑容量、条目大小或不可缓存比例后约为 '+Number(L.hitRate(n,t,state.kb).toFixed(2))+'%。留意回源压力。');
+      if(n.type==='kafka'&&c.fit) {
+        const cache=state.kb*state.ratio*a.peak*t.voters*30/1024/c.fit;
+        if(c.hosts.some(h=>{const m=a.plan.machines.get(h);
+          return m.spec.ram-m.ram<cache*m.members.filter(v=>v.id===id).length;}))
+          alert('Kafka 页缓存余量偏小','按峰值写入的 30 秒估算，每个 broker 约需 '+cache.toFixed(1)+' MiB 可用页缓存。该值用于规划，系统可回收页缓存。');
+      }
+      if(n.type==='s3'){
+        const v=(t.action==='get'?11000:3500)*t.prefixes;
+        if(a.peak*state.ratio>v)alert('超过 S3 前缀参考速率','峰值高于通用桶所选前缀的公开最低能力。确认爬坡、重试与前缀分布，模型未把该值作为限速线。');
+      }
+      if(n.type==='postgres'&&p.scan&&t.sortMB>t.workMB)
+        alert('每次排序都会溢写','单次排序暂存 '+(t.sortMB-t.workMB).toFixed(2)+' MiB，写入后还要回读。调高 work_mem 前核对并发占用。');
+      if(L.familyOf(n)==='db'&&p.copies>1&&!t.voters)
+        alert('多实例没有配置数据复制','当前把独立实例视为可分担请求。实际还要指定分片键、写入主节点或读副本路由。');
+      if(n.type==='cassandra'&&L.required(n,t,'read')+L.required(n,t,'write')<=t.voters)
+        alert('读写副本不保证相交','R + W 不大于 RF，读可能看不到最近的写入。提高确认数会减少允许离线的副本。',g.strong?'bad':'risk');
+      if(g.strong&&n.type==='dynamo'&&t.consistency==='eventual')
+        alert('不符合强读要求','选择表的强一致读取后，相同数据量消耗的读单位加倍。','bad');
+      if(n.type==='dynamo'&&p.scan&&L.dynUnits(n,t,'scan')>3000*t.keys)
+        alert('单次扫描超过一秒的读预算','模型一次扣除整次扫描的读单位，会拒绝全部此类扫描。真实请求可以分页跨秒读取。','bad');
+      if(g.strong&&n.type==='mongo')alert('需验证 MongoDB 读关注','仅有写关注不能验证读到最新值。应同时确认主节点读取、读关注与会话语义。');
+      if(t.flush==='defer'&&p.write)
+        alert('已确认写入存在丢失窗口','异步提交不等本地持久化。发生故障时可能丢失已响应的更改，未在请求失败数中扣除。',g.durable?'bad':'risk');
+      if(g.durable&&((n.type==='kafka'&&(t.acks!=='all'||t.minISR<2))||
+        n.type==='rabbit'&&t.queueType==='classic'||n.type==='mongo'&&t.majority==='one'||n.type==='sqlite'))
+        alert('单点故障下的持久性不足','请核对多副本、持久化与发布确认。进程内数据或只等一个节点无法证明满足要求。','bad');
+      if(g.ordered&&L.isBroker(n)){
+        if(n.type==='sqs'&&t.mode==='standard'||n.type==='pubsub'&&!t.ordered||
+          n.type==='rabbit'&&p.consumers>1)
+          alert('当前投递不保证同键顺序','检查有序键、消息组和并发消费者，再验证重试是否会打乱顺序。','bad');
+        else alert('顺序依赖同键路由','需保持相同业务键进入同一分区或消息组，并串行确认。模拟只检查配置与并行上限。','info');
+      }
+      if(s){
+        for(const [reason,num] of Object.entries(s.faults))if(num)
+          alert(reasons[reason]+' · '+num+' 次','统计本组件的本地失败，含重试。上游可能已经返回，不能与入口失败直接相加。','bad');
+        if(s.exhausted||s.depth)alert('后台尚有损失或积压','重试耗尽 '+s.exhausted+' 条，未确认 '+s.depth+' 条。检查消费速度、故障与停发后等待时间。','bad');
+      }
+    }
+    if(r)for(const e of d.edges){
+      const count=r.links[e.id].interrupted;
+      if(count)add('bad','网卡传输中断 · '+count+' 次',
+        lookup(d,e.from).name+' → '+lookup(d,e.to).name+' 的数据在网卡完成收发前遇到主机故障，未送达下游。',e.id);
+    }
+    // Collapse identical host messages for large fleets without hiding the
+    // outlier. Preserve the worst individual machine for a drill-down.
+    const hostIssue=(m,key,title,detail,level='risk',value=1)=>{
+      const id=m.members[0]?.id,group=(m.group||id)+'-'+key;
+      const old=grouped.get(group);
+      if(!old||value>old.value)grouped.set(group,{level,title,detail,id,host:m.id,value,count:(old?.count||0)+1});
+      else old.count++;
+    };
+    for(const m of hosts){
+      const p=m.peak;
+      if(m.oom)hostIssue(m,'oom',m.kind==='private'||m.kind==='server'?'主机内存不足':'容器内存不足',
+        '检查常驻预算、待处理请求和任务工作内存。'+(m.blocked?'超出启动预算，无法上线。':'超限时按故障策略停机并尝试恢复。'),'bad',m.oom);
+      for(const key of ['files','storage'])if(m.errors[key])
+        hostIssue(m,key,reasons[key],key==='files'?'检查常驻连接与代理两端的句柄。':'检查日志保留、排序临时文件和数据冗余。','bad',m.errors[key]);
+      if(m.crashes&&new Set(m.members.map(v=>v.id)).size>1)
+        hostIssue(m,'impact','混部放大了停机影响','这台机器同时承载 '+new Set(m.members.map(v=>v.id)).size+' 个组件。可以移走关键路径或增加独立部署。','bad',m.crashes);
+      const pressure=[
+        ['cpu',p.cpu,'CPU','提高并发只会让更多任务争用核心。先核对 CPU 占比和核数。'],
+        ['io',p.io,'磁盘','检查读写大小与 IOPS。减少扫描、排序溢写或将日志和数据分开放置。'],
+        ['nic',Math.max(p.rx,p.tx),'网卡','检查消息大小、广播倍数和同机业务的收发总量。'],
+        ['ram',p.mem/m.limit.ram,'内存','核对数据缓存、并发工作集与系统预留。'],
+        ['fd',p.files/m.limit.files,'文件描述符','减少闲置长连接，核对连接池与进程限制。'],
+        ['disk',p.volume/m.limit.storage,'磁盘容量','核对已有文件、日志保留期、复制因子和临时文件。']
+      ];
+      for(const [key,ratio,name,message] of pressure)if(ratio>=.9&&!m.blocked)
+        hostIssue(m,key,name+' 峰值 '+(ratio*100).toFixed(1)+'%',message,'risk',ratio);
+    }
+    for(const item of grouped.values()){
+      if(item.count>1)item.title+=' · '+item.count+' 处';
+      issues.push(item);
+    }
+    if(amounts?.priced&&g.budget&&amounts.amount>g.budget)
+      add('bad','已知费用超过本轮预算','检查主机数、最低常驻副本和调用量等。这里只累计已填写单价的项目。');
+    const scores=r?[['P95 延迟',r.p95,g.p95,'ms','le'],['成功比例',pct(r.ok,r.sent),g.success,'%','ge'],
+      ['按时成功',pct(r.timely,r.sent),g.slo,'%','ge']].map(([name,value,target,unit,dir])=>({
+        name,value,target,unit,dir,pass:value!=null&&(dir==='le'?value<=target:value>=target)
+      })):[];
+    const rank={bad:0,risk:1,info:2};
+    issues.sort((x,y)=>rank[x.level]-rank[y.level]);
+    return {g,amounts,scores,issues,physical:physical.size,external:external.size,fixed,services};
+  }
+  Object.assign(L,{variantFor,substitute,reference,pairedExercise,benchPair,measuredVariant,inspect,reasons,budget,common});
+})();
+
+/* Seeded, open-loop discrete-event simulation. One root owns one final result
+ * regardless of cache hits, fan-out, retries or the number of successful leaves. */
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab;
+  const {assert,limits,familyOf,isSource,isBroker,serial,scanIO,pointMs,transfer,dispatchSlots}=L;
+  function random(seed,text) {
+    for (let k=0;k<text.length;k++) seed=Math.imul(seed^text.charCodeAt(k),16777619);
+    return ()=>{
+      let z=seed=(seed+0x6D2B79F5)|0;
+      z=Math.imul(z^z>>>15,z|1);z^=z+Math.imul(z^z>>>7,z|61);
+      return ((z^z>>>14)>>>0)/4294967296;
+    };
+  }
+  // Mean-preserving log-normal service time with user-selected coefficient of variation.
+  function jitter(cv,rng) {
+    if (!cv) return ()=>1;
+    const variance=Math.log1p((cv/100)**2),sigma=Math.sqrt(variance);
+    return ()=>Math.exp(sigma*Math.sqrt(-2*Math.log(1-rng()))*Math.cos(2*Math.PI*rng())-variance/2);
+  }
+  class Calendar {
+    heap=[];
+    seq=0;
+    add(t,fn) {
+      const h=this.heap;
+      assert(h.length<limits.pending,'同时在途的事件过多，请缩短输入时长或减少扇出。');
+      const event={t,fn,index:this.seq++};
+      let i=h.length;
+      while(i>0) {
+        const parent=(i-1)>>1;
+        if(h[parent].t<=t) break;
+        h[i]=h[parent];i=parent;
+      }
+      h[i]=event;
+    }
+    before(a,b) {return a.t===b.t?a.index<b.index:a.t<b.t;}
+    pop() {
+      const h=this.heap,e=h[0],tail=h.pop();
+      if (h.length) {
+        let i=0;
+        while (i*2+1<h.length) {
+          let j=i*2+1;
+          if (j+1<h.length&&this.before(h[j+1],h[j])) j++;
+          if (this.before(tail,h[j])) break;
+          h[i]=h[j];i=j;
+        }
+        h[i]=tail;
+      }
+      return e;
+    }
+  }
+  class FIFO {
+    q=[];offset=0;
+    get size(){return this.q.length-this.offset;}
+    push(item){this.q.push(item);}
+    take(){
+      const first=this.q[this.offset];this.q[this.offset++]=undefined;
+      if(this.offset>=512&&2*this.offset>=this.q.length) {this.q=this.q.slice(this.offset);this.offset=0;}
+      return first;
+    }
+  }
+  const quantile=(sorted,q)=>sorted.length?sorted[Math.ceil(sorted.length*q)-1]:null;
+  function emptySecond() {
+    return {sent:0,ok:0,failed:0,open:0,waiting:0,published:0,acked:0,p95:null};
+  }
+  function simulate(input,options={}) {
+    const d=L.validate(input);
+    const issues=L.preflight(d);
+    assert(!issues.length,issues[0]);
+    const g=L.graph(d), f=d.flow, a=L.analyze(d);
+    const base=options.rate??a.base;
+    const inputCount=a.offered.reduce((v,r)=>v+r,0)*(base/a.base);
+    const tooLarge='单轮最多模拟 '+limits.arrivals.toLocaleString('en-US')+' 个入口请求，请缩短输入时长或降低速率。';
+    assert(inputCount<=limits.arrivals,tooLarge);
+    const timeline=[],latencies=[],current=[],cal=new Calendar();
+    const stop=(f.seconds+f.drain)*1000;
+    // Keep a bounded sample, independent of the random stream. Timelines
+    // annotate the actual events, never schedule work or alter the workload.
+    const sampleLimit=options.rate||options.trace===false?0:Math.min(64,Math.floor(3200/f.seconds));
+    const samples=Array.from({length:f.seconds},()=>[]);
+    let now=0,second=emptySecond(),sent=0,ok=0,failed=0,visits=0,emitted=0,liveCalls=0,lastCall=0,lastSeen=0,openPeak=0;
+    const background={enabled:d.nodes.some(n=>n.p.early),published:0,acked:0,failed:0,
+      pending:0,peak:0,last:0,totalDelay:0,worstDelay:0,loss:0};
+    const at=(t,fn)=>{assert(t>=now,'事件时钟不能倒退');if(t<stop)cal.add(t,fn);};
+    const wires=new Map(d.edges.map(e=>[e.id,{e,free:0,count:0,bytes:0,wait:0,transmit:0,peak:0,interrupted:0,frames:new Set()}]));
+    const states=new Map(d.nodes.map(n=>{
+      const p=n.p;
+      return [n.id,{n,p,kind:familyOf(n),links:g.out.get(n.id).map(e=>wires.get(e.id)),
+        route:random(f.seed,n.id+'route'),mix:random(f.seed,n.id+'mix'),errors:random(f.seed,n.id+'errors'),
+        hotDraw:random(f.seed,n.id+'hot'),
+        vary:jitter(p.cv,random(f.seed,n.id+'duration')),active:new Set(),waiting:new FIFO(),
+        ready:new FIFO(),acks:new FIFO(),windows:new Set(),pumping:false,dispatching:false,
+        depth:0,inflight:0,online:p.copies||0,slowed:false,
+        instances:Array.from({length:p.copies||0},()=>({used:0,disk:0})),hotQueue:new FIFO(),lockHolder:null,
+        updateTime:0,busyTime:0,possible:0,loadTime:0,slotTime:0,peakUsage:0,secondIn:0,
+        rateWindow:-1,accepted:0,arrived:0,served:0,serviceTime:0,waitTime:0,started:0,
+        faults:{full:0,down:0,error:0,limit:0,overflow:0,crash:0,oom:0,host:0,files:0,storage:0,quorum:0,quota:0,payload:0,watermark:0,timeout:0},timeline:[],
+        hits:0,filtered:0,reads:0,writes:0,scans:0,published:0,acked:0,retried:0,exhausted:0,
+        peakWait:0,peakBuffer:0,lastClear:null}];
+    }));
+    const brokers=[...states.values()].filter(s=>isBroker(s.n));
+    const update=s=>{
+      const elapsed=now-s.updateTime;
+      if(elapsed>0) {
+        s.busyTime+=s.active.size*elapsed;
+        s.possible+=s.online*s.lanes*elapsed;
+        s.updateTime=now;
+      }
+    };
+    const hw=L.hardware(d,a,states,{at,stop,update,time:()=>now,refresh:reconcile,
+      backgroundCall:()=>{liveCalls++;return ()=>{liveCalls--;lastCall=now;};},
+      light:!!options.rate||!!options.light,pump:()=>{for(const s of brokers)dispatch(s);}});
+    function snapshot() {
+      hw.snapshot(timeline.length);
+      let waiting=0;
+      for(const s of states.values()) {
+        if (!isSource(s.n)) update(s);
+        const usage=s.possible?s.busyTime/s.possible:0;
+        s.peakUsage=Math.max(s.peakUsage,usage);
+        s.loadTime+=s.busyTime;s.slotTime+=s.possible;
+        const backlog=s.waiting.size+s.depth+s.windows.size;
+        waiting+=backlog;
+        s.timeline.push({in:s.secondIn,q:backlog,usage,active:s.active.size,up:s.online,hosts:s.hostsUp,slow:s.slowed,desired:s.desired});
+        s.secondIn=0;s.busyTime=0;s.possible=0;
+      }
+      current.sort((x,y)=>x-y);
+      second.p95=quantile(current,.95);current.length=0;
+      second.open=sent-ok-failed;second.waiting=waiting;
+      timeline.push(second);second=emptySecond();
+    }
+    function countIn(s){s.arrived++;s.secondIn++;}
+    function observeLink(w,frame,end){
+      const waited=Math.max(0,Math.min(end,frame.begin)-frame.sent);
+      w.wait+=waited;w.peak=Math.max(w.peak,waited);
+    }
+    function route(s,kb,done,trace,owner,replica) {
+      if (!s.links.length) return done(true);
+      let targets=s.links;
+      if(s.p.policy==='split') {
+        // Distribute competing consumers' work among online subscribers.
+        // Ordinary weighted routers retain their configured weights.
+        const health=s.t.balance&&s.t.balance!=='weighted';
+        if(isBroker(s.n)||health)targets=targets.filter(w=>canReceive(states.get(w.e.to))&&w.e.weight>0);
+        if(!targets.length)return done(false);
+        if(s.t.balance==='least'){
+          const best=Math.min(...targets.map(w=>(w.pending||0)/w.e.weight));
+          targets=targets.filter(w=>(w.pending||0)/w.e.weight===best);
+        }
+        const total=targets.reduce((sum,w)=>sum+w.e.weight,0);
+        let pick=total*s.route();
+        const chosen=targets.find(w=>(pick-=w.e.weight)<0)||targets.find(w=>w.e.weight>0);
+        targets=[chosen];
+      }
+      function send(w,finish) {
+        assert(++emitted<=limits.visits,'下游调用过多，请减少调用倍数或缩短时长。');
+        assert(++liveCalls+background.pending<=limits.pending,'同时等待结果的调用过多，请减少并发输入、调用倍数或队列长度。');
+        const e=w.e,size=e.kb||(isSource(s.n)?kb:s.p.kb||kb),target=states.get(e.to);
+        const frame=hw.transmit(s,target,w,size,replica);
+        const {wire,preferred}=frame;
+        frame.sent=now;
+        if(!frame.unavailable){w.frames.add(frame);w.free=frame.begin+wire;}
+        w.pending=(w.pending||0)+1;
+        w.transmit+=wire;
+        w.count++;w.bytes+=size*1024;
+        let span;
+        if(trace&&trace.spans.length<48) {
+          span={edge:e.id,node:e.to,kb:size,sent:now,startWire:frame.begin,arrival:w.free+e.delay};
+          trace.spans.push(span);
+        } else if(trace) trace.clipped=true;
+        function settle(result){
+          if(span) {span.result=result;span.done=now;}
+          w.pending--;liveCalls--;lastCall=now;finish(result);
+        }
+        frame.interrupt=()=>{
+          w.frames.delete(frame);w.interrupted++;
+          if(!frame.unavailable&&w.free===frame.begin+wire){
+            w.free=now;
+            for(const other of w.frames)if(!other.lost)w.free=Math.max(w.free,other.begin+other.wire);
+          }
+          observeLink(w,frame,now);
+          if(span){
+            span.arrival=now;span.startWire=Math.min(span.startWire,now);span.fault='network';
+          }
+          settle(false);
+        };
+        if(frame.unavailable)return at(now,frame.interrupt);
+        at(w.free+e.delay,()=>{
+          if(frame.lost)return;
+          hw.closeFrame(frame);w.frames.delete(frame);
+          observeLink(w,frame,now);
+          receive(target,size,settle,trace,span,preferred);
+        });
+      }
+      if(targets.length===1&&targets[0].e.calls===1) return send(targets[0],done);
+      if (serial(s.n)) {
+        let index=0,repeat=0;
+        function next(success) {
+          if (owner?.cancelled) return;
+          if (!success||index===targets.length) return done(success);
+          const w=targets[index];
+          if (++repeat===w.e.calls) {repeat=0;index++;}
+          send(w,next);
+        }
+        next(true);
+      } else {
+        let left=targets.reduce((sum,w)=>sum+w.e.calls,0),success=true;
+        const join=result=>{success=success&&result;if(--left===0)done(success);};
+        for (const w of targets) for(let i=0;i<w.e.calls;i++) send(w,join);
+      }
+    }
+    // A durable queue keeps accepted messages until every required downstream call
+    // has returned. The publisher and the consumer have separate capacity limits.
+    const canReceive=s=>s.online>0||(!s.stopped&&['lambda','run'].includes(s.cfg.type)&&
+      s.instances.some(r=>!r.unfit&&!r.evicted&&!r.m?.blocked));
+    function dispatch(s) {
+      if(s.dispatching||!s.online||!s.ready.size) return;
+      const down=w=>!canReceive(states.get(w.e.to));
+      if(s.p.policy==='split'?s.links.every(w=>!w.e.weight||down(w)):s.links.some(down)) return;
+      const max=s.delivery;
+      s.dispatching=true;
+      while (s.ready.size&&s.inflight<max) {
+        const msg=s.ready.take();s.inflight++;
+        function confirm(success) {
+          if(!s.online) {s.acks.push(()=>confirm(success));return;}
+          if(!success&&msg.attempt<s.p.retries) {
+            msg.attempt++;s.retried++;
+            at(now+s.p.backoff,()=>{s.inflight--;s.ready.push(msg);dispatch(s);});
+            return;
+          }
+          s.inflight--;s.depth--;msg.release();
+          if(success) {s.acked++;second.acked++;} else s.exhausted++;
+          if (!s.depth) s.lastClear=now;
+          msg.done(success);
+          dispatch(s);
+        }
+        if(msg.span) {msg.span.release??=now;msg.span.attempts=msg.attempt+1;}
+        route(s,msg.kb,confirm,msg.trace,null,msg.replica);
+      }
+      s.dispatching=false;
+    }
+    function fail(s,why,done,span) {
+      if(span)span.fault=why;
+      s.faults[why]++;done(false);
+    }
+    // A publish confirmation releases only this path's caller. The delivery
+    // retains a separate completion and remains visible through the drain.
+    function trackDelivery(span) {
+      const start=now,b=background;
+      b.published++;b.pending++;b.peak=Math.max(b.peak,b.pending);
+      if(span)span.early=true;
+      return success=>{
+        b.last=now;b.pending--;
+        if(span){span.confirmed=now;span.delivered=success;}
+        if(success){
+          b.acked++;b.totalDelay+=now-start;
+          b.worstDelay=Math.max(b.worstDelay,now-start);
+        } else b.failed++;
+      };
+    }
+    function forward(s,job,done) {
+      const {n,p}=s;
+      if(isBroker(n)) {
+        if(s.depth>=p.buffer) {hw.releaseDisk(s,job,false);return fail(s,'overflow',done,job.span);}
+        const retained=hw.retain(s,job);
+        if(retained.error){hw.releaseDisk(s,job,false);return fail(s,retained.error,done,job.span);}
+        s.ready.push({kb:job.kb,done:p.early?trackDelivery(job.span):done,attempt:0,trace:job.trace,span:job.span,
+          release:retained.release,replica:job.replica});
+        s.depth++;s.published++;second.published++;
+        s.peakBuffer=Math.max(s.peakBuffer,s.depth);
+        if(p.early)done(true);
+        return dispatch(s);
+      }
+      if (s.kind==='cache') {
+        const hit=s.mix()*100<L.hitRate(n,s.t,job.kb);
+        if(job.span)job.span.action=hit?'缓存命中':'未命中';
+        if(hit){s.hits++;return done(true);}
+      }
+      if (s.kind==='stream'&&s.mix()*100>=p.keep) {
+        if(job.span)job.span.action='已过滤';
+        s.filtered++;return done(true);
+      }
+      if (p.windowMs>0) {
+        const r=s.instances[job.replica],why=hw.claim(s,r,job.kb/1024);
+        if(why)return fail(s,why,done,job.span);
+        s.windows.add(job);
+        return at(Math.ceil(now/p.windowMs)*p.windowMs,()=>{
+          if(s.windows.delete(job)) {
+            hw.give(r,job.kb/1024);
+            if(job.span)job.span.release=now;
+            route(s,job.kb,done,job.trace,null,job.replica);
+          }
+        });
+      }
+      route(s,job.kb,done,job.trace,s.hold?job:null,job.replica);
+    }
+    function serviceTime(s,job) {
+      const {n,p}=s;
+      let work=p.ms,io=0,locked=false;
+      job.op=isBroker(n)?'publish':'read';
+      const factor=s.slowed?p.slow:1;
+      if (s.kind==='db') {
+        // Anchor scans and writes at opposite ends. Changing one share only
+        // exchanges work with point reads. Hot-key draws never shift this mix.
+        const x=s.mix()*100;
+        if(x<p.scan) {
+          s.scans++;job.op='scan';
+          if(job.span)job.span.action='全表扫描';
+          if(p.scanMs) work=p.scanMs;
+          else io=scanIO(p);
+        } else if (x>=100-p.write) {
+          work=p.writeMs;s.writes++;job.op='write';
+          locked=p.hot>0&&s.hotDraw()*100<p.hot;
+          if(job.span)job.span.action=locked?'热点写入':'写入';
+        } else {
+          s.reads++;work=pointMs(p);
+          if(job.span)job.span.action='点查';
+        }
+      } else if(s.kind==='store')io=job.kb*L.storageRatio(n,s.t)*1000/(1024*p.readMB);
+      else if(n.type==='click')io=scanIO(p);
+      else if(n.type==='gateway')work+=s.t.authMs;
+      else if(p.units)work*=p.units;
+      const extra=L.costExtra(n,s.t,job.op);
+      job.hot=locked;job.spill=extra.spill;job.extra=extra.wait*factor;
+      job.io=(io+extra.io)*factor;job.work=work*s.vary()*factor;
+    }
+
+    function release(s,job,pump=true) {
+      s.timed?.delete(job);update(s);hw.free(s,job);
+      if(s.active.delete(job))s.instances[job.replica].used--;
+      if(pump)startWaiting(s);
+    }
+    function grantLock(s) {
+      // A newly granted write can fail its quorum check immediately. The
+      // current pump must handle the next waiter, not recurse once per key.
+      if(s.granting)return;
+      s.granting=true;
+      try{
+        while(!s.lockHolder&&s.hotQueue.size) {
+          const {job,run}=s.hotQueue.take();
+          if(!job.cancelled){s.lockHolder=job;run();}
+        }
+      }finally{s.granting=false;}
+    }
+    function unlock(s,job) {
+      if(s.lockHolder===job){s.lockHolder=null;grantLock(s);}
+    }
+    function abort(s,job,reason,pump=true) {
+      if(job.cancelled||!s.active.has(job))return;
+      job.cancelled=true;hw.releaseDisk(s,job,false);
+      release(s,job,false);
+      if(pump)unlock(s,job);
+      fail(s,reason,job.done,job.span);
+      if(pump)startWaiting(s);
+    }
+    // Cloud Run counts queueing and container startup against the timeout.
+    // Use one alarm per component. Deadlines have the same FIFO order as
+    // arrivals, even when multiple requests arrive simultaneously.
+    function arm(s) {
+      if(!s.timed?.size||s.alarm)return;
+      s.alarm=true;
+      at(s.timed.values().next().value.deadline,()=>{
+        s.alarm=false;
+        for(const job of s.timed){
+          if(job.deadline>now)break;
+          s.timed.delete(job);
+          if(s.active.has(job))abort(s,job,'timeout');
+          else if(job.queued){
+            assert(s.waiting.take()===job,'等待队列顺序异常');
+            job.cancelled=true;hw.unbuffer(job);
+            fail(s,'timeout',job.done,job.span);
+          }
+        }
+        arm(s);
+      });
+    }
+    function setDeadline(s,job){
+      if(job.cancelled)return;
+      (s.timed??=new Set()).add(job);
+      job.deadline=now+1000*s.cfg.h.timeout;
+      arm(s);
+    }
+    function start(s,job){
+      job.queued=false;
+      update(s);
+      let replica=-1;
+      for(let i=0;i<s.instances.length;i++){
+        const r=s.instances[i];
+        if(!r.up||r.used>=s.lanes||r.m?.offline||r.evicted)continue;
+        if(replica===-1||r.used<s.instances[replica].used||
+          r.used===s.instances[replica].used&&i===job.preferred)replica=i;
+      }
+      hw.unbuffer(job);
+      if(replica<0)return fail(s,'down',job.done,job.span);
+      job.replica=replica;s.instances[replica].used++;s.active.add(job);
+      if(job.span){job.span.start=now;job.span.replica=replica+1;}
+      s.started++;s.waitTime+=now-job.arrival;
+      serviceTime(s,job);
+      const denied=hw.policy(s,job)||hw.hold(s,job);
+      if(denied)return abort(s,job,denied);
+      const begin=now;
+      function complete(){
+        if(job.cancelled)return;
+        const confirmation=hw.confirmCopies(s,job,complete);
+        if(confirmation==='pending')return;
+        if(confirmation)return abort(s,job,confirmation);
+        if(job.span)job.span.finished=now;
+        unlock(s,job);
+        s.served++;s.serviceTime+=now-begin;
+        if(s.p.error&&s.errors()*100<s.p.error)return abort(s,job,'error');
+        if(!isBroker(s.n))hw.releaseDisk(s,job,true);
+        if(s.hold)forward(s,job,result=>{
+          if(job.cancelled)return;
+          release(s,job);job.done(result);
+        });
+        else {release(s,job);forward(s,job,job.done);}
+      }
+      function run(){
+        const why=hw.compute(s,job,complete);
+        if(why)abort(s,job,why);
+      }
+      if(job.hot){s.hotQueue.push({job,run});grantLock(s);}
+      else run();
+      // Lambda timeout applies to the invocation, excluding normal environment initialization.
+      if(s.cfg.type==='lambda'&&s.active.has(job))setDeadline(s,job);
+    }
+    function startWaiting(s) {
+      if(s.pumping)return;
+      s.pumping=true;
+      while(s.waiting.size&&s.active.size<s.online*s.lanes)start(s,s.waiting.take());
+      s.pumping=false;
+    }
+    function receive(s,kb,done,trace,span,preferred) {
+      assert(++visits<=limits.visits,'处理次数达到浏览器保护上限，请减少输入。');
+      countIn(s);
+      if(!canReceive(s))return fail(s,'down',done,span);
+      const why=hw.traffic(s,kb)||hw.onDemand(s);
+      if(why)return fail(s,why,done,span);
+      if(s.p.limit>0){
+        const sec=Math.floor(now/1000);
+        if(s.rateWindow!==sec){s.rateWindow=sec;s.accepted=0;}
+        if(s.accepted>=s.p.limit)return fail(s,'limit',done,span);
+        s.accepted++;
+      }
+      const job={kb,done,arrival:now,cancelled:false,trace,span,preferred};
+      if(s.active.size<s.online*s.lanes)start(s,job);
+      else if(s.waiting.size>=s.p.queue&&!(s.cfg.type==='lambda'&&s.waiting.size<s.desired-s.online))return fail(s,'full',done,span);
+      else{
+        const refused=hw.waiting(s,job);
+        if(refused)return fail(s,refused,done,span);
+        job.queued=true;s.waiting.push(job);s.peakWait=Math.max(s.peakWait,s.waiting.size);
+      }
+      if(s.cfg.type==='run'&&(job.queued||s.active.has(job)))setDeadline(s,job);
+    }
+    // Reconcile exactly the replicas affected by an outage. Independent
+    // instance and host outages can overlap and may recover in either order.
+    function reconcile(s,reason) {
+      if(reason){
+        const cause=reason==='host'?'host':reason==='oom'?'oom':'crash';
+        for(const job of [...s.active])if(!s.instances[job.replica].up)abort(s,job,cause,false);
+        for(const job of s.windows)if(!s.instances[job.replica].up){
+          s.windows.delete(job);hw.give(s.instances[job.replica],job.kb/1024);
+          fail(s,cause,job.done,job.span);
+        }
+        if(s.lockHolder?.cancelled){s.lockHolder=null;grantLock(s);}
+        const count=s.waiting.size;
+        for(let i=0;i<count;i++){
+          const job=s.waiting.take();
+          if(!s.online||job.buffered&&!job.buffered.up){
+            s.timed?.delete(job);job.queued=false;hw.unbuffer(job);fail(s,cause,job.done,job.span);
+          } else s.waiting.push(job);
+        }
+      }
+      if(s.online){
+        while(s.acks.size)s.acks.take()();
+        startWaiting(s);
+      }
+    }
+    // Faults take effect before arrivals and completions at the same timestamp.
+    for(const s of states.values()){
+      const p=s.p;
+      if(!p.fault||p.fault==='off')continue;
+      at(p.at*1000,()=>{
+        if(p.fault==='slow'){s.slowed=true;return;}
+        s.stopped=p.fault==='all';
+        s.downIndex=p.fault==='one'?s.instances.findLastIndex(r=>r.up):-1;
+        if(p.fault==='one'&&s.downIndex<0)s.downIndex=0;
+        hw.refresh([s],'crash');
+      });
+      at((p.at+p.down)*1000,()=>{
+        s.stopped=false;s.downIndex=-1;s.slowed=false;
+        hw.refresh([s],null);
+      });
+    }
+    hw.start();
+    function launch(s) {
+      const begin=now;
+      assert(++sent<=limits.arrivals,tooLarge);
+      countIn(s);s.served++;second.sent++;
+      openPeak=Math.max(openPeak,sent-ok-failed);
+      let trace;
+      if(second.sent<=sampleLimit) {
+        trace={id:sent,source:s.n.id,begin,spans:[],end:stop,result:null};
+        samples[Math.floor(now/1000)].push(trace);
+      }
+      const lead=L.inputDelay(s.n,s.t);
+      const send=()=>route(s,L.inputKB(s.n,s.t),success=>{
+        if(trace){trace.end=now;trace.result=success;}
+        lastSeen=now;
+        if(success) {
+          ok++;second.ok++;latencies.push(now-begin);current.push(now-begin);
+        } else {failed++;second.failed++;}
+      },trace);
+      if(lead)at(now+lead,send);else send();
+    }
+    // Arrival streams are independent of all service-time and routing draws.
+    // Round each global trace bucket once. Give spare arrivals to the sources
+    // with the largest cumulative deficit so tiny rates do not vanish.
+    let carry=0;
+    const deficit=g.roots.map(()=>0);
+    const quotas=a.offered.map(value=>{
+      const exact=value*base/a.base+carry;
+      const count=Math.floor(exact+1e-9);
+      carry=exact-count;
+      let spare=count;
+      const assigned=g.roots.map((n,i)=>{
+        const share=count*n.p.rps/a.base,whole=Math.floor(share);
+        deficit[i]+=share-whole;spare-=whole;
+        return whole;
+      });
+      const ranked=g.roots.map((_,i)=>i).sort((x,y)=>deficit[y]-deficit[x]);
+      for (let i=0;i<spare;i++) {assigned[ranked[i]]++;deficit[ranked[i]]--;}
+      return assigned;
+    });
+    for (const [sourceIndex,n] of g.roots.entries()) {
+      const s=states.get(n.id),rng=random(f.seed,'arrive'+n.id);
+      const share=n.p.rps/a.base;
+      for (let i=0;i<f.seconds;i++) {
+        const r=a.offered[i]*share*base/a.base;
+        if(!r) continue;
+        const count=quotas[i][sourceIndex];
+        at(i*1000,()=>{
+          if(f.arrival==='fixed') {
+            // Stream events instead of filling the calendar a second in advance.
+            let index=0;
+            const tick=()=>{launch(s);if(++index<count)at(i*1000+(index+.5)*1000/count,tick);};
+            if(count) at(i*1000+500/count,tick);
+          } else {
+            const schedule=()=>{
+              const when=now-1000*Math.log(1-rng())/r;
+              if(when<(i+1)*1000) at(when,()=>{launch(s);schedule();});
+            };
+            schedule();
+          }
+        });
+      }
+    }
+    let boundary=1000;
+    while(cal.heap.length) {
+      const event=cal.pop();
+      if(event.t>=1000*f.seconds&&sent===ok+failed&&!background.pending&&!liveCalls)break;
+      while(boundary<=event.t) {now=boundary;snapshot();boundary+=1000;}
+      now=event.t;event.fn();
+    }
+    // A timed-out caller can leave an independent child executing. Keep
+    // observing its machine and the child, without counting a second reply.
+    const open=sent-ok-failed;
+    const observedMs=Math.max(f.seconds*1000,(open||background.pending||liveCalls)?stop:lastSeen,
+      background.last,lastCall);
+    while(boundary<=f.seconds*1000||(boundary<=stop&&(open||background.pending||liveCalls||
+      Math.max(lastSeen,background.last,lastCall)>=boundary-1000))) {
+      now=boundary;snapshot();boundary+=1000;
+    }
+    const nodes={};
+    for (const [id,s] of states) {
+      const {arrived,served,started,faults,hits,filtered,reads,writes,scans,published,acked,retried,exhausted,
+        peakWait,peakBuffer,peakUsage,depth,inflight,lastClear,timeline}=s;
+      nodes[id]={arrived,served,started,faults,hits,filtered,reads,writes,scans,published,acked,retried,exhausted,
+        dropped:Object.values(faults).reduce((sum,n)=>sum+n,0),peakWait,peakBuffer,peakUsage,depth,inflight,lastClear,timeline,
+        meanWait:started?s.waitTime/started:0,meanService:served?s.serviceTime/served:0,usage:s.slotTime?s.loadTime/s.slotTime:0,
+        queued:s.waiting.size,windows:s.windows.size,busy:s.active.size};
+    }
+    const links={};
+    for(const [id,w] of wires){
+      for(const frame of w.frames)observeLink(w,frame,observedMs);
+      links[id]={count:w.count,bytes:w.bytes,interrupted:w.interrupted,
+        meanWait:w.count?w.wait/w.count:0,peak:w.peak,transmit:w.transmit};
+    }
+    latencies.sort((x,y)=>x-y);
+    const finished=timeline.slice(0,f.seconds).reduce((sum,i)=>sum+i.ok,0);
+    assert(open>=0,'入口请求计数不守恒');
+    const traces=samples.map(batch=>{
+      const ok=batch.filter(t=>t.result===true).sort((x,y)=>(x.end-x.begin)-(y.end-y.begin));
+      return Object.fromEntries(Object.entries({slow:ok.at(-1),fast:ok[0],failed:batch.find(t=>t.result===false),
+        open:batch.find(t=>t.result===null),scan:batch.find(t=>t.spans.some(v=>v.action==='全表扫描'))}).filter(([,t])=>t));
+    });
+    assert(background.published===background.acked+background.failed+background.pending,'后台消息计数不守恒');
+    if(background.published)background.loss=(background.failed+background.pending)*100/background.published;
+    const resources=hw.report(observedMs);
+    const deadline=(d.goals||L.goalDefaults).p95;
+    const timely=latencies.reduce((v,ms)=>v+(ms<=deadline?1:0),0);
+    return {sent,ok,failed,open,openPeak,finished,timely,deadline,observedMs,throughput:finished/f.seconds,traces,sampleLimit,stop,background,resources,
+      loss:sent?(failed+open)*100/sent:0,failRate:sent?failed*100/sent:0,
+      p50:quantile(latencies,.5),p95:quantile(latencies,.95),p99:quantile(latencies,.99),
+      lastSeen,drainMs:open?null:Math.max(0,lastSeen-1000*f.seconds),timeline,nodes,links};
+  }
+  function sweep(input,settings,report=()=>{}) {
+    const d=L.validate(input),{budget,loss,period,repeats=1,slo=0}=settings;
+    assert(Number.isFinite(slo)&&slo>=0&&slo<=100,'按时成功比例应在 0 到 100 之间。');
+    assert(Number.isInteger(period)&&[1,3,5].includes(repeats),'请使用整数秒和 1、3 或 5 轮复测。');
+    for (const [key,value] of Object.entries({budget,loss,period})) {
+      const [lo,hi]=L.ranges[key];
+      assert(Number.isFinite(value)&&value>=lo&&value<=hi,'压测目标超出范围');
+    }
+    const issues=L.preflight(d);assert(!issues.length,issues[0]);
+    d.goals={...(d.goals||L.goalDefaults),p95:budget};
+    d.flow={...d.flow,mode:'steady',seconds:period,drain:Math.min(300,Math.max(5,Math.ceil(budget/1000)+1))};
+    for (const n of d.nodes) if(!isSource(n)) n.p.fault='off';
+    for (const h of d.hosts||[]) h.down=0;
+    const a=L.analyze(d);
+    const perRoot=[...a.links.values()].reduce((total,e)=>total+e.ratio,0);
+    const maxRate=Math.max(1,Math.floor(Math.min(500000,1250000/Math.max(1,perRoot))/period));
+    let high=Math.max(1,Math.min(maxRate,Math.ceil(a.bottleneck.cap*1.25))),low=0;
+    const records=[],startSeed=d.flow.seed;
+    const seeds=Array.from({length:repeats},(_,i)=>1+(startSeed-1+i)%L.ranges.seed[1]);
+    function probe(rate) {
+      const over=rate>a.bottleneck.cap+1e-9;
+      const runs=seeds.map(seed=>{
+        d.flow.seed=seed;
+        const {sent,ok,failed,open,p95,timely,throughput,loss:bad,timeline,background}=simulate(d,{rate});
+        const onTime=sent?timely*100/sent:0;
+        return {seed,sent,failed,open,endOpen:timeline[period-1].open,p95,throughput,loss:bad,onTime,
+          backgroundLoss:background.loss,pass:!over&&ok>0&&p95<=budget&&bad<=loss&&background.loss<=loss&&onTime>=slo};
+      });
+      const sum=k=>runs.reduce((s,r)=>s+r[k],0),max=k=>Math.max(...runs.map(r=>r[k]));
+      const pass=runs.every(r=>r.pass);
+      const row={rate,sent:sum('sent'),failed:sum('failed'),open:sum('open'),endOpen:max('endOpen'),
+        p95:runs.some(r=>r.p95==null)?null:max('p95'),throughput:sum('throughput')/repeats,
+        loss:max('loss'),onTime:Math.min(...runs.map(r=>r.onTime)),backgroundLoss:max('backgroundLoss'),over,pass,runs};
+      records.push(row);report(row);
+      return pass;
+    }
+    while(probe(high)) {
+      low=high;
+      if (high===maxRate) break;
+      high=Math.min(high*2,maxRate);
+    }
+    // Finite-duration, bounded search. Noise or non-monotone SLOs can produce
+    // isolated passes, so report actual probes and the remaining uncertainty.
+    for(let k=0;k<10&&high-low>1;k++) {
+      const mid=Math.floor((high+low)/2);
+      if(probe(mid)) low=mid;else high=mid;
+    }
+    if(!low&&high>1) {if(probe(1))low=1;else high=1;}
+    return {records,low,high,limited:low===maxRate,maxRate,settings,seeds};
+  }
+  function execute(op,d,settings,report) {
+    if(op==='sweep')return sweep(d,settings,report);
+    if(op==='compare')return L.compare(d,settings,report);
+    if(op==='technologies')return L.benchPair(d,settings);
+    return simulate(d);
+  }
+  Object.assign(L,{simulate,sweep,execute});
+  if (typeof document!=='undefined') L.workerURL=document.currentScript?.src;
+  else if(typeof self!=='undefined'&&self.postMessage) self.onmessage=event=>{
+    const {op,design,settings}=event.data;
+    try {
+      const result=execute(op,design,settings,probe=>self.postMessage({probe}));
+      self.postMessage({result});
+    } catch(e) {self.postMessage({error:e.message});}
+  };
+})();

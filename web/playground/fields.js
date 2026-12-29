@@ -9,7 +9,8 @@ function drawPalette() {
     num+=list.length;
     return `<details data-kind="${family}" ${(search||openGroups.has(family))?'open':''}>
       <summary>${icon('next')}${name}<small>${list.length}</small></summary>
-      ${list.map(c=>`<button draggable="true" class="part" data-type="${c.type}" title="${c.detail} · 点击或拖入画布">${emblem(c.type)}<span>${c.title}</span><i class="grip"></i></button>`).join('')}
+      ${list.map(c=>`<div class="part-row"><button draggable="true" class="part" data-type="${c.type}" title="${c.detail} · 点击或拖入画布">${emblem(c.type)}<span>${c.title}</span></button>
+        <button class="plain part-preview" data-tech="${c.type}" aria-label="预览与对比 ${esc(c.title)}" title="预览与同类对比">${icon('info')}</button></div>`).join('')}
     </details>`;
   }).join('')||(`<p class="empty-filter">没有匹配的组件<br><button data-action="clear-filter">清空搜索</button></p>`);
   $('#component-count').textContent=num;
@@ -76,10 +77,10 @@ function database(n) {
       '点查比例自动补足至 100%，其余按当前请求组合抽样。'))+
     moreFields('query','查询开销与数据量',
       number(id,'ms','单次点查','ms')+number(id,'writeMs','单次写入','ms')+
-      number(id,'rows','扫描行数','行')+number(id,'rowBytes','每行读取','B')+
+      number(id,'rows','扫描行数','行')+(n.type==='dynamo'?'':number(id,'rowBytes','每行读取','B'))+
       number(id,'readMB','单实例带宽','MiB/s')+number(id,'scanMs','实测扫描均值','ms')+
       tip('扫描均值填 0，按点查开销与扫描字节数估算。填入实测值后取代带宽模型。')+
-      (n.type==='sqlite'?number(id,'hot','写入串行比例','%')+tip('单库写入应为 100%。改成其他值或增加并发用于假设实验。'):
+      (n.type==='sqlite'?tip('模型假设共享同一个 SQLite 文件，所有写入均串行。'):
         number(id,'hot','写入中争用同一键','%')+tip('争用同一记录的写入串行执行。普通点查不参与这个锁。')));
 }
 function faultHint(p) {
@@ -120,17 +121,26 @@ function sourceFields(n) {
 function nodeFields(n) {
   const p=n.p,id=n.id,kind=L.familyOf(n);
   const variants=Object.fromEntries(Object.values(L.catalog).filter(c=>c.family===kind).map(c=>[c.type,c.title]));
-  let body=headerFor(n);
-  if(L.isSource(n))return body+sourceFields(n)+outputSettings(n);
+  const c=analysis.plan.nodes.get(id);
+  let body=headerFor(n)+selectionActions(n);
+  if(L.isSource(n))return body+sourceFields(n)+tuneFields(n)+outputSettings(n);
   let basic='';
   if(Object.keys(variants).length>1)basic+=selectOpt(id,'type','技术选型',variants,n.type);
   if(p.job)basic+=selectOpt(id,'job','业务预设',L.jobs);
-  basic+=pair(number(id,'copies','实例数','',{step:true}),number(id,'lanes','单实例并发','',{step:true}));
+  const cpuManaged=['run','lambda'].includes(c.type);
+  if(c.dynamic){
+    basic+=`<button class="row-link plain" data-place="${id}">${icon('layers')}${L.platforms[c.type][0]} · ${c.initial}–${c.max} 实例 ${icon('next')}</button>`;
+    if(c.type!=='lambda')basic+=number(id,'lanes','应用并发','',{step:true});
+    else basic+=tip('一个执行环境同时处理一次同步调用。可在部署中修改预热、扩容与内存。');
+  }else{
+    const lane=n.type==='redis'?tip('单线程执行命令，每实例 1 槽。连接另计。'):number(id,'lanes','单实例并发','',{step:true});
+    basic+=pair(number(id,'copies',c.managed?'逻辑分片数':'实例数','',{step:true}),lane);
+  }
   if(kind!=='db')basic+=number(id,'ms',kind==='broker'?'发布处理均值':kind==='store'?'固定开销':'平均处理耗时','ms');
   body+=section(trialLink('基础配置'),basic+'<div id="service-estimate">'+smallEstimate(n)+'</div>');
   if(kind==='db')body+=database(n);
   if(kind==='cache')body+=section('缓存行为',number(id,'hit','命中率','%',{bar:100})+
-    tip('命中即返回，只有未命中才调用下游。固定命中率不模拟逐键过期。'));
+    tip('命中即返回，未命中才调用下游。容量、条目大小和绕过比例可能降低有效命中率。'));
   if(kind==='broker')body+=section('投递与确认',
     `<label class="toggle-line"><input type="checkbox" ${dataField(id,'early')} ${p.early?'checked':''}>入队成功就返回上游</label>`+
     tip(p.early?'入口响应不再等待本队列的消费者。报告中请同时看后台未确认和重试耗尽。':'入口响应会等待本队列的消费结果，包含排队和重试。')+
@@ -142,14 +152,14 @@ function nodeFields(n) {
     tip('直接下游不可用时暂停投递。分流时只选在线且权重大于零的消费者。重试可能重复执行。'));
   if(kind==='stream')body+=section('流式计算',number(id,'keep','输出比例','%',{bar:100})+
     number(id,'windowMs','窗口长度','ms')+tip('过滤掉的事件视为处理完成。窗口为 0 时立即发出，否则在下一个窗口边界集中发出。'));
-  if(kind==='app')body+=section('执行方式',`<label class="toggle-line"><input type="checkbox" ${dataField(id,'hold')} ${p.hold?'checked':''}>等待下游时占用并发槽</label>`+
-    tip('关闭时本地处理完就释放并发槽。入口响应仍会等待需要确认的下游。')+
-    (n.type==='lambda'?number(id,'cold','冷启动比例','%')+number(id,'coldMs','冷启动开销','ms'):''));
+  if(kind==='app'&&cpuManaged)body+=section('执行方式',tip('托管请求在等待下游时仍占用一个并发槽，启动耗时与超时由部署环境控制。'));
+  else if(kind==='app')body+=section('执行方式',`<label class="toggle-line"><input type="checkbox" ${dataField(id,'hold')} ${p.hold?'checked':''}>等待下游时占用并发槽</label>`+
+    tip('关闭时本地处理完就释放并发槽。入口响应仍会等待需要确认的下游。'));
   if(kind==='edge')body+=section('入口保护',number(id,'limit','整组每秒放行','次')+tip('0 为不限速。到达整秒时额度刷新，超额立即拒绝。'));
   if(kind==='store'||n.type==='click')body+=section('存储开销',(n.type==='click'?number(id,'rows','扫描行数','行')+number(id,'rowBytes','每行读取','B'):'')+
     number(id,'readMB','单实例带宽','MiB/s')+tip(n.type==='click'?'每行只统计查询读取的列。':'本次操作的数据量由上游传入，用文件大小模拟完整读写。'));
   if(p.units)body+=section('查询开销',number(id,'units','单次查询工作量','倍')+tip('总耗时按工作量线性放大，多分片检索可另建并行分支。'));
-  return body+faults(n)+moreFields('common','排队与波动',number(id,'queue','等待上限','条')+
+  return body+tuneFields(n)+faults(n)+moreFields('common','排队与波动',number(id,'queue','等待上限','条')+
     number(id,'cv','耗时变异系数','%')+number(id,'error','处理错误率','%')+
     tip('等待上限是整组共享队列，设为 0 表示无空闲槽就拒绝。变异系数是标准差与平均值之比。'))+outputSettings(n);
 }
@@ -210,12 +220,8 @@ function renderFields(reset=false) {
   fields.dataset.key=key;
 }
 function replaceType(d,id,type) {
-  const idx=d.nodes.findIndex(n=>n.id===id),old=d.nodes[idx],base=L.defaults(type),was=L.defaults(old.type);
-  // Keep deliberate overrides if the new technology exposes the same parameter.
-  for(const key of Object.keys(base)) if(key in was&&old.p[key]!==was[key])base[key]=old.p[key];
-  if(base.write+base.scan>100){base.write=old.p.write;base.scan=old.p.scan;}
-  const name=old.name===L.catalog[old.type].title?'':old.name;
-  d.nodes[idx]=L.makeNode(id,type,old.x,old.y,name,base);
+  const before=getNode(id),next=L.substitute(d,id,type);
+  if(before?.on?.length&&!next.on?.length)toast('目标技术与原部署不兼容，已使用默认环境。');
 }
 function setFlowMode(f,mode) {
   f.mode=mode;

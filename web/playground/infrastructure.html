@@ -1,0 +1,58 @@
+<section id="infrastructure">
+<h2>选技术时，先决定什么不能牺牲</h2>
+<p>通知接口已返回成功，消息还要等多久才处理完？<a href="system-design-lab.html?example=queueScale&amp;view=overview&amp;lens=business">打开队列驱动扩容</a>，到「部署」找到消费节点池，点「参数对比」，把采样间隔设为 4 和 30 秒。两次入口 P95 都约为 1.22 ms，后台峰值却从 529 条增加到 8,252 条，最慢确认从约 5.5 秒延长到 31.5 秒。两轮最终都确认了 9,479 条消息。入口的成功只表示消息已入队。示例从每秒 90 条升到 630 条，随机种子为 42。</p>
+<ol>
+<li><strong>定目标。</strong>在「总览」设响应时限、最低成功比例和按时成功比例，还可要求同键顺序、跨主机容灾、已确认写入持久或读取最新提交。诊断能识别一部分冲突。没有触发告警时，仍须核实具体访问方式、事务边界和故障切换。</li>
+<li><strong>换技术。</strong>点组件右侧的 ⓘ 预览，或从已放置节点点「选型对比」。看访问方式、保证、运维与资源差异。在「参数差异」分别改两列，再切到「性能试跑」。选择画布节点时保留输入和共用的工作负载，独立样例用 12 秒等间隔输入。点「应用」替换画布节点，独立样例的「添加」会新建组件。更换技术时保留能对应的手动设置，专属字段会变化。转为供应商托管后解除原有主机绑定。</li>
+<li><strong>控制变量。</strong>固定一份基线，保持到达曲线、业务量、硬件和成功定义一致。用「参数对比」逐项试。入口请求数、成功比例、后台确认、故障后的恢复必须一起看。服务的线程数不等于硬件核数，存储服务的实例数也不自动表示相同数据有多少份副本。</li>
+</ol>
+<h3>为什么两个关系库的默认结果可能一样？</h3>
+<p>先试<a href="system-design-lab.html?example=shop&amp;compare=mysql,postgres&amp;trial=matched">点查同样的 128 MiB 热数据</a>。两边都是 32 MiB 缓冲，平均每次需要读 0.75 页。一万次点查提交给磁盘的读量分别约为 117.19 和 58.59 MiB，却可能用时相同。两种页的读时间都受每秒 3,000 次 I/O 限制。若想观察字节数对延迟的影响，先把画布上的数据库绑到低带宽主机。再进入技术对比，在「试跑位置」选择这个节点，点「比较同一组点查」。直达练习默认在独立样例中运行。</p>
+<p>打开<a href="system-design-lab.html?example=shop&amp;compare=mysql,postgres">同一商品查询的 MySQL 与 PostgreSQL 比较</a>。两个库采用相同的点查、写入与扫描成本假设，访问路径也相同。缺少同一业务的实测时，实验室不会用产品名给其中一方额外加速。</p>
+<ul>
+<li>如果一条业务查询需要排序，给 PostgreSQL 一列填 10 MiB 排序量和 4 MiB 的 <a href="https://www.postgresql.org/docs/18/runtime-config-resource.html">work_mem</a>。模型只放一个排序算子，取 4 MiB 内存，剩余 6 MiB 写临时文件再读回。提高到 10 MiB 后，临时读写消失，4 个并发排序却可能多占 24 MiB。只改这一列演示排序成本，不能由此推断两种数据库谁跑同一条 SQL 更快。</li>
+<li>给两列都填点查热数据量。模型假设访问均匀，一次点查最多读一页，未命中比例为 1 减缓冲池覆盖率，最低为 0。按<a href="https://dev.mysql.com/doc/refman/8.4/en/innodb-file-space.html">InnoDB 通常的 16 KiB</a>与<a href="https://www.postgresql.org/docs/current/storage-page-layout.html">PostgreSQL 通常的 8 KiB</a>估算期望读量与 IOPS。页缓存、索引层数与热点分布会改变实际结果。填 0 关闭附加估算，避免把实测中的磁盘延迟再加一次。</li>
+<li>「性能试跑」下方提供 <a href="https://github.com/ClickHouse/ClickBench/tree/37002d73d6697a3d5afd8eb4c341b93103ba1710">ClickBench 公开记录</a>。2022 年 7 月 1 日的两组单机同规格分析查询均列出三轮原始耗时。可追到查询与结果文件。它们只用于阅读真实压测数据，不进入模拟公式。</li>
+</ul>
+<h3 id="hardware">主机如何影响组件？</h3>
+<p>在<a href="system-design-lab.html?example=shared&amp;view=deploy">混部与故障域</a>中，订单 API、RabbitMQ、订单库共享一台机器。第 13 秒整机中断 3 秒。先看哪些请求被打断，再把订单库拖回默认部署。只加一个同机副本能否隔离这次故障？查看「资源明细」可切换具体主机，区分所有实例的累计时间、单机峰值与某一秒的状态。</p>
+<p>自建环境的快捷配置取自 <a href="https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html">M7i 主机基准规格</a>和 <a href="https://docs.aws.amazon.com/ebs/latest/userguide/general-purpose.html">EBS gp3 基准卷</a>。2、4、8 vCPU分别配 8、16、32 GiB 内存，网卡按约 781、1,562、3,125 Mbit/s。单卷 3,000 IOPS、125 MiB/s，最小的示例机型还受 650 Mbit/s 基准存储带宽制约，取约 77.49 MiB/s。不含突发额度。卷容量、系统预留、句柄预算和重启时间均为场景输入。</p>
+<p>未指定环境时，一个常规实例独占一台逻辑主机。初始核数按有效并行槽、分片和 CPU 占比估算。内存从 1 GiB 或组件预算起点逐步增加，直至装得下已填常驻项和满槽工作集。网络按相邻连线与读量估计，磁盘取实例带宽与参考卷基准的较大值。这样可以先观察业务路径，再换成明确配置的主机做公平比较。自动主机是教学预算，改变并发或内存参数可能同时改变其规格。流量源在外部，CDN、DynamoDB、SQS、Pub/Sub 和 S3 按托管服务计算，界面上的逻辑分片仅用于模拟客户端并行通道。</p>
+<div class="scroll"><table>
+<thead><tr><th>资源</th><th>如何消耗及争用</th><th>超限与诊断</th></tr></thead>
+<tbody>
+<tr><td>CPU</td><td>本地耗时乘 CPU 占比为单次 CPU 工作，未校准按 100% 上界。每核先到先服务，额外线程等待。分片检索可并行占用多个核心，1.8 vCPU 用一个完整槽和一个 0.8 速率的槽近似。</td><td>拥塞会拉长尾延迟，队列满时才拒绝。没有固定倍数降速。未模拟操作系统抢占、缓存失效、超线程或 NUMA。</td></tr>
+<tr><td>内存</td><td>预留、进程、缓存、堆、输入副本、额外工作集、等待区和窗口数据分别累计。应用没有统一的常驻量，额外常驻填 0 表示未校准。按分配瞬间记峰，逐秒图展示秒末占用。</td><td>先检查再分配。启动需求超限会阻止上线，运行时自建主机超限按整机停机处理，到时尝试恢复。Pod 和托管环境只重启超限实例。<a href="https://docs.kernel.org/admin-guide/sysctl/vm.html#panic-on-oom">Linux 默认通常终止进程</a>，整机停机是这项实验的故障假设。</td></tr>
+<tr><td>磁盘空间</td><td>已有表、额外索引与日志、临时文件和新增对象占用空间。Kafka 即使消费完成也保留日志，按秒清理。RabbitMQ 确认或耗尽重试后释放消息。MinIO 写入按总分片数除以数据分片数放大。</td><td>空间不足会阻止启动或拒绝新操作。普通数据库写按更新原记录模拟，不累计无限增长的数据文件。压缩、清理滞后、后台合并和文件系统元数据须另测。</td></tr>
+<tr><td>吞吐与 IOPS</td><td>每台主机的磁盘时间取字节数除以带宽、操作数除以 IOPS 两者中的较大值。实例自身可再限速。扫描和额外磁盘访问计入关键路径，已含提交的写入允许与磁盘占用重叠。</td><td>大扫描受带宽影响，小随机读常先耗尽 IOPS。图表展示忙碌时间。固定数据量时，增加主机内存只有改变缓存覆盖或临时文件读写才会释放磁盘压力。</td></tr>
+<tr><td>网络与连接</td><td>每条边有传输预算，跨机还需发送端和接收端网卡。网卡分方向共享，同机调用跳过物理网卡。长连接单独记常驻缓冲与句柄，活动操作另占一个，负载均衡占两个。</td><td>按最慢速率限制发送，忙时等待。网卡完成收发前遇到主机停机，传输立即中断。网卡已完成的包可在传播延迟之后送达。句柄不足拒绝调用。只计已指定方向的流量，不估返回体、TCP 拥塞、跨区重传与 NAT 端口。</td></tr>
+</tbody></table></div>
+<p>这些规则参考 <a href="https://www.kernel.org/doc/html/latest/admin-guide/cgroup-v2.html">Linux cgroup v2</a> 和 <a href="https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/">Kubernetes 的 CPU 与内存限制</a>。运行中部分超限会与排队、重试相互放大。诊断用 90% 峰值作为提示线，不把它当作服务的安全阈值。</p>
+<h3>常驻量从哪里来？</h3>
+<p>部分进程可以从发行配置开始预算。例如 <a href="https://github.com/apache/kafka/blob/4.2/bin/kafka-server-start.sh">Kafka 4.2 启动脚本</a>默认 1 GiB 堆，<a href="https://kafka.apache.org/42/operations/hardware-and-os/">活跃页缓存</a>按约 30 秒的写入量作提醒。<a href="https://github.com/apache/flink/blob/release-2.1/flink-dist/src/main/resources/config.yaml">Flink 2.1 示例配置</a>给 TaskManager 进程 1,728 MiB。各项可能是配置上限、建议值或参考实例，实际 RSS 与它们不一定相同。</p>
+<p>应用处理器的 45 MiB 来自<a href="https://github.com/2855239858/myNotes/blob/main/tests/measure_service.cjs">本仓库的 Node.js 小实验</a>。Windows x64、Node.js 24.22.3，处理一个 929 B 的订单 JSON，预热 50,000 次，再测 5 轮、每轮 100,000 次。<a href="https://github.com/2855239858/myNotes/blob/main/web/playground/service-sample.json">各轮结果</a>的 RSS 约为 44.08 至 44.14 MiB，取整后只作为进程样本。解析与汇总的 CPU 均值为每次 3.13 至 4.06 µs，不能用作远程请求、转码或自有服务的耗时。</p>
+<h3 id="scaling">部署策略与扩缩延迟</h3>
+<p>拓扑表示谁调用谁，部署表示代码在哪里执行。选择组件可以多选固定主机组，优先跨组轮流放置。两个实例在一台机器上只能分担工作，无法抵御这台机器停机。画布把实例和主机分成两种图标，最多重叠三层，异构主机用不同颜色。弹性组件由策略控制实例数，汇总看峰值，回放看每秒末在线数。云函数和托管容器不会虚构底层物理主机数量。</p>
+<div class="scroll"><table>
+<thead><tr><th>策略</th><th>实验中的调度规则</th><th>要核对的取舍</th></tr></thead>
+<tbody>
+<tr><td><a href="https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/">Kubernetes HPA</a></td><td>允许应用与接入组件。采样期内总 CPU 用量折算为核数，除以单 Pod 请求核数与目标利用率的乘积，向上取整。起始采样间隔 15 秒，容差 10%，缩容等待 300 秒。</td><td>至少一份常驻。实验令请求等于上限，先给常驻 Pod 排位置，再轮流划分可扩容槽。扩容上限还要扣除同机常驻开销。其他服务同时扩容时，磁盘和句柄可能先耗尽。节点池不会自动加机器。真实调度与缩容稳定窗口更复杂。</td></tr>
+<tr><td><a href="https://keda.sh/docs/2.18/reference/scaledobject-spec/">KEDA</a></td><td>应用要直接连接在队列之后。参考 <a href="https://keda.sh/docs/2.18/scalers/rabbitmq-queue/">RabbitMQ 管理接口的 QueueLength</a>，采用 HTTP 口径，将待投递与已投递未确认的总数除以每 Pod 目标量向上取整，也考虑已经在处理的任务。轮询初值 30 秒。</td><td>可从零启动。示例把激活与 HPA 采样合并，其他队列也按等价深度建模，不复刻每个 scaler 的偏移量与分区约束。实际 KEDA 冷却时间主要影响缩到零。</td></tr>
+<tr><td><a href="https://docs.cloud.google.com/run/docs/about-instance-autoscaling">Cloud Run</a></td><td>应用按请求驱动。取 CPU 与并发需要的较大副本数，目标初值 60%。使用<a href="https://docs.cloud.google.com/run/docs/configuring/services/cpu">整核组合</a>和<a href="https://docs.cloud.google.com/run/docs/configuring/services/memory-limits">第二代内存范围</a>。并发取应用和平台上限的较小值。</td><td>请求可能从零唤起容器。实验按瞬时排队和短周期 CPU 扩缩，未复现真实的多窗口算法。<a href="https://docs.cloud.google.com/run/docs/configuring/request-timeout">超时</a>从到达起算。实验释放本地调用，发出的子任务仍可能继续。</td></tr>
+<tr><td><a href="https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html">AWS Lambda</a></td><td>应用按普通同步事件函数执行。每环境一次处理一个请求。内存 128 至 10,240 MiB，按 1,769 MiB 约等于一个 vCPU 折算份额。请求体按 6 MiB 限制，同步请求率上界取并发额度的 10 倍。</td><td><a href="https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html">初始化</a>和<a href="https://docs.aws.amazon.com/lambda/latest/dg/configuration-timeout.html">执行超时</a>分开。单线程不因超过一个核自动变快。预热可减少等待，但会提高驻留成本。队列推送也简化成一次同步调用，不覆盖原生事件映射、批处理、流式响应与异步重试配额。</td></tr>
+</tbody></table></div>
+<p>试试<a href="system-design-lab.html?example=elastic&amp;view=overview">容器扩容</a>。HPA 希望有 6 个 Pod，两个双核节点最多只能容纳 4 个各请求一核的 Pod。再看<a href="system-design-lab.html?example=functions&amp;view=deploy">从零启动</a>，把生成缩略图的服务移入另一种托管环境。示例压缩了等待时间以便观察变化。填写冷启动耗时、缩容等待、应用维持的连接数时，应使用自己的启动跟踪和负载测试。</p>
+<p>可选平台只覆盖这里能解释的部署方式。长期存储和消息代理可放在固定主机上。生产系统也能用 StatefulSet 等方式部署有状态服务，本实验没有实现数据迁移、卷绑定、跨区副本和有序滚动更新，故没有开放这种组合。</p>
+<h3>如何判断数据可靠性？</h3>
+<p>在<a href="system-design-lab.html?example=order&amp;compare=kafka,rabbit&amp;trial=matched">三副本消息对比</a>里，两种消息代理都发出三份写入。消费者确认全部消息后，Kafka 还要为日志保留空间，RabbitMQ 的队列存储会释放。两者都未模拟后台批量回收的实际时机。</p>
+<ul>
+<li>MySQL 与 PostgreSQL 可以选择是否等待本地提交。异步有已确认写入仍可能丢失的窗口，风险计入诊断，不凭空生成丢失记录数。MongoDB 仅模拟全票数据成员，按失去多数立即无法维持可写主节点处理。Cassandra 用可用副本数检查 ONE、QUORUM、ALL，读写集合相交只是一项检查。</li>
+<li>Kafka、仲裁队列以及带复制因子的数据库，依次在存活实例上布置一条记录的副本。跨机写额外占用网络与磁盘，副本在确认前失效时重新检查门槛。<a href="https://kafka.apache.org/42/configuration/topic-configs/">Kafka 的 min ISR 是写入门槛</a>，acks=all 等待当时同步集合的确认。这里以活着的副本近似同步集合，未模拟日志截断与重新追赶。</li>
+<li>DynamoDB 的<a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Scan.html">扫描请求可分页读取</a>。实验将一次全表扫描所需的读单位在同一秒内一次扣完。超过单秒读预算时，整次扫描被拒绝。分段、跨秒读取时的容量与延迟需要另测。</li>
+<li>SQS FIFO 按非高吞吐、单条请求估算，消息组和 Pub/Sub 有序键限制投递并行度。每条队列只跟踪总量，未逐键排程。不能从延迟曲线推断恰好一次、全局顺序或故障下绝不丢数据。</li>
+</ul>
+<h3>怎样看总览？</h3>
+<p><strong>架构。</strong>先看谁超限，再定位机器与同机组件。一个业务请求可能触发多个失败，不能把节点失败数加成入口失败数。资源计时是各任务时间之和。每次运行展示前 300 个调度与故障事件。总机器与托管环境候选超过 512 个时，保留峰值，省略逐秒主机明细。</p>
+<p><strong>用户。</strong>按时成功比例等于时限内成功的入口数除以全部发出量。P95 只统计成功样本。以上游已经返回、下游仍在执行为例，入口已经有最终结果，后续工作仍可能消耗机器并进入观察时段。</p>
+<p><strong>业务。</strong>待核实价值等于失败与截止未完成的请求数乘以每笔价值，每次入口按一笔独立业务估算。成本只累计填写过的价格。固定主机按整个观察时长计费，混部主机只计一次。托管环境用各实例在线时间与发起执行的调用量估算，未包括初始化费用、空闲折扣、网络和托管数据产品费用。预算、价值与单价默认为空缺。</p>
+</section>

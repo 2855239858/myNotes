@@ -2,6 +2,10 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 require('../web/playground/model.js');
+require('../web/playground/traits.js');
+require('../web/playground/deployment.js');
+require('../web/playground/hardware.js');
+require('../web/playground/decisions.js');
 require('../web/playground/activities.js');
 require('../web/playground/experiments.js');
 require('../web/playground/engine.js');

@@ -152,7 +152,9 @@
         chain(http(25,2048),node('s3',1),a);
         return change(a,{lanes:10},'转码并发增加到 10');
       case 40:
+        d.hosts=[L.host('h1','lambda','事件函数',{max:80})];
         a=node('rabbit',1,0,{consumers:2,prefetch:1});chain(event(520),a,node('lambda',2,0,{ms:5}));
+        d.nodes.at(-1).on=['h1'];
         return change(a,{prefetch:5},'每个消费者预取 5 条');
     }
   }

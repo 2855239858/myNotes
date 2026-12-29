@@ -28,10 +28,10 @@
   add('iot','source','IoT 传感器','radio','blue','设备定期上报读数',{rps:400,kb:0.25,data:'设备读数'},'sensor MQTT');
   add('lb','edge','负载均衡','route','teal','按权重选择一个下游',{ms:0.25,lanes:16,policy:'split'},'load balancer Nginx HAProxy');
   add('gateway','edge','API 网关','shield','teal','鉴权、转发与入口限速',{ms:0.6,lanes:16,limit:8000},'gateway proxy');
-  add('socket','edge','WebSocket','radio','teal','按消息计费的长连接网关',{ms:0.45,lanes:12},'实时 chat');
+  add('socket','edge','WebSocket','radio','teal','双向收发消息的长连接网关',{ms:0.45,lanes:12},'实时 chat');
   add('service','app','自定义服务','code','violet','编排、查询或自定义业务',{job:'query',copies:2,lanes:10},'service software 业务 API 微服务');
   add('worker','app','后台 Worker','cpu','violet','消费消息，执行后台任务',{job:'convert',lanes:8},'consumer 异步 消费者');
-  add('lambda','app','云函数','lambda','orange','有限并发的无状态函数',{job:'convert',lanes:20,cold:2,coldMs:80},'Lambda serverless');
+  add('lambda','app','函数处理器','lambda','orange','事件处理 · 可部署为云函数',{job:'convert',lanes:1},'Lambda serverless 云函数');
   add('redis','cache','Redis','redis','coral','命中直接返回，未命中回源',{ms:0.15,lanes:4,hit:80},'key value KV');
   add('memcached','cache','Memcached','layers','teal','内存键值缓存',{ms:0.15,lanes:4,hit:75});
   add('cdn','cache','CDN','cloud','blue','边缘命中与分层回源',{ms:1,lanes:64,hit:90},'CloudFront Cloudflare');
@@ -41,15 +41,15 @@
   add('mongo','db','MongoDB','leaf','green','文档型 · 按文档计量',{...sql,rowBytes:2048,scan:1},'document NoSQL');
   add('objectdb','db','ObjectDB','cube','violet','面向对象 · 关联对象加载',{...sql,refs:3,identityHit:60},'object oriented OODB 对象数据库');
   add('cassandra','db','Cassandra','ring','teal','宽列 · 分区键读取',{...sql,scan:0,write:60,lanes:12},'ScyllaDB wide column NoSQL');
-  add('dynamo','db','DynamoDB','db','blue','键值 · 按键访问',{...sql,scan:0,lanes:12},'key value KV NoSQL');
+  add('dynamo','db','DynamoDB','db','blue','键值 · 按键访问',{...sql,rowBytes:1024,scan:0,lanes:12},'key value KV NoSQL');
   add('sqlite','db','SQLite','db','blue','嵌入式 · 内存库实测样本',
     {...sql,rows:100000,lanes:1,cv:0,write:1,scan:1,hot:100,ms:0.001392,writeMs:0.002148,scanMs:3.335889},'SQL 本地 memory');
-  add('kafka','broker','Kafka','kafka','slate','分区日志 · 组内顺序消费',{ms:0.5,lanes:12,partitions:8,consumers:8},'Apache Kafka stream MQ 流');
+  add('kafka','broker','Kafka','kafka','slate','分区日志 · 分区内有序消费',{ms:0.5,lanes:12,partitions:8,consumers:8},'Apache Kafka stream MQ 流');
   add('rabbit','broker','RabbitMQ','rabbit','orange','手动确认与预取窗口',{ms:0.6,lanes:8,consumers:4,prefetch:4},'AMQP MQ 消息');
   add('sqs','broker','Amazon SQS','queue','violet','托管任务队列',{ms:3,lanes:32,consumers:8,prefetch:4},'AWS 简单队列');
   add('pubsub','broker','Pub/Sub','share','blue','主题消息与订阅分发',{ms:2,lanes:32,consumers:8,prefetch:4},'Google 发布订阅');
   add('flink','stream','Apache Flink','stream','pink','逐条转换、过滤与聚合',{ms:0.8,lanes:8,keep:100,windowMs:0,data:'分析事件'},'Flink streaming 消费者');
-  add('spark','stream','Spark Streaming','spark','orange','微批处理与输出过滤',{ms:1.2,lanes:16,keep:80,windowMs:100,data:'聚合记录'},'streaming 消费者');
+  add('spark','stream','Spark Structured Streaming','spark','orange','微批处理与输出过滤',{ms:1.2,lanes:16,keep:80,windowMs:100,data:'聚合记录'},'streaming 消费者');
   add('s3','store','Amazon S3','bucket','green','对象读写与共享带宽',{ms:8,lanes:40,readMB:250},'AWS bucket 文件');
   add('minio','store','MinIO','bucket','coral','对象读写与共享带宽',{ms:8,lanes:40,readMB:250},'文件 bucket');
   add('elastic','search','Elasticsearch','search','orange','倒排索引检索',{ms:8,lanes:16,units:1,data:'候选集'},'ES 文本 search');
@@ -76,28 +76,33 @@
   const familyOf = n=>catalog[n.type].family;
   const isSource = n=>familyOf(n)==='source';
   const isBroker = n=>familyOf(n)==='broker';
-  const dispatchSlots = n => n.type==='kafka'?Math.min(n.p.buffer,n.p.consumers,n.p.partitions):
-    Math.min(n.p.buffer,n.p.prefetch===0?n.p.buffer:n.p.prefetch*n.p.consumers);
+  const dispatchSlots = (n,t)=>globalThis.DesignLab.delivery(n,t||globalThis.DesignLab.tune(n));
   const scanIO = p => p.rows*p.rowBytes*1000/(1048576*p.readMB);
   const pointMs = p => p.ms*(1+(p.refs||0)*(1-(p.identityHit||0)/100));
   const scanTime = p => p.scanMs||p.ms+scanIO(p);
   const transfer = (kb,mbps) => 8.192*kb/mbps;
-  function cost(n,kb=1) {
+  function cost(n,kb=1,t=globalThis.DesignLab.tune(n)) {
+    const L=globalThis.DesignLab;
     const p=n.p, kind=familyOf(n);
-    if (kind==='source') return {ms:0,io:0,lock:0};
-    let io=0, lock=0, ms=p.ms;
+    if (kind==='source') return {ms:0,io:0,lock:0,cpu:0};
+    let io=0, lock=0, ms=p.ms, added=0;
     if (kind==='db') {
       io=p.scanMs?0:scanIO(p)*p.scan/100;
       ms=(pointMs(p)*(100-p.write-p.scan)+p.writeMs*p.write+scanTime(p)*p.scan)/100;
-      lock=p.hot*p.write*p.writeMs/10000;
+      lock=(n.type==='sqlite'?100:p.hot)*p.write*(p.writeMs+L.costExtra(n,t,'write').wait)/10000;
+      for(const [op,fraction] of [['read',100-p.write-p.scan],['write',p.write],['scan',p.scan]]){
+        const delta=L.costExtra(n,t,op);
+        added+=delta.wait*fraction/100;io+=delta.io*fraction/100;ms+=delta.io*fraction/100;
+      }
     } else if (kind==='store'||n.type==='click') {
-      io=n.type==='click'?scanIO(p):kb*1000/(1024*p.readMB);
+      io=n.type==='click'?scanIO(p):kb*L.storageRatio(n,t)*1000/(1024*p.readMB);
       ms+=io;
-    } else if (n.type==='lambda') ms+=p.cold*p.coldMs/100;
+    } else if(kind==='broker')added+=L.costExtra(n,t,'publish').wait;
+    else if(n.type==='gateway')ms+=t.authMs;
     else if (p.units) ms*=p.units;
-    return {ms,io,lock};
+    return {ms:ms+added,io,lock,cpu:Math.max(0,ms-io)};
   }
-  const pass = n=>familyOf(n)==='cache'?1-n.p.hit/100:familyOf(n)==='stream'?n.p.keep/100:1;
+  const pass=(n,t,kb=1)=>familyOf(n)==='cache'?1-globalThis.DesignLab.hitRate(n,t||globalThis.DesignLab.tune(n),kb)/100:familyOf(n)==='stream'?n.p.keep/100:1;
   const outName = (n,e) => e.label || n.p.data || (familyOf(n)==='cache'?'未命中查询':'沿用输入');
   const serial = n=>n.p.policy==='serial';
   const atSecond = (f,s) => f.mode==='steady'?1:
@@ -110,14 +115,14 @@
   const ranges = {
     rps:[1,1000000],kb:[0,1048576,0.001],copies:[1,128],lanes:[1,4096],ms:[0.001,600000,0.001],
     cv:[0,200],queue:[0,1000000],error:[0,100,0.01],at:[0,599],down:[1,600],slow:[1,200,0.1],
-    limit:[0,10000000],cold:[0,100,0.1],coldMs:[0.01,600000,0.01],hit:[0,100,0.1],
+    limit:[0,10000000],hit:[0,100,0.1],
     writeMs:[0.001,600000,0.001],write:[0,100,0.01],scan:[0,100,0.01],hot:[0,100,0.1],
     rows:[1,1000000000],rowBytes:[1,1048576],readMB:[0.1,100000,0.1],scanMs:[0,3600000,0.001],
     refs:[0,1000],identityHit:[0,100,0.1],buffer:[1,1000000],retries:[0,10],backoff:[1,60000],
     partitions:[1,4096],consumers:[1,4096],prefetch:[0,4096],keep:[0,100,0.1],windowMs:[0,60000],
     units:[1,1000],delay:[0,60000,0.01],mbps:[0.1,1000000,0.1],weight:[0,100000,0.01],calls:[1,32],
     seconds:[1,300],begin:[0,299],length:[1,300],factor:[1,100,0.1],drain:[0,300],seed:[1,2147483647],
-    budget:[0.1,600000,0.1],loss:[0,99,0.01],period:[2,60]
+    budget:[0.001,3600000,0.001],loss:[0,100,0.01],period:[2,60]
   };
   const keys = {policy:policies,job:jobs,fault:faults,mode:modes,arrival:{poisson:'随机到达',fixed:'等间隔'}};
   const own = (object,key) => Object.prototype.hasOwnProperty.call(object,key);
@@ -180,6 +185,7 @@
       assert(typeof n?.type==='string'&&own(catalog,n.type),'未知组件类型');
       assert([n.x,n.y].every(x=>Number.isFinite(x)&&Math.abs(x)<=100000),'画布位置无效');
       const p=checked(n.p,defaults(n.type));
+      if(n.type==='sqlite')p.hot=100;
       if (isSource(n)) assert(p.kb>0,'输入大小必须大于零');
       if (familyOf(n)==='db') assert(p.write+p.scan<=100+1e-9,'写入与扫描比例之和不能超过 100%');
       return makeNode(checkId(n.id),n.type,n.x,n.y,title(n.name),p);
@@ -194,6 +200,7 @@
     if (flow.mode==='wave') assert(flow.length>=2,'周期至少为 2 秒');
     const clean={format:d.format,version:1,name:title(d.name),nodes,edges,flow};
     graph(clean);
+    globalThis.DesignLab.verifyExtra(d,clean);
     return clean;
   }
   function preflight(d) {
@@ -208,26 +215,33 @@
       if (seen.has(n.id)) for (const e of links) seen.add(e.to);
     }
     const detached=d.nodes.filter(n=>!seen.has(n.id));
+    for(const n of d.nodes)if(n.on?.length&&globalThis.DesignLab.effective(d,n)?.kind==='keda'&&
+        !d.edges.some(e=>e.to===n.id&&isBroker(d.nodes.find(v=>v.id===e.from)))) {
+      issues.push(n.name+' 的 KEDA 需要直接连接上游队列，或改为 CPU 驱动的 HPA。');
+    }
     if (detached.length) issues.push('没有输入路径的组件为 '+detached.map(n=>n.name).join('、')+'。请连接或删除。');
     return issues;
   }
   // Propagate visits and expected message bytes. This computes the sustainable
   // rate bound for the source mix, not a percentile or an SLO guarantee.
   function analyze(d) {
+    const L=globalThis.DesignLab;
     const {order,out,roots,map}=graph(d);
     const base=roots.reduce((v,n)=>v+n.p.rps,0);
     const stat=new Map(order.map(n=>[n.id,{ratio:0,kb:0,own:0,full:0}]));
     const links=new Map(),bounds=[];
     for (const n of order) {
       const s=stat.get(n.id), edges=out.get(n.id);
-      if (isSource(n)) {s.ratio=n.p.rps/base;s.kb=n.p.kb;}
+      const t=L.tune(n);
+      if (isSource(n)) {s.ratio=n.p.rps/base;s.kb=L.inputKB(n,t);}
       else s.kb=s.ratio?s.kb/s.ratio:0;
-      Object.assign(s,cost(n,s.kb));
+      Object.assign(s,cost(n,s.kb,t));
+      s.pass=pass(n,t,s.kb);
       const total=edges.reduce((v,e)=>v+e.weight,0);
       for(const e of edges) {
-        const kb=e.kb||n.p.kb||s.kb;
+        const kb=e.kb||(isSource(n)?s.kb:n.p.kb||s.kb);
         const share=n.p.policy==='split'?(total?e.weight/total:0):1;
-        const ratio=s.ratio*pass(n)*share*e.calls;
+        const ratio=s.ratio*s.pass*share*e.calls;
         const target=stat.get(e.to);
         target.ratio+=ratio;target.kb+=kb*ratio;
         const wire=transfer(kb,e.mbps);
@@ -236,8 +250,10 @@
           ratio,local:1000/wire,cap:1000/wire/ratio});
       }
     }
+    const plan=L.plan(d,stat);
     for (const n of [...order].reverse()) {
       const s=stat.get(n.id),p=n.p;
+      const c=plan.nodes.get(n.id);
       let wait=0;
       for (const e of out.get(n.id)) {
         const l=links.get(e.id), rt=e.delay+l.wire+stat.get(e.to).full;
@@ -246,20 +262,32 @@
         else wait=Math.max(wait,rt+(e.calls-1)*l.wire);
       }
       s.own=s.ms+(p.windowMs||0)/2;
-      s.full=s.own+(p.early?0:wait*pass(n));
+      s.full=s.own+(p.early?0:wait*s.pass);
       if (isSource(n)||!s.ratio) continue;
-      const costs=[[p.copies*p.lanes*1000/(p.hold?s.full:s.ms),'处理并发']];
-      if (s.io) costs.push([p.copies*1000/s.io,'读写带宽']);
+      const costs=[[c.fit*c.lanes*1000/(p.hold||c.type==='lambda'||c.type==='run'||n.type==='lb'?s.full:s.ms),'处理并发']];
+      if(c.dynamic&&s.cpu*c.t.cpuPct>0)costs.push([c.fit*c.perCPU*100000/(s.cpu*c.t.cpuPct),'容器 CPU']);
+      if(!c.fit)costs.unshift([0,'无可用实例']);
+      const required=Math.min(p.write===100?Infinity:L.required(n,c.t,'read'),
+        p.write?L.required(n,c.t,'write'):Infinity);
+      if(c.t.voters>c.max||required>Math.min(c.fit,L.copiesFor(n,c.t)))
+        costs.push([0,'副本配置']);
+      if(n.type==='dynamo'&&c.t.itemKB>400)costs.push([0,'项目过大']);
+      if(n.type==='dynamo'&&p.scan===100&&L.dynUnits(n,c.t,'scan')>3000*c.t.keys)
+        costs.push([0,'单次扫描超过读预算']);
+      if(c.type==='lambda')costs.push([c.max*10,'函数请求率']);
+      if (s.io) costs.push([c.fit*1000/s.io,'读写带宽']);
       if (s.lock) costs.push([1000/s.lock,'热点写入']);
       if (p.limit) costs.push([p.limit,'入口限速']);
-      if (isBroker(n)&&wait) costs.push([dispatchSlots(n)*1000/wait,n.type==='kafka'?'分区消费':'确认窗口']);
+      if (isBroker(n)&&wait) costs.push([dispatchSlots(n,c.t)*1000/wait,n.type==='kafka'?'分区消费':'确认窗口']);
+      costs.push([L.serviceLimit(n,c.t,s.kb),'服务配额']);
       const [local,kind]=costs.sort((a,b)=>a[0]-b[0])[0];
       Object.assign(s,{local,kind,cap:local/s.ratio});
       bounds.push({id:n.id,name:n.name,kind,ratio:s.ratio,local,cap:s.cap});
     }
+    L.hardwareBounds(d,plan,stat,links,bounds);
     bounds.sort((a,b)=>a.cap-b.cap);
     const offered=Array.from({length:d.flow.seconds},(_,s)=>rateAt(d.flow,s,base));
-    return {stat,links,base,bounds,bottleneck:bounds[0],offered,peak:Math.max(...offered)};
+    return {stat,links,base,bounds,bottleneck:bounds[0],offered,peak:Math.max(...offered),plan};
   }
 
   const examples={
@@ -271,6 +299,10 @@
     chat:['消息广播','把一条消息分发给多位订阅者，放大下游工作量。'],
     object:['对象关联查询','跟随关联加载多个对象，观察命中率对点查成本的影响。'],
     sqlite:['SQLite 实测样本','用十万行内存表的实测均值，观察 1% 扫描对突发请求的影响。'],
+    shared:['混部与故障域','API、RabbitMQ 和 MySQL 共用一台主机。迁出数据库，观察内存和 CPU。'],
+    elastic:['容器扩容','流量突增时观察 HPA 的采样、启动等待和节点池上限。'],
+    queueScale:['队列驱动扩容','用 KEDA 按未确认消息数拉起 Worker，比较轮询与积压。'],
+    functions:['从零启动','同一个处理器在 Cloud Run 和 Lambda 上的启动、配额与并发。'],
     empty:['空白画布','从一个流量源开始，自己搭建系统。']
   };
   function example(key='shop') {
@@ -316,6 +348,33 @@
     } else if (key==='object') {
       chain(node('http',0,0,'查询请求',{rps:500}),node('service',1,0,'客户资料服务'),
         node('objectdb',2,0,'ObjectDB',{refs:6,identityHit:40,scan:0,write:0}));
+    } else if (key==='shared') {
+      chain(node('http',0,0,'下单请求',{rps:130}),node('service',1,0,'订单 API',{ms:5,job:'order',copies:2}),
+        node('rabbit',2,0,'RabbitMQ',{early:true}),node('worker',3,0,'入账任务',{ms:3}),
+        node('mysql',4,0,'订单库',{scan:0,write:100,rows:100000}));
+      d.hosts=[globalThis.DesignLab.host('h1','server','订单主机',{cores:2,ram:1024,reserve:256,at:13,down:3})];
+      for(const i of [1,2,4])d.nodes[i].on=['h1'];
+      d.nodes[2].tune={rss:96};d.nodes[4].tune={bufferMB:384};
+    } else if (key==='elastic') {
+      Object.assign(d.flow,{seconds:60,begin:15,length:24,factor:6});
+      chain(node('http',0,0,'网页请求',{rps:90}),node('service',1,0,'用户服务',{ms:6,lanes:10}),
+        node('redis',2,0),node('postgres',3,0,'用户库',{scan:0,write:5}));
+      d.hosts=[globalThis.DesignLab.host('h1','hpa','API 节点池',{units:2,cores:2,max:6,boot:2000,cool:15,period:5})];
+      d.nodes[1].on=['h1'];
+    } else if (key==='queueScale') {
+      Object.assign(d.flow,{seconds:45,begin:12,length:10,factor:7,drain:30});
+      chain(node('event',0,0,'通知事件',{rps:90}),node('rabbit',1,0,'待发送',{early:true}),
+        node('worker',2,0,'推送任务',{job:'notify',ms:8}),node('redis',3,0,'发送记录'));
+      d.hosts=[globalThis.DesignLab.host('h1','keda','消费节点池',{units:2,cores:3,max:6,boot:1500,cool:6,period:4,backlog:80})];
+      d.nodes[2].on=['h1'];
+    } else if (key==='functions') {
+      Object.assign(d.flow,{mode:'trace',seconds:25,arrival:'fixed',
+        trace:[1,10,30,30,30,0,0,0,0,0,0,0,0,1,20,60,150,200,300,500,300,200,60,20,1]});
+      chain(node('http',0,0,'图片请求',{rps:100,kb:12}),node('service',1,0,'生成缩略图',{job:'custom',ms:12,kb:64}),
+        node('s3',2,0));
+      d.hosts=[globalThis.DesignLab.host('h1','run','缩略图容器',{cool:4,boot:800,max:10,concurrency:8}),
+        globalThis.DesignLab.host('h2','lambda','备选函数环境',{max:20,cool:4,boot:160})];
+      d.nodes[1].on=['h1'];d.nodes[2].tune={action:'put'};
     } else if (key==='sqlite') {
       Object.assign(d.flow,{seconds:12,begin:4,length:4});
       link(node('event',0,0,'本地查询',{rps:12000,kb:0.125,data:'查询参数'}),node('sqlite',1),

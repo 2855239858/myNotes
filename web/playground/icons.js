@@ -1,5 +1,10 @@
 // Monochrome line icons share the page's high-contrast palette.
 const paths={
+  server:'M3 3h18v7H3zM3 14h18v7H3zM6 6.5h.1M6 17.5h.1M11 6.5h7M11 17.5h7',
+  dashboard:'M3 4h7v9H3zM14 4h7v5h-7zM3 17h7v3H3zM14 13h7v7h-7z',
+  info:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v6M12 7v.3',
+  people:'M9 12a4 4 0 1 1 .1 0M2 21v-1a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v1M16 4a4 4 0 0 1 0 8M18 15a6 5 0 0 1 4 5v1',
+  wallet:'M4 6l13-3v4M21 11V7H3v14h18v-5m-6-5h7v5h-7Z',
   chevron:'M6 9l6 6 6-6',next:'m9 6 6 6-6 6',arrow:'M4 12h16m-6-6 6 6-6 6',
   undo:'M3 10l5-5m-5 5 5 5M3 10h11a6 6 0 0 1 0 12',redo:'M21 10l-5-5m5 5-5 5m5-5H10a6 6 0 0 0 0 12',
   cursor:'m4 3 16 9-7 1.5L10 21Z',hand:'M7 12V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-6a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v7a7 7 0 0 1-13 4l-4-7a1.8 1.8 0 0 1 3-1l2 3',

@@ -1,0 +1,59 @@
+{
+  "source": "ClickBench",
+  "ref": "37002d73d6697a3d5afd8eb4c341b93103ba1710",
+  "date": "2022-07-01",
+  "machine": "c6a.4xlarge",
+  "nodes": 1,
+  "tuned": false,
+  "units": "s",
+  "paths": [
+    "mysql/results/20220701/c6a.4xlarge.json",
+    "postgresql/results/20220701/c6a.4xlarge.json",
+    "mysql/queries.sql",
+    "postgresql/queries.sql"
+  ],
+  "queries": [
+    {
+      "id": 1,
+      "name": "对整表计数",
+      "mysql": [
+        340.07,
+        328.57,
+        327.24
+      ],
+      "postgres": [
+        439.753,
+        309.785,
+        282.017
+      ]
+    },
+    {
+      "id": 4,
+      "name": "计算用户编号的平均值",
+      "mysql": [
+        378.64,
+        372.17,
+        372.63
+      ],
+      "postgres": [
+        32.421,
+        5.31,
+        5.06
+      ]
+    },
+    {
+      "id": 41,
+      "name": "按站点和日期过滤后分组计数",
+      "mysql": [
+        7.1,
+        0.69,
+        0.68
+      ],
+      "postgres": [
+        2.936,
+        0.82,
+        0.615
+      ]
+    }
+  ]
+}

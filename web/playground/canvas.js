@@ -16,6 +16,7 @@ function transform() {
 }
 function fitView() {
   autoFit=true;
+  if(!stage.clientWidth||!stage.clientHeight)return;
   const pts=design.nodes.map(point),{w,h}=size();
   const xs=pts.map(p=>p.x),ys=pts.map(p=>p.y);
   const left=pts.length?Math.min(...xs)-w/2:-w/2,top=pts.length?Math.min(...ys)-h/2:-h/2;
@@ -68,8 +69,8 @@ function nodeHTML(n) {
   const input=L.isSource(n)?'':`<button class="pin inlet" data-pin="in" aria-label="连入${esc(n.name)}" title="连接到此组件"></button>`;
   const flag=analysis.bottleneck?.id===n.id&&!modelIssues.length?'瓶颈':null;
   return `<div class="block" data-node="${n.id}" style="left:${pos.x-w/2}px;top:${pos.y-h/2}px;width:${w}px;height:${h}px">
-    <button class="node-face" title="${esc(n.name)} · ${esc(L.catalog[n.type].detail)}，点选编辑">
-      <span class="node-top">${emblem(n.type)}<span class="node-text"><strong>${esc(n.name)}</strong><small>${esc(nodeDetail(n))}</small></span></span>
+    <button class="node-face" title="${esc(n.name)} · ${esc(nodeDetail(n))} · ${esc(placementTitle(analysis.plan.nodes.get(n.id)))}">
+      <span class="node-top">${stackedPart(n,analysis.plan.nodes.get(n.id).initial)}<span class="node-text"><strong>${esc(n.name)}</strong><small>${locationLabel(n)}</small></span></span>
       <span class="node-bottom"></span>
       ${flag?`<span class="bottleneck" title="按理想稳态容量估计">${icon('bolt')} ${flag}</span>`:''}
       ${p.fault&&p.fault!=='off'?`<span class="fault-tag" title="${L.faults[p.fault]}">${icon('warning')} ${p.at}s</span>`:''}
@@ -81,6 +82,15 @@ function updateNodeMetrics() {
   for (const card of cards.children) {
     const n=getNode(card.dataset.node);if(!n) continue;
     const stat=result?.nodes[n.id],t=cursor==null?null:stat?.timeline[cursor];
+    const c=analysis.plan.nodes.get(n.id);
+    if(!c.source&&!c.managed){
+      const workload=result?.resources.workloads[n.id];
+      const count=t?.up??workload?.peakOnline??c.initial;
+      const top=card.querySelector('.node-top');
+      top.querySelector('.node-text small').innerHTML=locationLabel(n,count,t!=null,t?.hosts??workload?.peakHosts);
+      const stack=top.querySelector('.replica-stack');
+      if(stack&&+stack.dataset.size!==count)stack.outerHTML=stackedPart(n,count);
+    }
     const value=t?t.usage:stat?.peakUsage;
     const isSource=L.isSource(n), offline=t&&!isSource&&!t.up;
     const key=offline?'danger':value>=.97?'hot':value>=.8?'warm':'safe';
@@ -186,7 +196,7 @@ function avoidOverlap(pos,except=null) {
   const dist=p=>Math.hypot(p.x-pos.x,p.y-pos.y);
   return candidates.sort((a,b)=>dist(a)-dist(b))[0]||pos;
 }
-function addComponent(type,pos,copyOf) {
+function addComponent(type,pos,copyOf,on,changes) {
   if (!L.own(L.catalog,type)) return;
   const id=unique('n'),next=getNode(selected)||design.nodes.at(-1);
   let place=pos?modelPoint(pos.x,pos.y):next?{x:next.x+236,y:next.y}:{x:0,y:0};
@@ -194,13 +204,15 @@ function addComponent(type,pos,copyOf) {
   const {x,y}=avoidOverlap(place);
   const item=copyOf?{...clone(copyOf),id,x,y,name:(copyOf.name.slice(0,43)+' 副本')}:
     L.makeNode(id,type,Math.round(x),Math.round(y));
+  if(on)item.on=[on];
+  if(changes){Object.assign(item.p,changes.p);if(changes.tune)item.tune=changes.tune;}
   if(!copyOf) {
     const count=design.nodes.filter(n=>n.type===type).length;
     if(count) item.name+=' '+(count+1);
   }
   setMode('select');
   if(edit(d=>d.nodes.push(item),{selection:id,fit:!pos,pane:'node'})) {
-    $('#fields').scrollTop=0;hidePanels();ensureVisible(id);
+    $('#fields').scrollTop=0;hidePanels();if(surface==='map')ensureVisible(id);
     if(!pos&&!L.isSource(item)&&design.nodes.length>1)toast('已添加 '+item.name+'，从上游圆点拖到这里即可连线');
   }
 }

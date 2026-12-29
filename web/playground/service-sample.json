@@ -1,0 +1,36 @@
+{
+  "node": "v24.22.3",
+  "platform": "win32",
+  "arch": "x64",
+  "bytes": 929,
+  "warm": 50000,
+  "batch": 100000,
+  "samples": [
+    {
+      "cpuUs": 3.75,
+      "elapsedUs": 3.76,
+      "rssMiB": 44.08203125
+    },
+    {
+      "cpuUs": 3.28,
+      "elapsedUs": 3.3,
+      "rssMiB": 44.09765625
+    },
+    {
+      "cpuUs": 3.28,
+      "elapsedUs": 3.36,
+      "rssMiB": 44.10546875
+    },
+    {
+      "cpuUs": 4.06,
+      "elapsedUs": 3.93,
+      "rssMiB": 44.11328125
+    },
+    {
+      "cpuUs": 3.13,
+      "elapsedUs": 3.24,
+      "rssMiB": 44.140625
+    }
+  ],
+  "checksum": 19800000
+}

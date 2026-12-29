@@ -71,6 +71,13 @@
 
 拖入组件，从输出圆点连到下游。可配置业务、并发、数据大小、流量、排队和故障，追踪单次请求，导入导出 JSON，或用逐秒 CSV 回放输入。计算在浏览器里完成。默认配置用于对比假设，部署前请用自己的测量校准。
 
+| 想弄清什么 | 可直接操作的实验 |
+| --- | --- |
+| 两个系统的延迟相近，成本也一样吗？ | [MySQL 与 PostgreSQL](https://notes.yunchuan.dev/system-design-lab.html?example=shop&compare=mysql,postgres&trial=matched)比较相同点查下的磁盘读量。[Kafka 与 RabbitMQ](https://notes.yunchuan.dev/system-design-lab.html?example=order&compare=kafka,rabbit&trial=matched)比较三副本消息消费完的占用。 |
+| 多个实例共享一台主机会怎样？ | 在[混部实验](https://notes.yunchuan.dev/system-design-lab.html?example=shared&view=deploy)中，观察 13 秒时的整机故障。拖出订单库再复测。 |
+| 为什么扩容跟不上突发流量？ | 对照 [HPA 节点池](https://notes.yunchuan.dev/system-design-lab.html?example=elastic&view=overview)、[KEDA 消费积压](https://notes.yunchuan.dev/system-design-lab.html?example=queueScale&view=overview&lens=business)和[从零启动的托管环境](https://notes.yunchuan.dev/system-design-lab.html?example=functions&view=deploy)。 |
+| 怎样核对假设和业务目标？ | 在总览设置目标，切换架构、用户和业务视角。查阅[技术来源](https://notes.yunchuan.dev/system-design-research.html#reference)与[实测校准](https://notes.yunchuan.dev/system-design-research.html#measurement)。 |
+
 ## 从其他主题切入
 
 - [系统设计](https://notes.yunchuan.dev/system-design.html)沿着订单的归属、超时、查询一致性与扩容收益阅读。
@@ -95,13 +102,15 @@ python3 -m pip install playwright
 python3 -m playwright install chromium
 python3 -B tests/browser.py
 python3 -B tests/playground_browser.py
+python3 -B tests/deployment_browser.py
 python3 -B tests/examples.py
 ~~~
 
-实验室模型测试使用 Node.js 20+，无需安装 npm 包。可选的 SQLite 测量只在内存里创建合成数据，结果写到标准输出。组件、校准与验证方法见[实验室维护记录](editorial/system-design-lab.md)。
+实验室模型测试使用 Node.js 20+，无需安装 npm 包。可分别运行 Node.js 和 SQLite 实测脚本。它们只在内存中处理合成数据，结果写到标准输出。组件、校准与验证方法见[实验室维护记录](editorial/system-design-lab.md)。
 
 ~~~sh
-node --test tests/playground.test.cjs
+node --test tests/playground.test.cjs tests/deployment.test.cjs
+node tests/measure_service.cjs
 python3 -B tests/measure_sqlite.py
 ~~~
 

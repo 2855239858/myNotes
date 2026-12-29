@@ -1,0 +1,808 @@
+{
+  "http": {
+    "purpose": "模拟用户打开页面或调用接口，观察请求集中到来时还能否按时拿到响应。",
+    "model": "一次操作可发出多次 HTTP 请求。按方法、路径和请求体大小分类，分别统计每秒到达量。",
+    "guarantees": "超时后服务端可能已经提交。GET、PUT 等方法具有幂等语义，重发创建订单的 POST 前应先核对操作标识。",
+    "scaling": "HTTP/2 一条连接可同时承载多个流。用 k6 按固定速率施压时，虚拟用户不足会漏发请求，先核实发压端能跟上。",
+    "ops": "分别记录目标速率、实际发出量和响应耗时。复用连接与每次新建连接的成本不同，应分开测量。",
+    "choose": "想知道同步接口何时超时，选请求流量。若关注一笔订单触发多少后续动作，还要统计它产生的事件。",
+    "resources": "HTTP/2 的每连接并发流上限由对端通告，初始不限，RFC 建议设置时至少为 100。按目标请求率乘平均响应秒数估计所需在途量。",
+    "sources": [
+      [
+        "RFC 9110 · HTTP 语义与幂等方法",
+        "https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2"
+      ],
+      [
+        "Grafana k6 · 固定到达率",
+        "https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/constant-arrival-rate/"
+      ],
+      [
+        "RFC 9113 · HTTP/2 流与并发设置",
+        "https://www.rfc-editor.org/rfc/rfc9113.html#section-6.5.2"
+      ]
+    ]
+  },
+  "event": {
+    "purpose": "把订单已支付、商品已更新等已经发生的事实送给下游，各订阅方可以独立处理。",
+    "model": "按 CloudEvents 表达事件。来源和标识共同区分事件，类型用于路由，数据部分承载本次变化。",
+    "guarantees": "事件格式本身不保证顺序或交付次数。重发可能产生重复，消费者可按来源与事件标识去重。",
+    "scaling": "同一事实供多个系统使用时，投递次数随订阅方数增长。若必须按订单排序，要留意单个热门订单的积压。",
+    "ops": "要让改库和记录待发事件同时成功，可用同一事务写业务表和发件箱。另需维护转发、重试和清理。",
+    "choose": "适合通知、统计和异步联动。若用户必须等库存扣减成功才收到确认，应另设返回结果的路径。",
+    "resources": "CloudEvents 1.0.2 规定中间方要能转发不超过 64 KB 的事件，这是互操作基线。按编码后事件大小乘事件速率估带宽。",
+    "sources": [
+      [
+        "CloudEvents 1.0.2 · 事件标识与属性",
+        "https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md"
+      ],
+      [
+        "AWS · 事务发件箱模式",
+        "https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html"
+      ]
+    ]
+  },
+  "iot": {
+    "purpose": "模拟大量设备按周期上传温度、位置或状态，观察集中补报对入口和消费者的影响。",
+    "model": "以 AWS IoT Core 的 MQTT 为例，设备连到消息代理，按主题发布读数，订阅者按主题筛选。",
+    "guarantees": "QoS 0 无交付确认。QoS 1 在收到确认前可重发，可能重复。代理已确认也不能证明下游已入库。",
+    "scaling": "设备数影响连接数，上报频率影响消息量。整点齐发和断网后同时重连会把平均流量压缩成尖峰。",
+    "ops": "持久会话可暂存部分离线订阅消息，但有上限。设备自身断网期间的采样还需本地缓存、补传和去重。",
+    "choose": "适合连接多、单次读数小的遥测。若设备只偶尔上传大文件，可考虑直接写对象存储并另发通知。",
+    "resources": "AWS IoT Core 单条发布载荷上限 128 KB，每条连接每秒最多 100 次发布，包含收发两向。估算补报时要同时核对账户配额。",
+    "sources": [
+      [
+        "AWS IoT Core · MQTT 交付与会话",
+        "https://docs.aws.amazon.com/iot/latest/developerguide/mqtt.html"
+      ],
+      [
+        "AWS IoT Core · 消息与连接配额",
+        "https://docs.aws.amazon.com/general/latest/gr/iot-core.html"
+      ]
+    ]
+  },
+  "lb": {
+    "purpose": "让多个后端共同接收流量。以 NGINX 为例，通常由它为每次请求选择一台后端。",
+    "model": "默认轮询，也可提高某台后端的权重，或优先选择活跃连接较少的后端。权重决定流量比例。",
+    "guarantees": "被动健康检查会暂时避开失败节点。请求发给后端后，默认不会把非幂等请求随意转给下一台重试。",
+    "scaling": "增加后端可以分担计算，但共享数据库和代理出口仍会受限。会话绑定还可能让部分节点长期过载。",
+    "ops": "要设置失败次数、超时与恢复窗口，并演练移除一台后端后剩余节点能否接住流量。代理本身也需要冗余。",
+    "choose": "适合同一接口有多台可互换实例的情况。多服务鉴权、按用户配额等需求还需单独制定入口策略。",
+    "resources": "NGINX 每个工作进程的 worker_connections 默认 512，客户端与上游连接都占名额，实际还受文件描述符上限约束。",
+    "sources": [
+      [
+        "NGINX · HTTP 负载均衡",
+        "https://nginx.org/en/docs/http/load_balancing.html"
+      ],
+      [
+        "NGINX · 并发连接与文件描述符",
+        "https://nginx.org/en/docs/ngx_core_module.html#worker_connections"
+      ],
+      [
+        "NGINX · 代理重试与超时",
+        "https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_next_upstream"
+      ]
+    ]
+  },
+  "gateway": {
+    "purpose": "以 Kong Gateway 为例，让多个 API 统一管理路由、身份验证和访问频率。",
+    "model": "按方法、主机和路径匹配路由，将请求转给对应服务。可在路由上配置密钥验证与限流插件。",
+    "guarantees": "限流插件达到阈值可返回 429。本地计数只覆盖当前节点，流量分散到多台网关时，同一用户的总量可能超过单机设定值。",
+    "scaling": "增加网关实例可分担转发压力。若必须共享计数，可用 Redis 等外部存储，同时要考虑新增的访问延迟和故障依赖。",
+    "ops": "分别跟踪路由匹配失败、身份验证失败、限流和后端错误。发布插件或规则前，用真实请求组合检查额外耗时。",
+    "choose": "多个接口共享身份与流量策略时有用。若只是把同类请求分给几台机器，先评估负载均衡是否已足够。",
+    "resources": "Kong 建议每个工作进程先预留约 500 MB 内存，另计共享缓存和插件队列。比较启用插件前后的 CPU 与内存峰值。",
+    "sources": [
+      [
+        "Kong Gateway · 请求路由",
+        "https://developer.konghq.com/gateway/entities/route/"
+      ],
+      [
+        "Kong Gateway · 限流与共享计数",
+        "https://developer.konghq.com/plugins/rate-limiting/"
+      ],
+      [
+        "Kong Gateway · 资源规划",
+        "https://developer.konghq.com/gateway/resource-sizing-guidelines/"
+      ],
+      [
+        "Kong Gateway · Key Auth",
+        "https://developer.konghq.com/plugins/key-auth/"
+      ]
+    ]
+  },
+  "socket": {
+    "purpose": "在一条保持打开的连接上双向传送消息，适合聊天、行情推送和多人协作。",
+    "model": "以 NGINX 代理 WebSocket 为例，客户端经 HTTP 升级连接后双向收发帧。一次握手可以承载多条消息。",
+    "guarantees": "同一 TCP 连接内按序传输。断线重连后，协议不自动补回缺失的业务消息，可靠推送需另存序号和确认点。",
+    "scaling": "扩容时，新连接可分到新实例，旧连接仍留在原实例。跨实例广播还需找到每个订阅者所在的节点。",
+    "ops": "维护心跳、空闲超时和断线重连。滚动更新时要预留时间排空旧连接，并防止所有客户端同时重连。",
+    "choose": "适合服务器随时推送消息。只需低频查询时，短请求更容易部署，也无需持续维护空闲连接状态。",
+    "resources": "Python websockets 15 的 asyncio 实现默认每连接约 64 KiB，关闭压缩约 14 KiB。还要加上业务与网络缓冲，单测广播带宽。",
+    "sources": [
+      [
+        "RFC 6455 · WebSocket 协议",
+        "https://www.rfc-editor.org/rfc/rfc6455.html"
+      ],
+      [
+        "NGINX · WebSocket 反向代理",
+        "https://nginx.org/en/docs/http/websocket.html"
+      ],
+      [
+        "websockets 15 · 单连接内存与缓冲",
+        "https://websockets.readthedocs.io/en/15.0/topics/memory.html"
+      ]
+    ]
+  },
+  "service": {
+    "purpose": "把身份校验、价格计算、订单写入等业务逻辑封装成可独立部署的服务。",
+    "model": "以 Kubernetes Deployment 运行的无状态接口为例，一个副本可并行处理多个请求，也可串行或并行调用下游。",
+    "guarantees": "副本重启能补回进程，却不能判断上笔扣款是否完成。应保存请求标识和结果，让同一业务操作可安全重试。",
+    "scaling": "可把会话状态外移来增加副本。若等待数据库时仍占用工作线程，慢查询会先耗尽线程池，随后请求开始排队。",
+    "ops": "用就绪探针控制何时接收请求，用存活探针触发重启。发布时需要预留新旧副本并存的资源。",
+    "choose": "需要自定业务逻辑和长期复用连接池时适合。耗时长且用户无需等待的步骤可以拆给后台任务。",
+    "resources": "Tomcat 11 的 HTTP 连接器用内部线程池时默认最多 200 个处理线程、8,192 个连接。同步请求会占用线程，其他运行时要另测。",
+    "sources": [
+      [
+        "Kubernetes · Deployment 副本与滚动发布",
+        "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/"
+      ],
+      [
+        "Kubernetes · 就绪与存活探针",
+        "https://kubernetes.io/docs/concepts/workloads/pods/probes/"
+      ],
+      [
+        "AWS Builders’ Library · 安全重试与幂等接口",
+        "https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/"
+      ],
+      [
+        "Tomcat 11 · HTTP 连接器",
+        "https://tomcat.apache.org/tomcat-11.0-doc/config/http.html"
+      ]
+    ]
+  },
+  "worker": {
+    "purpose": "从队列领取待执行工作，在用户请求之外处理通知、转码或批量导入。",
+    "model": "以 Celery 为例，工作进程按可用并发槽和预取倍数保留任务，执行结束后可将结果写到外部存储。",
+    "guarantees": "默认在执行前确认。启用延迟确认可改为返回后确认，但子进程异常终止仍有例外。可重试任务应支持去重。",
+    "scaling": "增加消费者能提高处理量，直到耗尽 CPU、磁盘或下游配额。长任务预取过多，可能让其他空闲进程无法领取任务。",
+    "ops": "停止进程前留时间完成在跑任务。分别观察队列长度、最老任务等待时间和重试次数，排查持续积压。",
+    "choose": "适合可稍后完成、允许重试的工作。若调用方必须立即得知执行结果，需要额外的结果通道或同步接口。",
+    "resources": "Celery 默认预取倍数为 4，8 个并发槽对应 32 条预取额度。长任务可从倍数 1 开始测试，另看已确认但仍在执行的任务。",
+    "sources": [
+      [
+        "Celery · 任务确认与重试",
+        "https://docs.celeryq.dev/en/stable/userguide/tasks.html"
+      ],
+      [
+        "Celery · 并发与预取优化",
+        "https://docs.celeryq.dev/en/stable/userguide/optimizing.html"
+      ],
+      [
+        "Celery · 工作进程与关停",
+        "https://docs.celeryq.dev/en/stable/userguide/workers.html"
+      ],
+      [
+        "Celery · 工作进程预取倍数",
+        "https://docs.celeryq.dev/en/stable/userguide/configuration.html#worker-prefetch-multiplier"
+      ]
+    ]
+  },
+  "lambda": {
+    "purpose": "把一次事件的处理写成独立函数，交由运行环境调用，例如解析一条上传通知。",
+    "model": "处理器接收事件和上下文并返回结果。以 AWS Lambda 的事件函数为例，环境可复用，业务状态应保存在外部。",
+    "guarantees": "调用方同步等待和平台异步投递的重试规则不同。Lambda 异步调用遇到函数错误默认再试两次，也可能重复投递。",
+    "scaling": "并发需求约为每秒调用次数乘平均执行秒数。突发扩容时，新环境初始化会增加延迟，数据库连接也可能激增。",
+    "ops": "将可复用客户端放在初始化阶段，同时测冷启动和热调用。预置并发能减少部分启动等待，但会产生额外费用。",
+    "choose": "适合间歇到达、可独立完成的短任务。需要持久会话或稳定长时间运行时，比较常驻服务的资源成本。",
+    "resources": "AWS Lambda 常规函数内存可配 128 到 10,240 MB，CPU 随内存调整。用相同事件逐档测执行时长、峰值内存和成本。",
+    "sources": [
+      [
+        "AWS Lambda · 执行环境生命周期",
+        "https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html"
+      ],
+      [
+        "AWS Lambda · 异步调用重试",
+        "https://docs.aws.amazon.com/lambda/latest/dg/invocation-async-error-handling.html"
+      ],
+      [
+        "AWS Lambda · 并发与扩容",
+        "https://docs.aws.amazon.com/lambda/latest/dg/lambda-concurrency.html"
+      ],
+      [
+        "AWS Lambda · 函数资源配额",
+        "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html"
+      ]
+    ]
+  },
+  "redis": {
+    "purpose": "用内存保存热门数据，减少反复查库的次数，也可直接处理计数和有序集合等操作。",
+    "model": "按键访问字符串、散列或集合。旁路缓存先查 Redis，未命中再读主库并回填，写入时要考虑失效顺序。",
+    "guarantees": "Redis Cluster 异步复制，主节点已确认的写入在切换时仍可能丢失。只做缓存时，要保留可重新加载的数据源。",
+    "scaling": "单实例常规命令主要串行执行，慢命令会拖住其他请求。集群按 16,384 个槽分片，单个热键仍落在一个主节点。",
+    "ops": "应给过期、淘汰和故障后的集中回源留容量。可把失效时间错开，避免大量缓存同时到期。",
+    "choose": "需要计数、排名或原子更新单个键时有用。若只缓存可丢弃的整块结果，也可比较更简单的键值缓存。",
+    "resources": "默认 maxclients 为 10,000，文件描述符不足会降低上限。分组抽测 MEMORY USAGE，乘各组键数后另留连接和复制开销。",
+    "sources": [
+      [
+        "Redis · 客户端连接限制",
+        "https://redis.io/docs/latest/develop/reference/clients/"
+      ],
+      [
+        "Redis · MEMORY USAGE",
+        "https://redis.io/docs/latest/commands/memory-usage/"
+      ],
+      [
+        "Redis · 集群分片与复制",
+        "https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/"
+      ],
+      [
+        "Redis · 延迟与命令执行",
+        "https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/latency/"
+      ]
+    ]
+  },
+  "memcached": {
+    "purpose": "在多台独立的内存服务器上缓存可重新生成的结果，例如商品详情页的序列化数据。",
+    "model": "客户端按键选择服务器，按键整块取回或替换值。CAS 操作可以在值未被他人改动时才完成更新。",
+    "guarantees": "服务器之间不自动复制或同步。条目会过期、被淘汰或随节点丢失，缓存缺失时应用必须能够回源。",
+    "scaling": "增加节点能扩充可用内存，实际分布取决于客户端哈希策略。扩缩容会改变部分键的位置，命中率可能短时下降。",
+    "ops": "各客户端应使用一致的节点列表和哈希规则。监控淘汰、连接等待和命中率，演练单机离线时的回源压力。",
+    "choose": "适合简单、可丢弃的对象缓存。若要维护排序、细粒度字段或依赖跨节点复制，需要另选数据结构和恢复机制。",
+    "resources": "1.6.39 默认给条目 64 MiB、4 个工作线程，最多 1,024 个并发连接。-m 只限制缓存条目占用，进程和网络缓冲还要额外内存。",
+    "sources": [
+      [
+        "Memcached · 架构与设计原则",
+        "https://docs.memcached.org/"
+      ],
+      [
+        "Memcached · 服务配置",
+        "https://docs.memcached.org/serverguide/configuring/"
+      ],
+      [
+        "Memcached · 缓存协议",
+        "https://docs.memcached.org/protocols/basic/"
+      ],
+      [
+        "Memcached 1.6.39 · 进程默认参数",
+        "https://github.com/memcached/memcached/blob/1.6.39/memcached.c"
+      ]
+    ]
+  },
+  "cdn": {
+    "purpose": "把能重复使用的 HTTP 响应放到靠近用户的边缘节点，减少远距离传输和源站访问。",
+    "model": "以 Amazon CloudFront 为例，边缘节点按缓存键查找有效副本。未命中时可先查区域缓存，再向源站取回内容。",
+    "guarantees": "有效期内可能继续提供旧版本。源站出错时能否返回过期副本取决于缓存策略，必须按内容的新鲜度要求配置。",
+    "scaling": "区域分布和缓存键决定命中率。把无关请求参数放入缓存键会拆散同一内容，导致更多请求回源。",
+    "ops": "发布新版本时可更换资源路径或主动失效。个性化响应必须隔离用户差异，避免把一个用户的内容发给另一个人。",
+    "choose": "适合图片、下载和可共享的查询结果。若每个请求都要实时鉴权并生成专属内容，先估计可缓存的比例。",
+    "resources": "CloudFront 每个分发配置的默认可调配额为每秒 25 万次请求、150 Gbps，固定费率计划除外。另测冷缓存时的源站压力。",
+    "sources": [
+      [
+        "Amazon CloudFront · 缓存键",
+        "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/understanding-the-cache-key.html"
+      ],
+      [
+        "Amazon CloudFront · 过期与缓存时长",
+        "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/Expiration.html"
+      ],
+      [
+        "Amazon CloudFront · 传输与请求配额",
+        "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html"
+      ],
+      [
+        "Amazon CloudFront · 边缘节点与区域缓存",
+        "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/HowCloudFrontWorks.html"
+      ]
+    ]
+  },
+  "mysql": {
+    "purpose": "用 InnoDB 把订单、库存等结构化记录放进关系表，在事务中一起更新。",
+    "model": "通过主键或二级索引定位记录。缺少合适索引时，即使只返回一行，也可能先读完整张表。",
+    "guarantees": "MySQL 8.4 默认可重复读。普通一致性读使用快照，通常不加行锁。锁定读或更新会受到实际扫描索引范围的影响。",
+    "scaling": "副本可分担读取，但不会把同一行的并发更新拆开处理。热门库存行可能让许多写事务排队等锁。",
+    "ops": "检查慢查询的执行计划、锁等待和缓冲池命中情况。切换前核对副本进度，防止刚确认的订单暂时查不到。",
+    "choose": "适合以键查找、范围查询和短事务为主的业务。持续的大范围报表扫描会与在线请求争用带宽。",
+    "resources": "MySQL 8.4 常规默认缓冲池 128 MiB，max_connections 为 151。配置可能覆盖默认值，连接数也不能代替实际并行度。",
+    "sources": [
+      [
+        "MySQL 8.4 · InnoDB 一致性读",
+        "https://dev.mysql.com/doc/refman/8.4/en/innodb-consistent-read.html"
+      ],
+      [
+        "MySQL 8.4 · InnoDB 索引与锁",
+        "https://dev.mysql.com/doc/refman/8.4/en/innodb-locks-set.html"
+      ],
+      [
+        "MySQL 8.4 · InnoDB 缓冲池参数",
+        "https://dev.mysql.com/doc/refman/8.4/en/innodb-parameters.html#sysvar_innodb_buffer_pool_size"
+      ],
+      [
+        "MySQL 8.4 · 服务器连接上限",
+        "https://dev.mysql.com/doc/refman/8.4/en/server-system-variables.html#sysvar_max_connections"
+      ],
+      [
+        "MySQL 8.4 · 页大小和表空间",
+        "https://dev.mysql.com/doc/refman/8.4/en/innodb-file-space.html"
+      ]
+    ]
+  },
+  "postgres": {
+    "purpose": "用关系表、约束和 SQL 处理多表事务，也能在同一数据库内做连接、排序与聚合。",
+    "model": "以 PostgreSQL 18 为例，查询计划可组合索引访问、顺序扫描和多个排序或哈希操作，各步骤的资源开销不同。",
+    "guarantees": "默认读已提交。普通查询读取语句开始前已提交的数据，同一事务内两次查询可能看到不同结果。",
+    "scaling": "热备可处理只读查询。长报表若与日志回放冲突，可能被取消或拖慢回放，需要权衡查询完成和副本新鲜度。",
+    "ops": "更新与删除留下旧版本，要让自动清理及时回收空间。关注长事务、临时文件、磁盘空间和统计信息。",
+    "choose": "适合需要关联查询和事务约束的业务。高并发复杂查询会叠加内存需求，重型分析可考虑分开部署。",
+    "resources": "18 版 work_mem 默认 4 MB，通常按每个排序等操作计算，哈希可另有倍率。内存至少 1 GB 的专用机可从 25% 配给 shared_buffers。",
+    "sources": [
+      [
+        "PostgreSQL 18 · 事务隔离",
+        "https://www.postgresql.org/docs/18/transaction-iso.html"
+      ],
+      [
+        "PostgreSQL 18 · 内存与资源配置",
+        "https://www.postgresql.org/docs/18/runtime-config-resource.html"
+      ],
+      [
+        "PostgreSQL 18 · 日常清理与统计",
+        "https://www.postgresql.org/docs/18/routine-vacuuming.html"
+      ],
+      [
+        "PostgreSQL 18 · 热备查询与冲突",
+        "https://www.postgresql.org/docs/18/hot-standby.html"
+      ],
+      [
+        "PostgreSQL · 页布局",
+        "https://www.postgresql.org/docs/current/storage-page-layout.html"
+      ]
+    ]
+  },
+  "mongo": {
+    "purpose": "以文档保存一组常被一起读写的字段，例如一件商品的属性、规格和变体。",
+    "model": "集合内按键或字段索引查文档。把常用字段嵌在一起能减少往返，频繁改动的大数组则会增大单次操作成本。",
+    "guarantees": "单文档写入具有原子性。批量更新多份文档不会自动成为一个原子操作，跨文档约束可用事务并承担额外成本。",
+    "scaling": "按分片键分散数据。重复值过多会形成热点，单调递增的范围键可能把新增写入都压到最后一个分片。",
+    "ops": "副本集主节点失效后需要选主。要同时观察复制滞后、分片分布和索引大小，演练切换期间的写入重试。",
+    "choose": "适合字段经常变化、读写边界与单文档重合的业务。若关联和跨文档事务占多数，先比较关系模型。",
+    "resources": "WiredTiger 内部缓存默认取 0.256 GB 与「总内存减去 1 GB 后再除以 2」的较大值。进程、索引构建与文件缓存另需内存。",
+    "sources": [
+      [
+        "MongoDB · WiredTiger 缓存与并发",
+        "https://www.mongodb.com/docs/manual/core/wiredtiger/"
+      ],
+      [
+        "MongoDB · 原子性与事务",
+        "https://www.mongodb.com/docs/manual/core/write-operations-atomicity/"
+      ],
+      [
+        "MongoDB · 选择分片键",
+        "https://www.mongodb.com/docs/manual/core/sharding-choose-a-shard-key/"
+      ],
+      [
+        "MongoDB · 副本集复制",
+        "https://www.mongodb.com/docs/manual/replication/"
+      ],
+      [
+        "MongoDB · 副本集选举",
+        "https://www.mongodb.com/docs/manual/core/replica-set-elections/"
+      ],
+      [
+        "MongoDB · 副本集限制",
+        "https://www.mongodb.com/docs/manual/reference/limits/"
+      ]
+    ]
+  },
+  "objectdb": {
+    "purpose": "直接持久化 Java 实体和对象间的引用，例如沿订单对象读取关联的订单项与商品。",
+    "model": "通过 JPA 按实体类型和主键取对象。先查持久化上下文，未加载的关联可能在访问时再发请求。",
+    "guarantees": "ObjectDB 默认使用乐观锁。实体版本变化可能使冲突事务提交失败，需重新读数据再决定是否重试。",
+    "scaling": "主节点负责读写，从节点提供只读副本。扩读无法消除单个主节点的写入压力，也难以抵消逐个加载关联的开销。",
+    "ops": "主从复制要求服务器模式并启用变更记录。已有数据库首次建立副本需复制数据，还要安排备份与恢复演练。",
+    "choose": "适合以 Java 实体导航为主要读写方式的系统。跨语言报表或大量临时关联查询应先验证工具支持与访问成本。",
+    "resources": "官方配置示例给文件页缓存 64 MB、查询结果缓存 32 MB。两者用途不同，还需测量 JVM 中活跃实体和关联对象的内存。",
+    "sources": [
+      [
+        "ObjectDB · 按标识和关联读取对象",
+        "https://www.objectdb.com/java/jpa/persistence/retrieve"
+      ],
+      [
+        "ObjectDB · 事务与并发控制",
+        "https://www.objectdb.com/java/jpa/persistence/lock"
+      ],
+      [
+        "ObjectDB · 缓存配置",
+        "https://www.objectdb.com/java/jpa/setting/database"
+      ],
+      [
+        "ObjectDB · 主从复制",
+        "https://www.objectdb.com/java/jpa/tool/replication"
+      ]
+    ]
+  },
+  "cassandra": {
+    "purpose": "把大量持续写入的记录按键分布到多个节点，适合按设备和时间段读取遥测数据。",
+    "model": "先列查询再设计宽列表，分区键决定数据位置，聚簇列组织分区内顺序。为不同查询保存多份数据很常见。",
+    "guarantees": "每次读写可指定一致性级别。读写都要求多数副本响应能使两组副本相交，但故障时也可能凑不齐所需响应。",
+    "scaling": "增加节点可分担不同分区的流量。超大分区和单个热键仍会集中压到少数副本，可按时间分桶并限制每次读取范围。",
+    "ops": "定期修复副本差异，给压缩合并和数据迁移预留磁盘、网络和时间。并发更新按时间戳裁决，时钟偏差会影响结果。",
+    "choose": "适合查询路径明确、能按键分散的高写入场景。需要跨分区联表或随时增加访问维度时，往往要重新设计表。",
+    "resources": "Apache Cassandra 硬件指南给出的生产单节点起点是 2 核、8 GB 内存。容量规划还需计入副本数、数据增长和维护期间的负载。",
+    "sources": [
+      [
+        "Cassandra · 硬件与容量规划",
+        "https://cassandra.apache.org/doc/latest/cassandra/managing/operating/hardware.html"
+      ],
+      [
+        "Cassandra · 面向查询的数据建模",
+        "https://cassandra.apache.org/doc/latest/cassandra/developing/data-modeling/intro.html"
+      ],
+      [
+        "Cassandra · 分区、复制与一致性",
+        "https://cassandra.apache.org/doc/latest/cassandra/architecture/dynamo.html"
+      ],
+      [
+        "Cassandra · 副本修复",
+        "https://cassandra.apache.org/doc/latest/cassandra/managing/operating/repair.html"
+      ]
+    ]
+  },
+  "dynamo": {
+    "purpose": "用托管键值与文档表存放会话、设备记录或订单状态，按已知的键直接访问。",
+    "model": "分区键确定数据分布，可再用排序键组织同组项目。其他查询路径可建二级索引，需要为索引维护预留写入容量。",
+    "guarantees": "默认最终一致。基表和本地二级索引可请求强一致读，全局二级索引只支持最终一致读，更新后立刻查可能读到旧值。",
+    "scaling": "服务会调整分区与热点容量，但单个热键仍有上限。把写入拆到多个键能缓解集中压力，读取时可能需要合并结果。",
+    "ops": "无需维护数据库进程，仍要监控限流、键分布及读写用量。出现热点时先检查访问模式，再评估是否增加表容量。",
+    "choose": "适合已知主键和少数范围查询的在线服务。若主要访问方式是临时过滤和全表扫描，先估计实际读取的数据量。",
+    "resources": "每个物理分区每秒最多 3,000 读单位、1,000 写单位。普通强一致读按每 4 KB、普通写按每 1 KB 计，项目越大消耗越多。",
+    "sources": [
+      [
+        "DynamoDB · 分区键与容量单位",
+        "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-partition-key-design.html"
+      ],
+      [
+        "DynamoDB · 读取一致性",
+        "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.ReadConsistency.html"
+      ],
+      [
+        "DynamoDB · 键、表和索引",
+        "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.CoreComponents.html"
+      ],
+      [
+        "DynamoDB · 突发与自适应容量",
+        "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/burst-adaptive-capacity.html"
+      ],
+      [
+        "DynamoDB · 全表扫描分页",
+        "https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Scan.html"
+      ]
+    ]
+  },
+  "sqlite": {
+    "purpose": "把 SQL 引擎嵌进应用进程，直接访问本地文件或内存里的关系表，无需单独部署数据库服务。",
+    "model": "本地调用执行 SQL。普通内存库由创建它的连接独占，再开连接会得到另一个数据库，关掉原连接后数据消失。",
+    "guarantees": "同一个数据库同时只有一个写者。文件库开启 WAL 后可让读者与写者并行，读事务仍看到开始时的快照。",
+    "scaling": "多加连接不会产生多个同时提交的写者。把互不相关的数据分成多个本地文件可分散写入，但要自行管理数据归属。",
+    "ops": "文件库需安排一致的备份与恢复。内存库应能从其他来源重建，重启时不能指望上次的内容还在。",
+    "choose": "适合本地工具、单机应用和可重建的临时数据。许多远程客户端需要同时写同一份数据时，优先评估独立数据库服务。",
+    "resources": "文件库默认建议页缓存约 2,048,000 字节，可在编译或运行时调整。内存库另算全部数据和索引，实测应区分两种存储。",
+    "sources": [
+      [
+        "SQLite · 内存数据库",
+        "https://www.sqlite.org/inmemorydb.html"
+      ],
+      [
+        "SQLite · 事务隔离与单写者",
+        "https://www.sqlite.org/isolation.html"
+      ],
+      [
+        "SQLite · 适用场景",
+        "https://www.sqlite.org/whentouse.html"
+      ],
+      [
+        "SQLite · 存储页与缓存",
+        "https://www.sqlite.org/pragma.html#pragma_cache_size"
+      ]
+    ]
+  },
+  "kafka": {
+    "purpose": "把事件写入可保留、可重放的分区日志，让多个消费组独立计算各自的结果。",
+    "model": "同一分区的记录按偏移量顺序追加。消费组保存读到的位置，消费者取走记录后，其他组仍可从自己的位置读取。",
+    "guarantees": "处理完再提交偏移量，故障后可能重读。先提交再处理，则可能跳过未完成的工作。写外部系统还需幂等或事务配合。",
+    "scaling": "标准消费组内，一个分区同时分给一个消费者。逐分区顺序处理时，消费者数超过分区数无益，热键还会拖慢所在分区。",
+    "ops": "监控消费落后量和剩余保留时间，确保故障后能追上。增加分区前要检查按键路由变化会不会破坏原来的顺序要求。",
+    "choose": "适合事件回放、审计和多条分析流水线。若只需把任务交给一个空闲消费者并逐条确认，也可比较任务队列。",
+    "resources": "Kafka 4.2 启动脚本未设置堆时采用 1 GiB。可按每台代理的写入字节率乘 30 秒估算活跃页缓存。默认删除策略按 7 天保留，磁盘另计副本与压缩。",
+    "sources": [
+      [
+        "Kafka 4.2 · 消费者与分区分配",
+        "https://kafka.apache.org/42/javadoc/org/apache/kafka/clients/consumer/KafkaConsumer.html"
+      ],
+      [
+        "Kafka 4.2 · 消息交付语义",
+        "https://kafka.apache.org/42/design/design/"
+      ],
+      [
+        "Kafka 4.2 · 硬件与页缓存",
+        "https://kafka.apache.org/42/operations/hardware-and-os/"
+      ],
+      [
+        "Kafka 4.2 · 主题保留策略",
+        "https://kafka.apache.org/42/configuration/topic-configs/"
+      ],
+      [
+        "Apache Kafka 4.2 · 启动脚本中的堆配置",
+        "https://github.com/apache/kafka/blob/4.2/bin/kafka-server-start.sh"
+      ]
+    ]
+  },
+  "rabbit": {
+    "purpose": "把任务送入队列，由消费者逐条确认完成。默认用 Classic。切到 Quorum 后才计入仲裁队列的 WAL 和多数派要求。",
+    "model": "发布者把消息交给代理，消费者订阅队列。手动确认时，预取值限制每个消费者尚未确认的投递数量。",
+    "guarantees": "发布确认只说明代理接收情况。手动确认前连接中断，未确认消息会重新入队。若副作用已经完成，重投可能重复执行。",
+    "scaling": "增加消费者能分担任务。预取太小会空等，过大会让慢消费者积压任务。仲裁队列还受多数副本写入和磁盘性能影响。",
+    "ops": "节点内存达到默认约 60% 水位时会触发告警，阻塞发布连接。恢复测试要检查排队、未确认量和反复重投的坏消息。",
+    "choose": "适合工作分派、确认与失败重投。若不同团队要反复读取长时间保存的同一段历史，可比较分区日志。",
+    "resources": "仲裁队列每个副本的索引每条消息至少约 32 B。预写日志默认上限 512 MiB，建议每节点内存至少为该上限的 3 倍。",
+    "sources": [
+      [
+        "RabbitMQ 4.2 · 发布与消费确认",
+        "https://www.rabbitmq.com/docs/4.2/confirms"
+      ],
+      [
+        "RabbitMQ 4.2 · 仲裁队列与资源配置",
+        "https://www.rabbitmq.com/docs/4.2/quorum-queues"
+      ],
+      [
+        "RabbitMQ 4.2 · 预取限制",
+        "https://www.rabbitmq.com/docs/4.2/consumer-prefetch"
+      ],
+      [
+        "RabbitMQ 4.2 · 内存水位",
+        "https://www.rabbitmq.com/docs/4.2/memory"
+      ]
+    ]
+  },
+  "sqs": {
+    "purpose": "由 AWS 管理任务队列，让生产者提交后离开，消费者按自己的速度拉取和处理。",
+    "model": "以标准队列为例，接收消息后它会暂时对其他消费者隐藏。处理成功后删除消息，需要更长时间时可续期。",
+    "guarantees": "标准队列至少投递一次，只尽力保持顺序。任务未处理完就超过可见性超时，其他消费者可能再次取走同一条消息。",
+    "scaling": "可增加消费者和使用批量接口，但要看在途消息数和下游承载量。可见性时间过长会拖慢异常任务的再次投递。",
+    "ops": "按任务耗时设置可见性超时。多次失败后转入死信队列，先排查失败原因，再控制速度重新投递。",
+    "choose": "适合不想维护消息代理的异步任务。若业务依赖组内严格顺序，可评估 FIFO 队列，并重新核对吞吐限制。",
+    "resources": "SQS 单条消息最多 1 MiB，每批最多 10 条，合计也不超过 1 MiB。默认保留 4 天。按最久中断时长和恢复速度核对是否来得及清空积压。",
+    "sources": [
+      [
+        "Amazon SQS · 标准队列",
+        "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues.html"
+      ],
+      [
+        "Amazon SQS · 可见性超时",
+        "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html"
+      ],
+      [
+        "Amazon SQS · 消息配额",
+        "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/quotas-messages.html"
+      ],
+      [
+        "Amazon SQS · 死信队列",
+        "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html"
+      ],
+      [
+        "Amazon SQS · 批量发送限制",
+        "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_SendMessageBatch.html"
+      ]
+    ]
+  },
+  "pubsub": {
+    "purpose": "把一份事件发布到 Google Cloud Pub/Sub 主题，供多个独立订阅分别处理。",
+    "model": "每个订阅单独记录确认状态。同一订阅可以由多个客户端分担，若两个系统都需要完整事件，各自建立订阅。",
+    "guarantees": "默认至少一次且不保证顺序。可为同区域发布的同键消息启用有序投递。恰好一次交付仅支持拉取订阅，要求订阅端同区域。",
+    "scaling": "不同排序键可以并行。某个键的消费者处理慢，会影响同键后续消息的送达或重投，加订阅端未必解决热点。",
+    "ops": "监控每个订阅最老未确认消息的年龄和确认期限。处理慢时控制在途量并适当续期，防止重投进一步放大负载。",
+    "choose": "适合通知、风控和分析分别消费同一事件。需要所有消息遵循唯一全局顺序时，单个排序键可能成为瓶颈。",
+    "resources": "单条消息的 data 字段上限 10 MB，每个排序键的发布速率上限为 1 MB/s。所有键的合计吞吐还受区域配额限制。",
+    "sources": [
+      [
+        "Google Cloud Pub/Sub · 订阅模型",
+        "https://docs.cloud.google.com/pubsub/docs/subscription-overview"
+      ],
+      [
+        "Google Cloud Pub/Sub · 按键排序",
+        "https://docs.cloud.google.com/pubsub/docs/ordering"
+      ],
+      [
+        "Google Cloud Pub/Sub · 配额与限制",
+        "https://docs.cloud.google.com/pubsub/quotas"
+      ],
+      [
+        "Google Cloud Pub/Sub · 恰好一次交付",
+        "https://docs.cloud.google.com/pubsub/docs/exactly-once-delivery"
+      ]
+    ]
+  },
+  "flink": {
+    "purpose": "在持续到达的事件上做过滤、按键聚合和窗口计算，例如维护每家门店最近几分钟的订单量。",
+    "model": "把数据源、算子和输出端连成计算图。按键把相关事件送到同一个子任务，子任务会保留聚合所需的状态。",
+    "guarantees": "故障后从检查点恢复状态并回放输入。要让外部结果也只生效一次，需要输入可重放、输出支持事务或幂等写入。",
+    "scaling": "并行子任务可分担不同键。热门键和慢输出会造成反压。任务槽划分托管内存，没有为每个任务隔离 CPU。",
+    "ops": "为检查点配置可靠存储，观察保存时长、状态大小和恢复速度。下游中断后要确认输入保留时间足以完成回放。",
+    "choose": "适合持续更新且关心事件时间和迟到数据的工作。若允许按批次出结果，先比较微批方案的部署与维护成本。",
+    "resources": "Flink 2.1 的发行配置为 TaskManager 留出 1,728 MiB 进程内存。Flink 总内存不含 JVM 元空间和 JVM 额外开销，托管内存默认占 Flink 总内存 40%。",
+    "sources": [
+      [
+        "Apache Flink · 并行度和任务槽",
+        "https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/flink-architecture/"
+      ],
+      [
+        "Apache Flink · 状态与检查点",
+        "https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/stateful-stream-processing/"
+      ],
+      [
+        "Apache Flink · 内存参数",
+        "https://nightlies.apache.org/flink/flink-docs-stable/docs/deployment/config/"
+      ],
+      [
+        "Apache Flink · 端到端交付语义",
+        "https://nightlies.apache.org/flink/flink-docs-stable/docs/learn-flink/fault_tolerance/"
+      ],
+      [
+        "Apache Flink 2.1 · 发行配置示例",
+        "https://github.com/apache/flink/blob/release-2.1/flink-dist/src/main/resources/config.yaml"
+      ]
+    ]
+  },
+  "spark": {
+    "purpose": "用 Spark Structured Streaming 定期处理一小批新数据，适合把已有 SQL 分析持续更新。",
+    "model": "默认微批模式每次取一批新记录，以 DataFrame 或 SQL 执行转换、关联和聚合，再按输出模式写入结果。",
+    "guarantees": "恢复要依赖可回放的数据源和检查点。foreachBatch 默认至少写一次，可用批次标识让同一批结果重复写入也不多算。",
+    "scaling": "增加执行器可以分担不同分区。若处理一批的时间持续超过触发间隔，批次会落后，数据倾斜还会拖长最慢任务。",
+    "ops": "要持久化检查点并跟踪每批输入量、处理时长和状态大小。改变有状态查询前，应先验证旧检查点能否恢复。",
+    "choose": "适合已有批处理逻辑、允许按批出结果的分析。若单条事件必须尽快触发后续动作，需评估等待下一批的代价。",
+    "resources": "Spark 4.0.1 的执行器堆默认 1 GiB。YARN 或 Kubernetes 上的 JVM 作业默认额外预留堆的 10%，至少 384 MiB。",
+    "sources": [
+      [
+        "Spark 4.0.1 · Structured Streaming 编程模型",
+        "https://spark.apache.org/docs/4.0.1/streaming/index.html"
+      ],
+      [
+        "Spark 4.0.1 · 资源配置",
+        "https://spark.apache.org/docs/4.0.1/configuration.html"
+      ],
+      [
+        "Spark 4.0.1 · 流查询与输出保证",
+        "https://spark.apache.org/docs/4.0.1/streaming/apis-on-dataframes-and-datasets.html"
+      ]
+    ]
+  },
+  "s3": {
+    "purpose": "把图片、日志归档和分析文件存入托管对象存储，由多个应用通过对象键直接读写。",
+    "model": "对象放在存储桶里，按键上传和读取。大文件可以拆成多段并行上传，失败时只重传出错的部分。",
+    "guarantees": "成功写入或删除对象后，后续读取具有强一致性。覆盖同一键是原子的，多个不同键的更新没有统一提交点。",
+    "scaling": "按前缀和并发度分散请求，扩展过程可能短暂出现 503。大对象通常先受网络带宽限制，小对象更要关注请求数量。",
+    "ops": "需要恢复误删文件时可开启版本控制。旧版本和未完成的分段上传都会增加存储成本，应设置清理策略。",
+    "choose": "适合按对象整体读写、跨应用共享文件。若经常只修改一条记录里的几个字段，行式数据库通常更好管理。",
+    "resources": "每个已分区前缀每秒至少支持 3,500 次写类请求或 11,000 次 GET 或 HEAD。服务可逐步扩展，另测链路带宽。",
+    "sources": [
+      [
+        "Amazon S3 · 一致性与对象访问",
+        "https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html"
+      ],
+      [
+        "Amazon S3 · 按前缀扩展请求性能",
+        "https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html"
+      ],
+      [
+        "Amazon S3 · 对象版本与恢复",
+        "https://docs.aws.amazon.com/AmazonS3/latest/userguide/Versioning.html"
+      ],
+      [
+        "Amazon S3 · 分段上传",
+        "https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html"
+      ]
+    ]
+  },
+  "minio": {
+    "purpose": "以 MinIO AIStor 为例，在自管服务器和磁盘上提供对象存储，便于控制数据放置。",
+    "model": "把一个对象拆成数据分片和校验分片，分布在同一纠删组的多块盘上。读取时可用足够多的健康分片重建对象。",
+    "guarantees": "16 盘组配 4 个校验分片时，读写都至少要 12 个有效分片。失去读取所需的最少分片后，单靠本组无法重建对象。",
+    "scaling": "可添加服务器池扩容。新写入按剩余空间分配，旧对象不会自动重新均衡。单个池的热点要另查磁盘和网络。",
+    "ops": "团队负责故障盘替换、自愈进度与容量管理。恢复时仍要服务正常读写，应预留网络、磁盘和校验计算资源。",
+    "choose": "适合需要自行掌握存储硬件和部署位置的团队。若没有持续维护多机多盘集群的条件，先评估托管对象存储。",
+    "resources": "16 盘组有 12 个数据分片和 4 个校验分片时，每 12 TB 数据理论上要约 16 TB 原始空间，另留元数据和恢复余量。",
+    "sources": [
+      [
+        "MinIO AIStor · 纠删码与读写仲裁",
+        "https://docs.min.io/aistor/operations/core-concepts/erasure-coding/"
+      ],
+      [
+        "MinIO AIStor · 扩展服务器池",
+        "https://docs.min.io/aistor/operations/scaling/expansion/"
+      ],
+      [
+        "MinIO AIStor · 硬盘恢复与自愈",
+        "https://docs.min.io/aistor/operations/core-concepts/healing/"
+      ]
+    ]
+  },
+  "elastic": {
+    "purpose": "把文本建立成可搜索的索引，支持关键词匹配、相关性排序和条件过滤。",
+    "model": "分析器把文本拆成词项，倒排索引记录哪些文档包含这些词项。查询先定位候选文档，再计算相关性。",
+    "guarantees": "写入成功后，要等索引刷新才能从搜索中看到新文档。强制频繁刷新会增加工作量，读写路径应明确允许的延迟。",
+    "scaling": "主分片分散数据，副本提供冗余并分担搜索。分片过多时，一次查询需要协调更多请求，合并结果的开销也会上升。",
+    "ops": "要规划分片大小、磁盘余量和备份。调整分词规则后可能需要重建索引，恢复时还要预留副本迁移带宽。",
+    "choose": "适合商品关键词搜索和日志检索。若用户按订单编号查询必须立刻看到最新事务结果，应保留直接查主库的路径。",
+    "resources": "手动设置 JVM 堆时，建议不超过节点可用内存的 50%。同机或同容器运行多个节点时按堆总和计算，给文件缓存等留空间。",
+    "sources": [
+      [
+        "Elasticsearch · 全文检索与倒排索引",
+        "https://www.elastic.co/docs/solutions/search/full-text/how-full-text-works"
+      ],
+      [
+        "Elasticsearch · 近实时检索",
+        "https://www.elastic.co/docs/manage-data/data-store/near-real-time-search"
+      ],
+      [
+        "Elasticsearch · 分片和副本",
+        "https://www.elastic.co/docs/deploy-manage/distributed-architecture/clusters-nodes-shards"
+      ],
+      [
+        "Elasticsearch · JVM 堆内存配置",
+        "https://www.elastic.co/docs/reference/elasticsearch/jvm-settings"
+      ]
+    ]
+  },
+  "vector": {
+    "purpose": "以 Qdrant 为例，根据向量间的距离找出相似内容，用于语义检索、相似商品和推荐。",
+    "model": "先把数据和查询表示成同一空间的向量。HNSW 图索引沿邻近节点寻找候选，扩大搜索范围通常有助于提高召回率。",
+    "guarantees": "近似检索可能漏掉真实近邻。副本写入确认数是另一项保证，Qdrant 集合默认要求 1 份副本确认，可按需提高。",
+    "scaling": "分片分散数据，增加副本改善可用性。向量维度、候选数量与查询涉及的分片数都会影响内存和检索耗时。",
+    "ops": "要维护向量与原文的对应关系。更换嵌入模型后通常要重新生成向量，并用一组已知近邻对照召回率与延迟。",
+    "choose": "适合语义相近但用词不同的结果。精确编号、稀有术语和强约束筛选宜结合键查找、关键词索引或过滤条件。",
+    "resources": "未压缩的 float32 向量按条数乘维度乘 4 字节计算。100 万条 768 维约 3.07 GB，另计图索引、元数据和副本。",
+    "sources": [
+      [
+        "Qdrant · HNSW 搜索与召回率",
+        "https://qdrant.tech/course/essentials/day-2/what-is-hnsw/"
+      ],
+      [
+        "Qdrant · 分布式部署与副本",
+        "https://qdrant.tech/documentation/scaling/distributed_deployment/"
+      ],
+      [
+        "Qdrant · 容量规划",
+        "https://qdrant.tech/documentation/capacity-planning/"
+      ],
+      [
+        "Qdrant · 一致性保证",
+        "https://qdrant.tech/documentation/scaling/consistency-guarantees/"
+      ]
+    ]
+  },
+  "click": {
+    "purpose": "对大量日志、订单明细和指标做列式扫描、分组汇总与趋势分析，适合报表和监控。",
+    "model": "MergeTree 把每次写入的数据组织为按键排序的数据片段。查询只读需要的列，并利用稀疏索引跳过无关区间。",
+    "guarantees": "复制表默认异步复制，另一副本可能暂时读不到刚写入的数据。可要求多副本确认，但故障时更难满足写入条件。",
+    "scaling": "分布式表可并行读取多个分片并合并结果。分布不均或分组结果过大时，最慢的分片或汇总节点会限制速度。",
+    "ops": "大量零散写入会生成许多小片段。尽量成批写入，跟踪后台合并、复制延迟和磁盘空间，避免与报表查询争抢资源。",
+    "choose": "适合在很多行中读取少量列并做聚合。高频更新单笔订单、跨行事务或强制唯一约束应交给合适的事务库。",
+    "resources": "ClickHouse 开源版部署指南建议 32 GB 或更多内存，并非启动下限。按实际读取的列、同时运行的查询和分组数量测内存峰值。",
+    "sources": [
+      [
+        "ClickHouse · 开源版部署建议",
+        "https://clickhouse.com/docs/guides/oss/best-practices/tips"
+      ],
+      [
+        "ClickHouse · MergeTree 数据组织",
+        "https://clickhouse.com/docs/reference/engines/table-engines/mergetree-family/mergetree"
+      ],
+      [
+        "ClickHouse · 数据复制",
+        "https://clickhouse.com/docs/reference/engines/table-engines/mergetree-family/replication"
+      ],
+      [
+        "ClickHouse · 分布式查询",
+        "https://clickhouse.com/docs/reference/engines/table-engines/special/distributed"
+      ]
+    ]
+  }
+}

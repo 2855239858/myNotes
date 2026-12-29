@@ -85,6 +85,7 @@ function applyChange(fit,visual=false,skipFields=false) {
   if(!skipFields) renderFields();
   if(!visual) queueSimulation();
   else updateNodeMetrics();
+  refreshSurface();
 }
 function travel(back) {
   const src=back?undo:redo,dst=back?redo:undo;

@@ -80,7 +80,7 @@ def test_monitor(b, base):
     p.click('#baseline')
     set_field(p,'n4','scan',1)
     improved=metrics(p)
-    assert '8.03' in improved[1] and '5,243' in improved[3]
+    assert '8.05' in improved[1] and '5,243' in improved[3]
     assert '99%'==p.inner_text('.comp-read')
     assert p.locator('.delta').count()==4
     p.click('#baseline')
@@ -184,7 +184,7 @@ def test_trials(b,base):
     p.wait_for_function("()=>document.querySelector('#trial-go').innerText.includes('开始')")
     assert p.locator('.trial-row:not(.trial-head)').count()==5
     assert p.locator('#trial-choice').input_value()=='scan'
-    assert '8.03 ms' in p.inner_text('#trial-rows')
+    assert '8.05 ms' in p.inner_text('#trial-rows')
     assert project(p)==original
     no_overflow(p)
     p.fill('#trial-values','101')
@@ -194,7 +194,7 @@ def test_trials(b,base):
     p.fill('#trial-values','1，3')
     p.click('#trial-go')
     p.click('[data-use="0"]')
-    assert '8.03' in metrics(p)[1] and p.locator('#metrics .delta').count()==4
+    assert '8.05' in metrics(p)[1] and p.locator('#metrics .delta').count()==4
     assert project(p)['nodes'][3]['p']['scan']==1
     p.click('#undo')
     assert metrics(p)==initial and project(p)==original

@@ -1,9 +1,9 @@
 /* Run the original graph at several settings before applying any change. */
-function showTrials() {
+function showTrials(id=selected) {
   if(modelIssues.length){toast(modelIssues[0],true);return;}
-  const id=selected,n=getNode(id),edge=getEdge(id);
-  if(!n&&!edge)return;
-  const title=n?n.name:getNode(edge.from).name+' → '+getNode(edge.to).name;
+  const n=getNode(id),edge=getEdge(id),h=hostById(id);
+  if(!n&&!edge&&!h)return;
+  const title=h?h.name:n?n.name:getNode(edge.from).name+' → '+getNode(edge.to).name;
   const list=L.dimensions(design,id);
   stopPlay();cancelRun();
   openSheet('trials','参数对比 · '+title,`
@@ -40,8 +40,8 @@ function showTrials() {
         ${bar('loss',percent(r.loss,2),r)}
         <span class="trial-bound">${pretty(r.cap,1)}<small title="${esc(r.name+' · '+r.kind)}">${esc(r.name)}</small></span>
         ${r.current?'<span class="trial-current">当前</span>':`<button type="button" class="plain" data-use="${i}" aria-label="应用 ${axis.title} ${r.value}${axis.unit}">应用</button>`}
-        <small>发出 ${pretty(r.sent)}　失败 ${pretty(r.failed)}　截止未完成 ${pretty(r.open)}　峰值未结算 ${pretty(r.peak)}　·　${esc(r.name)} ${r.kind}
-        ${r.background.enabled?'<br>后台入队 '+pretty(r.background.published)+'　重试耗尽 '+pretty(r.background.failed)+'　未确认 '+pretty(r.background.pending):''}</small>
+        <small>发出 ${pretty(r.sent)}　失败 ${pretty(r.failed)}　截止未完成 ${pretty(r.open)}　峰值未结算 ${pretty(r.peak)}　按时成功 ${pretty(r.timely)}${r.oom?'　OOM '+r.oom+' 次':''}　·　${esc(r.name)} ${r.kind}
+        ${r.background.enabled?'<br>后台入队 '+pretty(r.background.published)+'　最高在途 '+pretty(r.background.peak)+'　最慢确认 '+(r.background.acked?timeText(r.background.worstDelay):'—')+'　重试耗尽 '+pretty(r.background.failed)+'　未确认 '+pretty(r.background.pending):''}</small>
       </div>`).join('');
   }
   function run() {
@@ -75,7 +75,7 @@ function showTrials() {
     const row=rows[+button.dataset.use];
     cancelRun();
     if(result&&!baseline)captureBaseline();
-    closeSheet();setValue(id,axis.key,row.value);
+    closeSheet();change(L.applyAxis(design,id,axis.key,row.value));
     toast('已应用 '+axis.title+' '+row.value+axis.unit+'，可撤销');
   };
   choice.onchange();

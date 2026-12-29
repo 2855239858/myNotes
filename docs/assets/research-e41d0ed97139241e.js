@@ -15,11 +15,15 @@
   filters.onclick=e=>{const btn=e.target.closest('button');if(btn){selected=btn.dataset.group;apply();}};
   search.oninput=apply;
   function reveal() {
+    if(location.hash.startsWith('#tech-')){
+      const record=document.getElementById(location.hash.slice(1));
+      if(record?.matches('#reference details'))record.open=true;
+    }
     if(!location.hash.startsWith('#case-'))return;
     const card=cards.find(el=>'#'+el.id===location.hash);
     if(card?.hidden) {selected='';search.value='';apply();card.scrollIntoView();}
   }
   addEventListener('hashchange',reveal);
   for(const link of document.querySelectorAll('a[href^="#case-"]'))link.addEventListener('click',()=>{selected='';search.value='';apply();});
-  filters.hidden=false;apply();
+  filters.hidden=false;apply();reveal();
 })();
