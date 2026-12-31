@@ -210,6 +210,9 @@ function runSimulation(animate=false) {
   },message=>{stopPlay();showNotice(message,true);});
 }
 function queueSimulation() {
+  // A change and closing its dialog can both schedule a preview. Keep just
+  // one timer so a stale preview cannot terminate a subsequent review.
+  clearTimeout(simTimer);
   if(modelIssues.length) {showNotice(modelIssues[0],true);return;}
   showNotice('正在更新模拟结果…');
   simTimer=setTimeout(()=>runSimulation(),200);

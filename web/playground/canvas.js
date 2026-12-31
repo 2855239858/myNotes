@@ -71,6 +71,7 @@ function nodeHTML(n) {
     <button class="node-face" title="${esc(n.name)} · ${esc(nodeDetail(n))} · ${esc(placementTitle(analysis.plan.nodes.get(n.id)))}">
       <span class="node-top">${stackedPart(n,analysis.plan.nodes.get(n.id).initial)}<span class="node-text"><strong>${esc(n.name)}</strong><small>${locationLabel(n)}</small></span></span>
       <span class="node-bottom"></span>
+      ${isAnchor(n.id)?'<span class="drill-anchor">'+(L.isSource(n)?'输入':n.id==='original'?'原图':'交付')+'</span>':''}
       <span class="bottleneck node-alert" hidden></span>
       ${p.fault&&p.fault!=='off'?`<span class="fault-tag" title="${L.faults[p.fault]}">${icon('warning')} ${p.at}s</span>`:''}
     </button>${input}

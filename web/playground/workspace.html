@@ -15,6 +15,7 @@
     <button class="plain" data-view="map" aria-pressed="true"><i data-icon="layout"></i>拓扑</button>
     <button class="plain" data-view="deploy" aria-pressed="false"><i data-icon="server"></i>部署</button>
     <button class="plain" data-view="overview" aria-pressed="false"><i data-icon="dashboard"></i>总览</button>
+    <button class="plain" id="interview-open" data-drill="library" aria-label="系统设计面试题库" title="系统设计面试练习"><i data-icon="cap"></i><span>面试</span>题库</button>
     <div class="hint-tools">
       <button class="plain" id="hint-switch" type="button" role="switch" aria-label="诊断提醒" aria-checked="true">
         <span class="switch-track" aria-hidden="true"></span><span id="hint-mode">提醒</span>
@@ -37,6 +38,7 @@
 </header>
 <!-- workspace -->
 <main id="main" class="studio" data-surface="map">
+  <section id="interview-bar" aria-label="面试练习" hidden></section>
   <section id="deployment" class="workspace-panel" aria-label="部署与资源" hidden></section>
   <section id="overview" class="workspace-panel" aria-label="系统总览" hidden></section>
   <aside id="tech-peek" role="tooltip" hidden></aside>

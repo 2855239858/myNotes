@@ -1,5 +1,9 @@
 // Monochrome line icons share the page's high-contrast palette.
 const paths={
+  cap:'M2 9 12 4 22 9 12 14ZM6 11v6q6 4 12 0v-6M22 9v7',
+  receipt:'M5 4h4v3h6V4h4v17H5zM9 4a3 3 0 0 1 6 0M8 14l3 3 5-6',
+  target:'M21 12a9 9 0 1 1-9-9M16 12a4 4 0 1 1-4-4M12 12l9-9M21 3h-5M21 3v5',
+  clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',
   server:'M3 3h18v7H3zM3 14h18v7H3zM6 6.5h.1M6 17.5h.1M11 6.5h7M11 17.5h7',
   dashboard:'M3 4h7v9H3zM14 4h7v5h-7zM3 17h7v3H3zM14 13h7v7h-7z',
   info:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v6M12 7v.3',

@@ -228,12 +228,15 @@
   }
   // Propagate visits and expected message bytes. This computes the sustainable
   // rate bound for the source mix, not a percentile or an SLO guarantee.
-  function analyze(d) {
+  function analyze(d,payloadFloor) {
     const L=globalThis.DesignLab;
     const {order,out,roots,map}=graph(d);
     const base=roots.reduce((v,n)=>v+n.p.rps,0);
     const stat=new Map(order.map(n=>[n.id,{ratio:0,kb:0,own:0,full:0}]));
     const links=new Map(),bounds=[];
+    // A floor applied to the mean of two merged streams would underprice
+    // small packets. Keep weighted size classes only for this assessment.
+    const mixes=payloadFloor?.size?new Map(order.map(n=>[n.id,new Map()])):null;
     for (const n of order) {
       const s=stat.get(n.id), edges=out.get(n.id);
       const t=L.tune(n);
@@ -243,9 +246,20 @@
       s.pass=pass(n,t,s.kb);
       const total=edges.reduce((v,e)=>v+e.weight,0);
       for(const e of edges) {
-        const kb=e.kb||(isSource(n)?s.kb:n.p.kb||s.kb);
+        const fixed=e.kb||(isSource(n)?s.kb:n.p.kb);
+        let kb=fixed||s.kb;
         const share=n.p.policy==='split'?(total?e.weight/total:0):1;
         const ratio=s.ratio*s.pass*share*e.calls;
+        if(mixes&&ratio){
+          const min=payloadFloor.get(e.id)||0,dest=mixes.get(e.to);
+          const input=fixed?[[fixed,s.ratio]]:mixes.get(n.id);
+          kb=0;
+          for(const [size,weight] of input){
+            const packet=Math.max(size,min),fraction=weight/s.ratio;
+            dest.set(packet,(dest.get(packet)||0)+fraction*ratio);
+            kb+=packet*fraction;
+          }
+        }
         const target=stat.get(e.to);
         target.ratio+=ratio;target.kb+=kb*ratio;
         const wire=transfer(kb,e.mbps);
@@ -2927,6 +2941,704 @@
   Object.assign(L,{diagnose,diagnosticName});
 })();
 
+/* Original interview drills. Workloads, limits and resource credits are
+ * classroom assumptions, not measurements or company hiring rubrics. */
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab;
+  const interviews={};
+  function task(id,title,level,topic,users,each,factor,kb,ms,delivery,cap,extra){
+    const avg=users*each/86400,peak=avg*factor;
+    const i=Object.keys(interviews).length;
+    interviews[id]={id,title,level,topic,users,each,factor,kb,avg,peak,ms,delivery,cap,
+      success:99.5,timely:98,source:'http',number:i+1,...extra};
+  }
+  task('short','短链跳转',1,'读多写少',2160000,12,4,1,25,0,28,{
+    input:'短码请求',output:'返回目标地址',shock:'热链接过期',hit:80,cold:20,
+    change:'缓存命中率上限从 80% 降至 20%，检查集中回源时的查询能力。',
+    need:['经 API 网关或「查询与组装」处理短码。','从持久映射库按键读。允许在处理请求后加入一层缓存，未命中必须回源。'],
+    choice:'网关负责请求入口，按短码直读映射库。先用最少的环节验证回源能力，再考虑热点缓存。',
+    watch:'高峰测 6 秒，缓存过期测 9 秒。用数据库到达次数除以总输入再比较。若没用缓存，两组访问比例应当接近。',
+    ref:'AWS · 短链网关与键值查询',url:'https://aws.amazon.com/blogs/compute/building-a-serverless-url-shortener-app-without-lambda-part-1/'});
+  task('video','视频分片分发',1,'大对象与带宽',216000,40,5,512,100,0,28,{
+    input:'分片读取',output:'交付视频分片',shock:'分散拖动',hit:90,cold:55,
+    change:'边缘命中上限从 90% 降到 55%。每次回源仍需传输完整分片。',
+    need:['设置边缘缓存、代理入口或查询服务，未命中时从对象存储读取。','每次按 512 KiB 分片计量。为模拟单向传输，上游沿线按等量数据计费，客户端实际的下载速度需另测。'],
+    choice:'CDN 吸收重复访问，源站保留分片。高峰的前段链路需要独立扩容，缓存只能减少后段回源。',
+    watch:'把分片大小乘以每秒播放请求，先检查第一条链路。源站磁盘和链路则应按未命中量核算。',
+    ref:'AWS · CloudFront 视频点播',url:'https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/on-demand-streaming-video.html'});
+  task('suggest','搜索联想',1,'检索与缓存',864000,20,5,0.5,70,0,52,{
+    input:'前缀查询',output:'返回匹配建议',shock:'长尾前缀',hit:75,cold:30,
+    change:'热词命中上限从 75% 降到 30%，未命中时每次检索工作量翻倍。',
+    need:['先用网关或「查询与组装」处理前缀，再到联想索引检索。','允许缓存常用前缀，未命中必须查询文本索引。结果相关性另行评审。'],
+    choice:'查询层归一化前缀，Redis 复用热词结果，文本索引提供未命中的候选。索引端按冷门前缀留出余量。',
+    watch:'观察热词失效后的索引并发与排队时间。扩大查询层对检索瓶颈帮助有限。',
+    ref:'Elastic · 输入时匹配前缀',url:'https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/search-as-you-type'});
+  task('product','商品详情聚合',2,'并行与新鲜度',1728000,10,5,2,40,0,65,{
+    input:'商品详情请求',output:'详情与库存齐全',shock:'库存查询变慢',hit:80,
+    change:'第 2 至 5 秒，库存查询的本地处理耗时变为 4 倍。',
+    need:['由「查询与组装」服务或网关取齐商品资料与库存，每项一次。两项均完成才可返回。','只允许缓存商品资料。库存每次回源读取。DynamoDB 要求强一致读，Cassandra 要求读写确认数之和大于副本数。此规则不证明真实数据新鲜度。'],
+    choice:'在查询服务并行发起两条必需分支，库存直接查主存储。资料支路可单独加缓存，避免整页缓存隐藏库存变化。',
+    watch:'用串行与并行做一次对照。查看库存变慢的场景，再判断继续优化资料读取的收益。',
+    ref:'Redis · Cache-aside 的新鲜度边界',url:'https://redis.io/docs/latest/develop/use-cases/cache-aside/'});
+  task('notify','异步订单通知',2,'排队与恢复',864000,10,6,1,45,3200,50,{
+    source:'event',input:'通知任务',output:'发送服务确认',shock:'发送端停机',
+    change:'第 2 至 4 秒暂停发送端。积压任务仍须按期交付，不能用返回成功代替通知完成。',
+    need:['经一层队列受理，启用「入队成功就返回」。一次受理对应一次后台任务。','只在给定的发送端执行一次「消息推送」。从入口开始计时，后台成功需由发送端完成确认。'],
+    choice:'用工作队列隔开受理与发送。调节预取窗口与消费者数，使下游恢复后有足够的空余并发清掉积压。',
+    watch:'先看入队耗时，再看最终交付。入口绿灯和后台超时可以同时出现。',
+    ref:'Amazon · 防止队列积压失控',url:'https://aws.amazon.com/builders-library/avoiding-insurmountable-queue-backlogs/'});
+  task('feed','首页信息流',2,'候选与排序',864000,10,4,1,100,0,115,{
+    input:'首页刷新',output:'返回个性化排序',shock:'排序开销上涨',
+    change:'第 2 至 5 秒排序开销翻倍。每次排序仍要接收至少 16 KiB 候选。',
+    need:['每次先读取已准备好的候选，只需一次数据库按键读或文本／向量检索。','把候选送到「候选排序」服务。不得用缓存命中提前结束个性化排序。'],
+    choice:'先按用户键读取预制候选，再交给独立的排序服务。排序层按峰值 CPU 和变慢时的排队留出空间。',
+    watch:'候选读取比排序快时，继续扩容存储大多只会增加成本。展开单轮调用明细，比较两层的平均等待。',
+    ref:'Meta · 信息流候选与排序',url:'https://engineering.fb.com/2021/01/26/ml-applications/news-feed-ranking/'});
+  task('chat','在线群聊',3,'扇出与容错',432000,20,4,1,65,0,140,{
+    input:'群聊新消息',output:'写入历史并转发三份',shock:'连接网关失效',
+    change:'第 2 至 5 秒，每个 WebSocket 组件有一个实例停机。模型只测请求处理，不模拟客户端重连。',
+    need:['经 WebSocket 接入。每条消息写入历史库一次，仅由给定的在线推送端推送三次，可在连线上设调用次数。','必须等待历史写入和三份推送全部完成，不允许提前返回。三次调用不证明三个用户实际收到。'],
+    choice:'两台独立网关吸收单实例故障。网关并行写历史和转发，每次发送向推送端发起三次调用。',
+    watch:'核对两条分支的调用量是否为 1 比 3。再让一个网关离线，检查仍有多少请求及时完成。',
+    ref:'Slack · 实时消息传递',url:'https://slack.engineering/real-time-messaging/'});
+  task('image','图片上传与缩略图',3,'异步处理与存储',86400,10,4,128,95,1900,1050,{
+    input:'上传原图',output:'原图与缩略图落盘',shock:'转码节点变慢',
+    change:'第 2 至 5 秒，图片转换耗时翻倍。比较受理延迟和两张图都保存完的时间。',
+    need:['先写原图，再将任务交给一层队列，入队即返回。题内队列携带 128 KiB 原图，避免漏算后台读取。','后台用「媒体转码」处理后写入独立的缩略图存储，输出至少 16 KiB。两个存储均须写入。'],
+    choice:'用两个对象存储端点区分原图和结果。队列解耦上传和耗时的媒体处理，转码服务输出较小的分片。',
+    watch:'按每张图的处理时间估计同时在转码的数量，再比较高峰与转码变慢时的交付 P95。',
+    ref:'AWS · 对象写入触发缩略图生成',url:'https://docs.aws.amazon.com/lambda/latest/dg/with-s3-tutorial.html'});
+  task('payment','支付回执入账',3,'写入承诺与恢复',432000,10,5,2,60,0,150,{
+    input:'支付结果回执',output:'账本写入后确认',shock:'校验主机失效',
+    change:'第 2 至 5 秒，预计最忙的一台校验主机停机。独占或托管环境按单实例失效演练。',
+    need:['只处理回执，不能再次发起「支付调用」。先执行「订单校验」再写账本，写入比例 100%，提交后才响应。','账本使用单写 MySQL 或 PostgreSQL 同步提交。校验层至少两台常驻主机或托管实例。失去任一校验主机后，仍被路由的路径都要可用。账本自身容灾另作追问。'],
+    choice:'分散部署两份校验服务，单写账本等待同步提交完成。这样能测试校验节点失效，无法证明数据库故障时仍可用。',
+    watch:'对照失效期间的明确失败与延迟。单机增加线程不等于增加故障域，数据库高可用仍需另行设计。',
+    ref:'Stripe · Webhook 重复投递与确认',url:'https://docs.stripe.com/webhooks'});
+  task('clicks','广告点击归档',3,'事件流与背压',1728000,10,5,1,50,1200,42,{
+    source:'event',input:'广告点击事件',output:'逐条归档明细',shock:'归档端变慢',
+    change:'第 2 至 5 秒，归档写入的本地服务时间增至三倍。窗口等待也计入交付时间。',
+    need:['经一层队列入队即返回。后台用 Flink 或 Spark 逐条处理，再写入明细库。','每条都要保留，输出比例必须为 100%。不可用过滤模拟汇总。重复和迟到事件的处理另行核对。'],
+    choice:'通过分区日志控制消费者并发，流计算保留每一条明细，最后写入按键分散的存储。流处理只留一个并发槽。增为两个能降低高峰交付延迟，也会增加独占主机的 CPU 和资源点。',
+    watch:'对照消费窗口、未确认条数和写入容量。只有前端受理达标时，继续只扩容发布端没有解决后台积压。',
+    ref:'AWS · Delivery Hero 的实时广告处理',url:'https://aws.amazon.com/blogs/big-data/how-delivery-hero-rebuilt-real-time-ad-measurement-with-apache-flink/'});
+  function estimateWorkload(id,answers={}){
+    const q=interviews[id],expected={avg:q.avg,peak:q.peak,band:q.peak*q.kb/1024};
+    return Object.entries(expected).map(([key,value])=>{
+      const entered=Number(answers[key]),filled=Number.isFinite(entered)&&entered>0;
+      return {key,value,entered:filled?entered:null,pass:filled&&Math.abs(entered-value)<=.05*value+1e-10};
+    });
+  }
+  // A fourth, optional estimate ties each workload to its key decision.
+  // These are bounds or expected values, independent of the learner's graph.
+  function sizingExercise(id,input){
+    const q=interviews[id],peak=q.peak,miss=1-(q.cold??q.hit??0)/100;
+    const jobs={
+      short:['缓存过期后的回源','高峰时缓存只命中 20%。每次未命中都要查一次库，平均每秒会查库多少次？',
+        '次/s',peak*miss,`${peak} × (1 − 20%)`,'这是期望值。大量短码同时过期时，还要为短时间内的集中访问留余量。'],
+      video:['源站出口带宽','高峰时边缘命中率为 55%，其余分片全从源站取。忽略协议开销，每秒要从源站读出多少 MiB？',
+        'MiB/s',peak*miss*q.kb/1024,`${peak} × (1 − 55%) × ${q.kb} ÷ 1,024`,'即使源站只承担未命中部分，靠近播放器的一段仍需交付全部分片。'],
+      suggest:['冷门前缀的检索工作量','高峰时缓存命中率降到 30%，每次未命中的检索开销变为平时两倍。每秒相当于多少次普通检索？',
+        '次/s',peak*miss*2,`${peak} × (1 − 30%) × 2`,'未命中的请求数只乘一次未命中率。再乘二是把工作量换算成普通检索次数。'],
+      product:['聚合请求的读放大','高峰时商品资料命中缓存的比例是 80%，库存每笔回源。每项只读一次，两个数据库合计每秒读几次？',
+        '次/s',peak*(1+miss),`${peak} × [1 + (1 − 80%)]`,'并行发起两次读取可以缩短等待时间，仍需为两个数据库分别估算容量。'],
+      notify:['恢复后的最低消费速率','高峰持续，发送端停机 2 秒。恢复后要在 4 秒内清掉全部积压，同时继续接新任务。忽略重试，平均每秒至少发送几条？',
+        '条/s',peak+peak*2/4,`${peak} + ${peak} × 2 ÷ 4`,'先留出处理新流量的容量，再加上每秒消化的旧任务。实际还要检查单条通知是否超时。'],
+      feed:['候选传输开销','每次刷新都要把 16 KiB 候选交给排序层。高峰时，仅这一段每秒会传输多少 MiB？',
+        'MiB/s',peak*16/1024,`${peak} × 16 ÷ 1,024`,'内部链路可能比入口更忙。缩减候选可以降低传输与排序开销，也可能漏掉相关内容。'],
+      chat:['在线推送扇出','每条群消息要在线推送三份。忽略历史写入和重试，高峰时推送端每秒会收到多少次调用？',
+        '次/s',peak*3,`${peak} × 3`,'调用量按收件人数量成倍增加。等待所有人时，完成时间还取决于最慢的收件端。'],
+      image:['转码并发下界','假设变慢后的状态持续下去，每张原图平均独占一个转码槽 500 ms。高峰时理论上至少要多少个并发槽才能匹配输入？',
+        '个',Math.ceil(peak*.5),`向上取整（${peak} × 0.5）`,'下界对应满载，没有排队余量。题设只慢 3 秒，较少并发也可能靠队列缓冲通过。'],
+      payment:['允许的失败笔数','高峰按题设速率持续 9 秒。入口成功率至少 99.5%，最多允许多少笔失败或未完成？',
+        '笔',Math.floor(peak*9*(100-q.success)/100),`向下取整（${peak} × 9 × 0.5%）`,'失败笔数必须向下取整。满足成功率还要检查提交保障和响应时限。'],
+      clicks:['原始明细日增量','每次点击归档一份明细。按全天平均流量估算，忽略压缩、副本和索引，每天新增多少 GiB？',
+        'GiB/天',q.users*q.each*q.kb/1048576,`${q.users} × ${q.each} × ${q.kb} ÷ 1,024²`,'用全天输入总量估算存储。高峰速率更适合计算瞬时写入能力。']
+    };
+    const [title,prompt,unit,value,formula,why]=jobs[id];
+    const raw=Number(input),entered=Number.isFinite(raw)&&raw>0?raw:null;
+    const exact=id==='image'||id==='payment';
+    const pass=entered!=null&&(exact?entered===value:Math.abs(entered-value)<=value*.05+1e-10);
+    return {title,prompt,unit,value,formula,why,entered,exact,pass};
+  }
+  function interviewDesign(id,reference=false){
+    const q=interviews[id];L.assert(L.own(interviews,id),'未知练习题');
+    const d=L.example('empty');
+    d.name=q.title;
+    Object.assign(d.flow,{seconds:9,begin:2,length:3,factor:q.factor,drain:5});
+    d.goals={...L.goalDefaults,p95:q.ms,success:q.success,slo:q.timely};
+    const node=(id,type,col,name,p={},tune=null,y=0)=>{
+      const v=L.makeNode(id,type,col*236,y,name,p);
+      if(p.job)Object.assign(v.p,{ms:L.jobs[p.job][1],data:L.jobs[p.job][2]});
+      if(tune)v.tune=tune;
+      d.nodes.push(v);return v;
+    };
+    const endpoint=(id,type,col,name,p={},tune=null,y=0)=>{
+      const v=node(id,type,col,name,p,tune,y);
+      return v;
+    };
+    const read={write:0,scan:0},write={write:100,scan:0};
+    node('src',q.source,0,q.input,{kb:q.kb,rps:q.avg,data:q.input});
+    switch(id){
+      case 'short':endpoint('end','mysql',2,'短码映射库',{...read,lanes:2});break;
+      case 'video':endpoint('end','s3',2,'分片源站',{lanes:4});break;
+      case 'suggest':endpoint('end','elastic',3,'前缀索引',{lanes:13});break;
+      case 'product':
+        endpoint('goods','mysql',2,'商品资料',{...read,lanes:2},null,-100);
+        endpoint('end','postgres',2,'实时库存',{...read,lanes:5},null,100);break;
+      case 'notify':endpoint('end','worker',2,'通知发送端',{job:'notify',lanes:4});break;
+      case 'feed':endpoint('end','service',2,'个性化排序',{job:'rank',copies:2,lanes:5});break;
+      case 'chat':
+        endpoint('history','mysql',2,'聊天历史',{...write,lanes:2},null,-100);
+        endpoint('end','worker',2,'在线推送',{job:'notify',lanes:6},null,100);break;
+      case 'image':
+        node('original','s3',1,'原图存储',{lanes:2},{action:'put'});
+        endpoint('end','s3',4,'缩略图存储',{lanes:2},{action:'put'});break;
+      case 'payment':endpoint('end','postgres',2,'交易账本',{...write,lanes:2},{flush:'sync',flushMs:1});break;
+      case 'clicks':endpoint('end','dynamo',3,'点击明细',{...write,lanes:9},{keys:3});break;
+    }
+    if(!reference)return L.validate(d);
+    const link=(from,to,options)=>d.edges.push(L.makeEdge('edge'+d.edges.length,from,to,options));
+    const chain=(...path)=>path.slice(1).forEach((to,i)=>link(path[i],to));
+    switch(id){
+      case 'short':
+        node('router','gateway',1,'跳转网关',{lanes:1});
+        chain('src','router','end');break;
+      case 'video':
+        node('edge','cdn',1,'边缘分发',{hit:90,lanes:2});
+        link('src','edge',{mbps:4000});link('edge','end',{mbps:2000});break;
+      case 'suggest':
+        node('router','gateway',1,'联想入口',{lanes:1});
+        node('cache','redis',2,'热词缓存',{hit:75});
+        chain('src','router','cache','end');break;
+      case 'product':
+        node('api','service',1,'商品聚合',{copies:1,lanes:4});
+        chain('src','api','goods');link('api','end');break;
+      case 'notify':
+        node('jobs','rabbit',1,'通知队列',{lanes:1,early:true,consumers:4,prefetch:4,buffer:3000});
+        chain('src','jobs','end');break;
+      case 'feed':
+        node('candidates','mysql',1,'预生成候选',{...read,lanes:1,kb:16});
+        chain('src','candidates','end');break;
+      case 'chat':
+        node('socket','socket',1,'长连接接入',{copies:2,lanes:1});
+        chain('src','socket','history');link('socket','end',{calls:3});break;
+      case 'image':
+        node('jobs','sqs',2,'转码任务',{early:true,lanes:2,consumers:4,prefetch:6,buffer:500});
+        node('convert','worker',3,'生成小图',{job:'encode',lanes:14,kb:16});
+        chain('src','original','jobs','convert','end');break;
+      case 'payment':
+        node('verify','service',1,'回执校验',{job:'order',copies:2,lanes:2});
+        chain('src','verify','end');break;
+      case 'clicks':
+        node('log','kafka',1,'点击日志',{early:true,lanes:1,consumers:20,partitions:20,buffer:4000});
+        node('process','flink',2,'补充事件字段',{lanes:1,keep:100});
+        chain('src','log','process','end');break;
+    }
+    return L.validate(d);
+  }
+  // Each second design changes a decision, not just the answer's label.
+  // They are also fixtures for the "more than one valid solution" tests.
+  const alternatives={
+    short:['直接查库','加热点缓存','缓存减少了高峰时的查库次数，也多了一次网络跳转。对照过期时的延迟，判断访问集中度是否足以抵消这笔开销。'],
+    video:['边缘分发','网关直连源站','用网关直接读取对象，避免缓存失效与版本管理。每份分片都要回源，需要给存储和回源链路留出更高的带宽。'],
+    suggest:['缓存热词','直接检索','去掉热词缓存，把并发留在索引层。结果更新时少一道失效流程，但每次输入都要走检索。'],
+    product:['并行查询','依次查询','依次查询时，资料查询失败就不再查库存。正常情况下两次等待会相加。对比库存变慢时的尾部延迟。'],
+    notify:['RabbitMQ','托管队列','换用 SQS，把队列进程交给平台。比较受理时延、积压与资源点，实际还需核算消息请求费和重复消费的处理。'],
+    feed:['预生成列表','向量召回','用向量检索替代读取预制列表。召回开销和所需容量都会改变。相关性与候选的新鲜度需用真实样本另测。'],
+    chat:['并行扇出','先写后发','按顺序写历史，再逐一推送，可避免历史写入失败时先发出消息。代价是所有下游延迟相加，仍需单独处理部分送达。'],
+    image:['托管任务队列','自建任务队列','把 SQS 换为 RabbitMQ。对照同样大小原图的入队时间和主机资源。自建队列的备份、恢复与值班也要有人负责。'],
+    payment:['多实例校验','健康分流','让负载均衡按在途请求数选择两组独立部署的校验后端。可独立更新后端，但分流层增加等待和新故障点。本题假设立即识别故障。'],
+    clicks:['Flink 逐条处理','Spark 短窗口','切换到短窗口处理，每条点击仍单独归档。窗口让写入更集中，比较交付延迟和积压。模型未计入真正批量写可能带来的收益。']
+  };
+  for(const [id,[primary,second,discussion]] of Object.entries(alternatives)){
+    Object.assign(interviews[id],{primary,second,discussion});
+  }
+  function interviewAlternative(id){
+    const d=interviewDesign(id,true);
+    const get=key=>d.nodes.find(n=>n.id===key);
+    const replace=(key,type,name,p)=>{
+      const n=get(key);
+      d.nodes[d.nodes.indexOf(n)]=L.makeNode(key,type,n.x,n.y,name,p);
+    };
+    switch(id){
+      case 'short':
+        get('end').x=708;
+        d.nodes.push(L.makeNode('cache','redis',472,0,'热门短链',{hit:80,lanes:1}));
+        d.edges[1].to='cache';d.edges.push(L.makeEdge('edge2','cache','end'));break;
+      case 'video':
+        replace('edge','gateway','分片代理',{lanes:2});
+        Object.assign(get('end').p,{lanes:9,readMB:450});d.edges[1].mbps=3500;break;
+      case 'suggest':
+        d.nodes=d.nodes.filter(n=>n.id!=='cache');
+        d.edges.pop();d.edges[1].to='end';
+        get('end').p.lanes=20;get('end').x=472;break;
+      case 'product':get('api').p.policy='serial';break;
+      case 'notify':
+        replace('jobs','sqs','托管通知队列',{early:true,lanes:2,consumers:4,prefetch:4,buffer:3000});break;
+      case 'feed':
+        replace('candidates','vector','相似候选',{lanes:5,kb:16});get('end').p.lanes=6;break;
+      case 'chat':get('socket').p.policy='serial';break;
+      case 'image':
+        replace('jobs','rabbit','自建转码队列',{early:true,lanes:2,consumers:4,prefetch:6,buffer:500});break;
+      case 'payment':{
+        const v=get('verify');
+        v.p.copies=1;v.x=472;v.y=-100;v.name='校验 A';get('end').x=708;
+        d.nodes.push({...v,id:'backup',p:{...v.p},name:'校验 B',y:100});
+        d.nodes.push({...L.makeNode('lb','lb',236,0,'健康分流',{lanes:4}),tune:{balance:'least'}});
+        d.edges[0].to='lb';
+        d.edges.push(L.makeEdge('edge2','lb','verify'),L.makeEdge('edge3','lb','backup'),L.makeEdge('edge4','backup','end'));
+        break;
+      }
+      case 'clicks':replace('process','spark','补充事件字段',{lanes:4,windowMs:5,keep:100,data:'点击明细'});break;
+    }
+    return L.validate(d);
+  }
+  function interviewStages(q){
+    return [
+      {key:'base',label:'日常',rps:q.avg,seconds:6},
+      {key:'peak',label:'持续高峰',rps:q.peak,seconds:6},
+      {key:'shock',label:q.shock,rps:q.peak,seconds:9}
+    ];
+  }
+  Object.assign(L,{interviews,interviewDesign,interviewAlternative,estimateWorkload,sizingExercise,interviewStages});
+})();
+
+/* Review service semantics first, then replay a common workload. A passing
+ * design can differ from the reference in products, placement and topology. */
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab;
+  const names=ns=>ns.map(n=>n.name).join('、');
+  const app=job=>n=>L.familyOf(n)==='app'&&n.p.job===job;
+  const lookup=n=>app('query')(n)||n.type==='gateway';
+  const db=n=>L.familyOf(n)==='db'&&n.type!=='sqlite';
+  const stored=n=>L.familyOf(n)==='store';
+  const candidate=n=>db(n)||['elastic','vector'].includes(n.type);
+  const cache=n=>L.familyOf(n)==='cache';
+  const stream=n=>L.familyOf(n)==='stream';
+  const early=n=>L.isBroker(n)&&n.p.early;
+  const active=e=>e.weight>0;
+  const seeds=[42,43];
+  const fmt=(v,d=2)=>v==null?'无样本':v.toLocaleString('en-US',{maximumFractionDigits:d});
+  function checkInterview(input,id){
+    L.assert(L.own(L.interviews,id),'请先选一道面试题');
+    const q=L.interviews[id],d=L.validate(input),starter=L.interviewDesign(id);
+    const {map,out,order,roots}=L.graph(d),checks=[];
+    const check=(pass,title,detail,owner='',field='',scope='part')=>{
+      checks.push({pass:!!pass,title,detail,owner,field,scope});
+    };
+    const end=map.get('end');
+    const anchors=starter.nodes.every(n=>map.has(n.id));
+    check(anchors&&roots.length===1&&roots[0].id==='src'&&roots[0].type===q.source,
+      '输入与交付点',anchors?'保留题目给定的唯一流量源，多余的入口会稀释统计。':'缺少题目给定的组件。重置起始图可恢复输入与交付点。');
+    if(!checks[0].pass)return checks;
+    const links=n=>n.p.policy==='split'?out.get(n.id).filter(active):out.get(n.id);
+    // A split chooses one path, while serial and parallel fanout require
+    // every branch. Cap counts above the largest possible required fanout.
+    function paths(match,stop=false){
+      const counts=new Map();
+      for(const n of [...order].reverse()){
+        const own=Number(match(n)),es=links(n);
+        const branch=i=>es.map(e=>counts.get(e.to)[i]*e.calls);
+        const sum=xs=>xs.reduce((s,v)=>s+v,0);
+        const score=i=>!es.length||own&&stop?own:Math.min(4,own+
+          (n.p.policy==='split'?(i?Math.max:Math.min)(...branch(i)):sum(branch(i))));
+        counts.set(n.id,[score(0),score(1)]);
+      }
+      return counts;
+    }
+    const reachable=(from,to,avoid=()=>false)=>{
+      const seen=new Set([from]);
+      for(const n of order)if(seen.has(n.id)&&!avoid(n)){
+        if(n.id===to)return true;
+        for(const e of links(n))seen.add(e.to);
+      }
+      return false;
+    };
+    const through=(to,required,from='src')=>reachable(from,to)&&!reachable(from,to,required);
+    const commonEntry=required=>d.nodes.every(n=>{
+      if(n.p.policy==='split'||links(n).length<2)return true;
+      return through(n.id,required);
+    });
+    const unused=d.nodes.filter(n=>!reachable('src',n.id));
+    const outputs=starter.nodes.filter(n=>!['src','original'].includes(n.id));
+    const leaves=d.nodes.filter(n=>!links(n).length&&!outputs.some(v=>v.id===n.id));
+    const problems=[],invalid=L.preflight(d,v=>problems.push(v));
+    const issue=problems[0];
+    const target=issue?.code==='weight'?[issue.edges[0],'weight','edge']:
+      issue?.code==='output'?[issue.nodes[0],'output','output']:
+      issue?.code==='keda'?[issue.nodes[0],'place','place']:
+      [issue?.nodes[0]||unused[0]?.id||leaves[0]?.id];
+    check(!invalid.length&&!unused.length&&!leaves.length,'所有组件都在有效路径中',
+      invalid[0]||(unused.length?names(unused)+' 没有正权重输入。':leaves.length?names(leaves)+' 尚未连接到指定输出。':'无悬空或无效分支。'),
+      ...target);
+    for(const target of starter.nodes.filter(n=>n.id!=='src')){
+      const expected=id==='chat'&&target.id==='end'?3:1;
+      const [low,high]=paths(n=>n.id===target.id,true).get('src');
+      const leaf=target.id==='original'||!out.get(target.id).length;
+      const actual=low===4?'至少 4':low===high?low:low+'–'+(high===4?'4+':high);
+      check(low===expected&&high===expected&&leaf,target.name+' × '+expected,
+        !leaf?'交付点应当结束这条路径，不能再接无关下游。':'每次入口预计调用 '+actual+' 次（按全部未命中计算）。'+
+        (expected===3?'选中连线，将调用次数设为 3。':expected!==low||expected!==high?'检查分支策略、权重及重复连线。':''),target.id);
+    }
+    if(unused.length||invalid.length||leaves.length)return checks;
+    const filters=d.nodes.filter(n=>stream(n)&&n.p.keep!==100);
+    check(!filters.length,'保留每次输入',filters.length?names(filters)+' 会过滤记录。把输出比例调到 100%。':'没有把过滤掉的记录当作已完成。',
+      filters[0]?.id,'keep');
+    const queues=d.nodes.filter(L.isBroker),front=queues.filter(early);
+    if(q.delivery){
+      const [lo,hi]=paths(early).get('src');
+      const ok=lo===1&&hi===1&&through('end',early)&&queues.length===front.length;
+      check(ok,'一次受理，一次后台交付',ok?'每条路径有一次提前确认。':'每条路径要通过一层队列，启用「入队成功就返回」。多级提前确认无法代表同一笔业务。',
+        queues.find(n=>!early(n))?.id||front[0]?.id,'early');
+    }else check(!front.length,'等待全部必需结果',front.length?'关闭 '+names(front)+' 的提前返回，否则调用方无法确认结果。':'所有必需分支均同步等待。',front[0]?.id,'early');
+    const caches=d.nodes.filter(cache),limit=id==='product'?'goods':'end';
+    const badCache=caches.filter(n=>q.hit==null||!reachable(n.id,limit)||id==='product'&&reachable(n.id,'end')||
+      id!=='video'&&!through(n.id,lookup)||caches.some(m=>m!==n&&reachable(n.id,m.id)));
+    check(!badCache.length,'缓存不能跳过必需工作',badCache.length?names(badCache)+' 命中即结束该分支。'+
+      (q.hit==null?'本题不允许跳过后续处理。':id==='product'?'只在商品查询服务后的资料支路缓存，库存必须每次回源。':'处理请求后最多放一层缓存，不可串接多层虚增命中率。'):'所有命中路径满足本题范围。',badCache[0]?.id);
+    function read(n,strict=false){
+      const t=L.tune(n);
+      check(db(n)&&!n.p.write&&!n.p.scan,'按键读取 · '+n.name,'选持久数据库（SQLite 样本为内存表），写入和全表扫描都应为 0%。',n.id,
+        !db(n)?'type':n.p.write?'write':'scan');
+      if(strict&&n.type==='dynamo')check(t.consistency==='strong','库存读取模式','库存需要强一致读，核对读单位消耗。',n.id,'consistency','tune');
+      if(strict&&n.type==='cassandra')check(L.required(n,t,'read')+L.required(n,t,'write')>t.voters,'库存读写副本相交','调整读写确认数，使 R + W > RF。相交本身不能保证线性一致性。',n.id,'readCL','tune');
+    }
+    function write(n){
+      const t=L.tune(n);
+      check(db(n)&&n.p.write===100,'逐条写入 · '+n.name,'选持久数据库，将写入比例调至 100%，不做扫描。',n.id,db(n)?'write':'type');
+      if(t.flush)check(t.flush==='sync','等待本地提交','异步刷盘存在丢失窗口。请改为同步提交。',n.id,'flush','tune');
+    }
+    if(['short','suggest','product'].includes(id)){
+      check(through('end',lookup)&&(id!=='product'||through('goods',lookup)&&commonEntry(lookup)),'请求处理',
+        id==='product'?'先进入共同的查询服务或网关，再发起两项查询。':'在数据源之前先用 API 网关或「查询与组装」服务处理请求。');
+    }
+    if(id==='short')read(end);
+    if(id==='suggest')check(end.type==='elastic','前缀检索','使用文本索引，向量相似度不能直接验证前缀匹配。',end.id,'type');
+    if(id==='product'){read(map.get('goods'));read(end,true);}
+    if(id==='video'){
+      check(through('end',n=>cache(n)||lookup(n)||n.type==='lb'),'分片分发入口','设置缓存、代理网关、负载均衡或查询服务。');
+      check(stored(end)&&L.tune(end).action==='get','读取源站','源站需要从对象存储读取分片。',end.id,'action','tune');
+    }
+    if(id==='feed'){
+      check(through('end',candidate)&&paths(candidate).get('src')[1]===1,'候选召回','每次排序前需要一次候选读取，可选持久数据库、文本或向量检索。');
+      for(const n of d.nodes.filter(db))read(n);
+      check(app('rank')(end),'个性化排序','把交付点的业务设为「候选排序」。',end.id,'job');
+    }
+    if(id==='notify'||id==='chat'){
+      const extra=d.nodes.find(n=>n!==end&&app('notify')(n));
+      check(app('notify')(end)&&!extra,'推送回执',extra?extra.name+' 也在执行推送。只让给定的推送端发送消息，避免重复通知。':
+        '把推送端的业务设为「消息推送」。',extra?.id||end.id,'job');
+    }
+    if(id==='chat'){
+      const socket=n=>n.type==='socket';
+      check(through('history',socket)&&through('end',socket)&&commonEntry(socket),'双向连接入口','消息要先经过共同的 WebSocket 接入，再入库和推送。');
+      write(map.get('history'));
+    }
+    if(id==='image'){
+      const original=map.get('original');
+      for(const n of [original,end])check(stored(n)&&L.tune(n).action==='put','写入 · '+n.name,'请将对象操作改为写入。',n.id,'action','tune');
+      const premature=d.nodes.find(n=>app('encode')(n)&&!through(n.id,early));
+      check(!premature&&front.length&&through('end',n=>n.id==='original')&&front.every(n=>through(n.id,v=>v.id==='original')&&through('end',app('encode'),n.id)),
+        '先存原图，再受理和转码',premature?premature.name+' 提前转码。保存完整原图并入队后，才能缩小图片。':
+          '原图存储之后连接队列，消费者执行「媒体转码」后才能写入小图。',premature?.id,'job');
+    }
+    if(id==='payment'){
+      const verify=app('order'),plan=L.analyze(d).plan;
+      const debit=d.nodes.find(app('payment'));
+      check(!debit,'只处理回执','交易已完成。移除「支付调用」，避免再次扣款。',debit?.id,'job');
+      check(through('end',verify),'校验回执','所有账本写入路径须先执行「订单校验」。');
+      write(end);
+      check(['mysql','postgres'].includes(end.type)&&plan.nodes.get(end.id).max===1,'单写入口','本题只模拟 MySQL 或 PostgreSQL 的一个写入者，不用多份独立账本分流。',end.id,'copies');
+      const hosts=new Set(),placements=new Map();
+      for(const n of d.nodes){
+        const assigned=plan.nodes.get(n.id).usable.filter(v=>v.initial).map(v=>v.host);
+        placements.set(n.id,assigned);
+        if(verify(n))for(const host of assigned)hosts.add(host);
+      }
+      // A decorative, tiny-weight branch cannot rescue a failed pool.
+      // Only a health-aware dispatcher can skip a directly failed upstream.
+      const survives=failed=>{
+        const alive=n=>verify(n)?placements.get(n.id).some(h=>h!==failed):!placements.get(n.id).length||placements.get(n.id).some(h=>h!==failed);
+        const viable=new Map();
+        for(const n of [...order].reverse()){
+          const health=n.p.policy==='split'&&(L.isBroker(n)||n.type==='lb'&&L.tune(n).balance!=='weighted');
+          const es=links(n).filter(e=>!health||alive(map.get(e.to)));
+          viable.set(n.id,alive(n)&&(n===end||es.length>0&&es.every(e=>viable.get(e.to))));
+        }
+        return viable.get('src');
+      };
+      const isolated=hosts.size>=2&&[...hosts].every(survives);
+      check(isolated,'校验层跨机部署','当前有 '+hosts.size+' 个校验故障域。移除任一校验主机后，每条仍会被选中的路径都必须能完成记账。请分散实例，或让负载均衡跳过失效后端。',d.nodes.find(verify)?.id,'place','place');
+    }
+    if(id==='clicks'){
+      check(front.length&&front.every(n=>through('end',stream,n.id)),'流式处理','在队列和归档之间加入流处理，保留每条明细。');
+      write(end);
+    }
+    return checks;
+  }
+  // Local what-if controls remain editable. The examiner owns arrivals,
+  // lower bounds on work, payloads and latency, and the fault schedule.
+  function interviewRun(input,id,stage,seed,normalized=new Set(),payloadFloor=new Map()){
+    const d=L.validate(input),q=L.interviews[id],shock=stage.key==='shock';
+    d.flow={...L.profile(),mode:'steady',seconds:stage.seconds,begin:2,length:3,drain:5,seed};
+    d.goals={...L.goalDefaults,p95:q.ms,slo:q.timely,success:q.success};
+    const entry=d.nodes.find(n=>n.id==='src');
+    entry.p={...L.defaults(q.source),rps:stage.rps,kb:q.kb,policy:entry.p.policy,data:q.input};
+    delete entry.tune;
+    for(const h of d.hosts||[])h.down=0;
+    function floor(obj,key,min,name){
+      if(obj[key]<min){obj[key]=min;normalized.add(name);}
+    }
+    for(const n of d.nodes){
+      if(L.isSource(n))continue;
+      const p=n.p,base=L.defaults(n.type),t=L.tune(n);
+      p.fault='off';
+      floor(p,'ms',p.job?L.jobs[p.job][1]:base.ms,n.name+' · 本地处理');
+      floor(p,'cv',base.cv,n.name+' · 耗时波动');
+      if(L.familyOf(n)==='db')floor(p,'writeMs',base.writeMs,n.name+' · 写入');
+      if(t.cpuPct!=null){
+        floor(t,'cpuPct',100,n.name+' · CPU 占比');
+        floor(t,'rss',L.tune({...n,tune:null}).rss,n.name+' · 常驻内存');
+      }
+      if(id==='payment'&&n.id==='end')floor(t,'flushMs',1,n.name+' · 刷盘');
+      if(t.itemKB!=null)floor(t,'itemKB',q.kb,n.name+' · 单项大小');
+      if(cache(n)){
+        if(p.hit>q.hit)normalized.add(n.name+' · 命中率');
+        p.hit=Math.min(p.hit,shock&&q.cold!=null?q.cold:q.hit);
+      }
+      n.tune=t;
+      if(!shock)continue;
+      const fault=(kind,down=3,slow=2)=>Object.assign(p,{fault:kind,at:2,down,slow});
+      if(id==='product'&&n.id==='end')fault('slow',3,4);
+      if(id==='notify'&&n.id==='end')fault('all',2);
+      if(id==='feed'&&n.id==='end')fault('slow');
+      if(id==='chat'&&n.type==='socket')fault('one');
+      if(id==='image'&&app('encode')(n))fault('slow');
+      if(id==='clicks'&&n.id==='end')fault('slow',3,3);
+      if(id==='suggest'&&n.id==='end')p.units=Math.min(L.ranges.units[1],p.units*2);
+    }
+    const {map,out,order}=L.graph(d);
+    const bytes=new Map([['src',q.kb]]);
+    const smallest=new Map([['src',L.inputKB(entry)]]);
+    for(const n of order){
+      const min=id==='image'&&app('encode')(n)?16:id==='feed'&&candidate(n)?16:bytes.get(n.id)||q.kb;
+      for(const e of out.get(n.id)){
+        // Keep 0 as inherit. In particular, never shrink a larger packet
+        // after a hop or erase differences between two incoming routes.
+        const explicit=e.kb||n.p.kb;
+        const actual=explicit||smallest.get(n.id);
+        const grow=actual<min;
+        if(grow||e.delay<.4)normalized.add(n.name+' → '+map.get(e.to).name+' · 大小或延迟');
+        if(grow&&explicit)e.kb=min;
+        // A candidate producer can receive both small and large requests.
+        // Apply its floor per call without reducing a larger inherited size.
+        if(grow&&!explicit)payloadFloor.set(e.id,min);
+        e.delay=Math.max(.4,e.delay);
+        bytes.set(e.to,Math.max(bytes.get(e.to)||0,min));
+        smallest.set(e.to,Math.min(smallest.get(e.to)??Infinity,Math.max(min,actual)));
+      }
+    }
+    if(shock&&id==='payment'){
+      const a=L.analyze(d),weights=new Map();
+      for(const n of d.nodes.filter(app('order'))){
+        const slots=a.plan.nodes.get(n.id).usable.filter(v=>v.initial);
+        for(const slot of slots)weights.set(slot.host,(weights.get(slot.host)||0)+a.stat.get(n.id).ratio/slots.length);
+      }
+      const [hot]=[...weights].sort((a,b)=>b[1]-a[1]);
+      if(hot){
+        const m=a.plan.machines.get(hot[0]);
+        if(L.metal(m.kind))Object.assign(d.hosts.find(h=>h.id===m.group),{at:2,down:3,victim:m.position+1});
+        else Object.assign(map.get(m.members[0].id).p,{fault:'one',at:2,down:3});
+      }
+    }
+    return L.validate(d);
+  }
+  // Explicit teaching weights. Charge shared machines only once, including
+  // idle paid capacity. Per-process quotas are separate from host resources.
+  function interviewCost(d,a,r){
+    const time=r.observedMs/1000,totals={machines:0,cloud:0,managed:0,slots:0,links:0};
+    let hosts=0,cores=0,ram=0;
+    const workload=r.resources.workloads,owners=[];
+    for(const m of a.plan.machines.values()){
+      if(m.kind!=='private'&&!L.metal(m.kind))continue;
+      const h=m.spec;
+      hosts++;cores+=h.cores;ram+=h.ram;
+      const value=time*(1+h.cores+h.ram/4096+h.storage/500+h.diskMB/250+h.iops/6000+h.nic/2000+h.files/131072);
+      totals.machines+=value;
+      owners.push({name:m.label,value,id:m.group||m.members[0]?.id,kind:m.group?'host':'node'});
+    }
+    for(const n of d.nodes){
+      if(L.isSource(n))continue;
+      const c=a.plan.nodes.get(n.id),p=n.p,w=workload[n.id];
+      const calls=r.nodes[n.id].arrived;
+      const billing=c.dynamic?w.liveMs/1000:c.max*time;
+      totals.slots+=billing*(.1+c.lanes/50)+time*(p.queue/100000+(p.buffer||0)/100000);
+      if(c.managed){
+        const value=billing*(1+(c.t.keys||1)/2)+calls/1000;
+        totals.managed+=value;
+        owners.push({name:n.name,value,id:n.id,kind:'node'});
+      }
+      if(c.type==='lambda'||c.type==='run'){
+        const value=1.25*billing*(1+c.h.podCPU+c.h.podRAM/4096)+calls/1000;
+        totals.cloud+=value;
+        owners.push({name:n.name,value,id:c.h.id,kind:'host'});
+      }
+    }
+    for(const e of d.edges)totals.links+=time*e.mbps/10000+r.links[e.id].bytes/1073741824;
+    const total=Object.values(totals).reduce((a,b)=>a+b,0);
+    return {totals,hosts,cores,ram,total,top:owners.sort((a,b)=>b.value-a.value)[0]};
+  }
+  function oneRun(d,q,stage,payloadFloor){
+    const a=L.analyze(d,payloadFloor);
+    const expected={end:q.id==='chat'?3:1};
+    if(q.id==='product')expected.goods=1;
+    if(q.id==='image')expected.original=1;
+    if(q.id==='chat')expected.history=1;
+    const receipts={expected,cached:q.id==='product'?'goods':'end'};
+    const r=L.simulate(d,{trace:false,light:true,deliveryMs:q.delivery,receipts,quotaArrivals:true,payloadFloor});
+    const pct=n=>r.sent?100*n/r.sent:0,delivery=r.delivery;
+    const success=pct(r.ok),onTime=pct(r.timely),complete=r.receipts.complete;
+    const useful=r.receipts.useful;
+    const output=complete/stage.seconds,good=pct(useful),rate=useful/stage.seconds;
+    const background=r.background,cost=interviewCost(d,a,r);
+    const p95=r.p95,checks=[
+      ['入口 P95',p95,q.ms,'≤','ms'],['成功比例',success,q.success,'≥','%'],
+      ['按时响应',onTime,q.timely,'≥','%'],['输入期间成功吞吐',r.throughput,stage.rps*.97,'≥','RPS'],
+      ['按期完整交付',rate,stage.rps*q.timely/100,'≥','次/s']
+    ];
+    if(delivery)checks.push(['交付 P95',delivery.p95,q.delivery,'≤','ms'],
+      ['最终交付比例',pct(complete),q.success,'≥','%'],['截止未确认',background.pending,0,'≤','条']);
+    checks.push(['重复交付的请求',r.receipts.duplicate,0,'≤','笔'],['已报完成却缺少输出',r.receipts.missing,0,'≤','笔']);
+    const tests=checks.map(([label,value,target,dir,unit])=>({label,value,target,dir,unit,
+      pass:value!=null&&(dir==='≤'?value<=target+1e-9:value+1e-9>=target)}));
+    const hints=L.diagnose(d,a,r).issues.filter(v=>v.level!=='info'&&!v.code.startsWith('goal.'));
+    const serious=hints.find(v=>v.level==='bad'&&v.code!=='fault.crash'&&v.code!=='fault.down');
+    const problem=serious||hints.find(v=>v.code==='bound')||hints[0];
+    const failure=Object.entries(r.nodes).filter(([,n])=>n.dropped).sort((a,b)=>b[1].dropped-a[1].dropped)[0];
+    const bottleneck=a.bottleneck;
+    const focus=problem?.targets.find(t=>t.scope!=='flow'&&t.scope!=='goal'&&t.key!=='fault'&&t.key!=='at'&&t.key!=='down');
+    const slowest=d.nodes.filter(n=>!L.isSource(n)).sort((a,b)=>r.nodes[b.id].meanWait-r.nodes[a.id].meanWait)[0];
+    const backlog=d.nodes.filter(L.isBroker).reduce((v,n)=>v+r.nodes[n.id].peakBuffer,0);
+    const visited=d.nodes.map(n=>{
+      const s=r.nodes[n.id];
+      return {id:n.id,arrived:s.arrived,served:s.served,fail:s.dropped,hits:s.hits,acked:s.acked,
+        wait:s.meanWait,buffer:s.peakBuffer,confirmed:s.published,peak: r.resources.workloads[n.id].peakOnline};
+    });
+    const cause=r.receipts.duplicate?{title:'一次输入产生了多余的成功输出',detail:'检查重试范围。一个分支失败时重放整组会重复推送或写入。缩小重试范围，并在实际服务验证业务幂等。'}:
+      problem?{title:problem.title,detail:problem.detail,evidence:problem.evidence,focus}:
+      {title:'核对排队与慢路径',detail:'比较入口等待、处理时间和交付时限，逐段检查调用。'};
+    return {seed:d.flow.seed,pass:tests.every(v=>v.pass),tests,p95,success,onTime,good,complete,useful,
+      sent:r.sent,failed:r.failed,open:r.open,output,rate,throughput:r.throughput,backend:delivery?.p95,
+      published:background.published,acked:background.acked,pending:background.pending,exhausted:background.failed,
+      observed:r.observedMs,backlog,cost,visited,cause,
+      failure:failure&&{id:failure[0],count:failure[1].dropped},
+      wait:slowest&&{id:slowest.id,ms:r.nodes[slowest.id].meanWait},
+      bound:bottleneck&&{id:bottleneck.id,label:bottleneck.name,kind:bottleneck.kind,cap:bottleneck.cap}};
+  }
+  function stageSummary(stage,runs){
+    // Show the least favorable result per metric and retain both raw runs.
+    const tests=runs[0].tests.map((_,idx)=>runs.map(row=>({...row.tests[idx],seed:row.seed})).reduce((a,b)=>
+      a.value==null?a:b.value==null?b:(a.dir==='≤'?a.value>=b.value:a.value<=b.value)?a:b));
+    return {...stage,pass:runs.every(row=>row.pass),runs,tests};
+  }
+  function benchmark(input,id,progress,cut=false){
+    const q=L.interviews[id],normalized=new Set(),stages=[];
+    const totals={machines:0,cloud:0,managed:0,slots:0,links:0};
+    let sent=0,useful=0,total=0;
+    for(const stage of L.interviewStages(q)){
+      const runs=[];
+      for(const seed of seeds){
+        const floor=new Map(),d=interviewRun(input,id,stage,seed,normalized,floor);
+        progress?.(stage,seed);
+        const row=oneRun(d,q,stage,floor);
+        if(cut&&!row.pass)return null;
+        runs.push(row);
+        sent+=row.sent;useful+=row.useful;total+=row.cost.total;
+        for(const key of Object.keys(totals))totals[key]+=row.cost.totals[key];
+      }
+      stages.push(stageSummary(stage,runs));
+    }
+    const performance=stages.every(v=>v.pass),unit=useful?1000*total/useful:null;
+    const economical=unit!=null&&unit<=q.cap;
+    return {performance,economical,pass:performance&&economical,stages,normalized:[...normalized],totals,
+      sent,useful,total,unit,peak:stages[1].runs[0].cost,delivered:100*useful/sent};
+  }
+  function applyReduction(input,step){
+    const d=L.validate(input);
+    const obj=step.scope==='host'?d.hosts?.find(v=>v.id===step.owner):d.nodes.find(v=>v.id===step.owner)?.p;
+    L.assert(obj&&obj[step.key]===step.before,'设计已修改，请重新评审');
+    obj[step.key]=step.value;
+    return L.validate(d);
+  }
+  function tryReducing(d,id,current,report){
+    const plan=L.analyze(d).plan;
+    const choices=[];
+    function offer(scope,item,key,label,min,weight){
+      const before=(scope==='host'?item:item.p)[key];
+      if(before<=min)return;
+      const value=Math.max(min,Math.floor(before*.7));
+      if(value>=before)return;
+      const add=v=>choices.push({scope,owner:item.id,key,before,value:v,label,name:L.diagnosticName(d,item),weight:(before-v)*weight});
+      if(value>Math.max(min,2))add(Math.max(min,2));
+      add(value);
+    }
+    for(const h of d.hosts||[])if(L.metal(h.kind)){
+      offer('host',h,'cores','每台 vCPU',1,h.units);
+      offer('host',h,'units','主机数',Math.max(1,h.victim),h.cores+1);
+    }
+    for(const n of d.nodes)if(!L.isSource(n)){
+      const c=plan.nodes.get(n.id),p=n.p;
+      const min=Math.max(1,c.t.voters||0,c.t.queueType==='quorum'?3:1,
+        id==='chat'&&n.type==='socket'||id==='payment'&&app('order')(n)?2:1);
+      if(!c.dynamic)offer('part',n,'copies','固定实例数',min,c.type==='private'?c.lanes+3:1);
+      if(c.lanes===p.lanes&&c.lanes>1)offer('part',n,'lanes','单实例并发',1,c.type==='private'?p.copies:.02);
+    }
+    choices.sort((a,b)=>b.weight-a.weight);
+    let tested=0;
+    for(const step of choices){
+      if(tested===3)break;
+      try{
+        const trial=applyReduction(d,step);
+        if(!checkInterview(trial,id).every(v=>v.pass))continue;
+        const a=L.analyze(trial);
+        // Do not recommend a cheaper configuration which loses a replica,
+        // fault domain or explicit reliability guarantee.
+        if([...a.plan.nodes.values()].some(c=>c.fit<c.initial&&!c.source&&!c.managed))continue;
+        if([...a.plan.nodes.values()].some(c=>{
+          const before=plan.nodes.get(c.id);
+          return before.count>=2&&c.count<2&&!before.managed;
+        }))continue;
+        tested++;
+        report?.({kind:'reduce',index:tested,label:step.name+' · '+step.label});
+        const r=benchmark(trial,id,null,true);
+        if(r?.performance&&r.unit<current.unit*.995)return {tested,step,unit:r.unit,
+          peak:r.stages[1].tests[0].value,shock:r.stages[2].tests[0].value,delivered:r.delivered,pass:r.pass};
+      }catch{/* A reduction can be invalid for this deployment. */}
+    }
+    return {tested};
+  }
+  function assessInterview(input,id,report,options={}){
+    L.assert(L.own(L.interviews,id),'未知练习题');
+    const reference=L.interviewDesign(id,true);
+    const checks=options.reference?[]:checkInterview(input,id);
+    const progress=kind=>(stage,seed)=>report?.({kind,label:stage.label,seed});
+    let student=null,error='',reduction=null;
+    if(!options.reference&&checks.every(v=>v.pass)){
+      try{
+        student=benchmark(input,id,progress('student'));
+      }catch(e){error=e.message;}
+    }
+    const standard=benchmark(reference,id,progress('standard'));
+    const alternative=benchmark(L.interviewAlternative(id),id,progress('alternative'));
+    if(student?.performance&&options.optimize!==false)reduction=tryReducing(input,id,student,report);
+    return {id,checks,student,standard,alternative,error,reduction};
+  }
+  Object.assign(L,{checkInterview,interviewRun,interviewCost,benchmark,assessInterview,applyReduction,interviewSeeds:seeds});
+})();
+
 /* Seeded, open-loop discrete-event simulation. One root owns one final result
  * regardless of cache hits, fan-out, retries or the number of successful leaves. */
 (() => {
@@ -2996,7 +3708,7 @@
     const d=L.validate(input);
     const issues=L.preflight(d);
     assert(!issues.length,issues[0]);
-    const g=L.graph(d), f=d.flow, a=L.analyze(d);
+    const g=L.graph(d), f=d.flow, a=L.analyze(d,options.payloadFloor);
     const base=options.rate??a.base;
     const inputCount=a.offered.reduce((v,r)=>v+r,0)*(base/a.base);
     const tooLarge='单轮最多模拟 '+limits.arrivals.toLocaleString('en-US')+' 个入口请求，请缩短输入时长或降低速率。';
@@ -3010,6 +3722,34 @@
     let now=0,second=emptySecond(),sent=0,ok=0,failed=0,visits=0,emitted=0,liveCalls=0,lastCall=0,lastSeen=0,openPeak=0;
     const background={enabled:d.nodes.some(n=>n.p.early),published:0,acked:0,failed:0,
       pending:0,peak:0,last:0,totalDelay:0,worstDelay:0,loss:0};
+    // Interview runs preserve a single receipt per input even if the queue
+    // retries. The contract allows exactly one early handoff per request.
+    const contract=options.receipts;
+    const delivery=options.deliveryMs||contract?{complete:0,onTime:0,useful:0,withinInput:0,duplicate:0,missing:0}:null;
+    const endTimes=[];
+    function recordOutput(ticket,id){
+      if(!ticket||!contract||!Object.hasOwn(contract.expected,id))return;
+      const hits=ticket.outputs;
+      hits[id]=(hits[id]||0)+1;
+      if(hits[id]>contract.expected[id]&&!ticket.duplicate){
+        ticket.duplicate=true;delivery.duplicate++;
+      }
+    }
+    function reconcileReceipt(ticket){
+      if(!ticket||ticket.counted||ticket.accepted==null||options.deliveryMs&&ticket.delivered==null)return;
+      ticket.counted=true;
+      if(ticket.duplicate)return;
+      if(contract&&Object.keys(contract.expected).some(id=>ticket.outputs[id]!==contract.expected[id])){
+        delivery.missing++;return;
+      }
+      const elapsed=Math.max(ticket.accepted,ticket.delivered??0)-ticket.begin;
+      endTimes.push(elapsed);delivery.complete++;
+      if(now<1000*f.seconds)delivery.withinInput++;
+      if(!options.deliveryMs||elapsed<=options.deliveryMs){
+        delivery.onTime++;
+        if(ticket.accepted-ticket.begin<=(d.goals||L.goalDefaults).p95)delivery.useful++;
+      }
+    }
     const at=(t,fn)=>{assert(t>=now,'事件时钟不能倒退');if(t<stop)cal.add(t,fn);};
     const wires=new Map(d.edges.map(e=>[e.id,{e,free:0,count:0,bytes:0,wait:0,transmit:0,peak:0,interrupted:0,frames:new Set()}]));
     const states=new Map(d.nodes.map(n=>{
@@ -3083,7 +3823,8 @@
       function send(w,finish) {
         assert(++emitted<=limits.visits,'下游调用过多，请减少调用倍数或缩短时长。');
         assert(++liveCalls+background.pending<=limits.pending,'同时等待结果的调用过多，请减少并发输入、调用倍数或队列长度。');
-        const e=w.e,size=e.kb||(isSource(s.n)?kb:s.p.kb||kb),target=states.get(e.to);
+        const e=w.e,target=states.get(e.to);
+        const size=Math.max(options.payloadFloor?.get(e.id)||0,e.kb||(isSource(s.n)?kb:s.p.kb||kb));
         const frame=hw.transmit(s,target,w,size,replica);
         const {wire,preferred}=frame;
         frame.sent=now;
@@ -3092,10 +3833,10 @@
         w.transmit+=wire;
         w.count++;w.bytes+=size*1024;
         let span;
-        if(trace&&trace.spans.length<48) {
+        if(trace?.spans&&trace.spans.length<48) {
           span={edge:e.id,node:e.to,kb:size,sent:now,startWire:frame.begin,arrival:w.free+e.delay};
           trace.spans.push(span);
-        } else if(trace) trace.clipped=true;
+        } else if(trace?.spans) trace.clipped=true;
         function settle(result){
           if(span) {span.result=result;span.done=now;}
           w.pending--;liveCalls--;lastCall=now;finish(result);
@@ -3173,7 +3914,7 @@
     }
     // A publish confirmation releases only this path's caller. The delivery
     // retains a separate completion and remains visible through the drain.
-    function trackDelivery(span) {
+    function trackDelivery(span,ticket) {
       const start=now,b=background;
       b.published++;b.pending++;b.peak=Math.max(b.peak,b.pending);
       if(span)span.early=true;
@@ -3181,6 +3922,7 @@
         b.last=now;b.pending--;
         if(span){span.confirmed=now;span.delivered=success;}
         if(success){
+          if(ticket){ticket.delivered=now;reconcileReceipt(ticket);}
           b.acked++;b.totalDelay+=now-start;
           b.worstDelay=Math.max(b.worstDelay,now-start);
         } else b.failed++;
@@ -3192,7 +3934,7 @@
         if(s.depth>=p.buffer) {hw.releaseDisk(s,job,false);return fail(s,'overflow',done,job.span);}
         const retained=hw.retain(s,job);
         if(retained.error){hw.releaseDisk(s,job,false);return fail(s,retained.error,done,job.span);}
-        s.ready.push({kb:job.kb,done:p.early?trackDelivery(job.span):done,attempt:0,trace:job.trace,span:job.span,
+        s.ready.push({kb:job.kb,done:p.early?trackDelivery(job.span,job.trace?.ticket):done,attempt:0,trace:job.trace,span:job.span,
           release:retained.release,replica:job.replica});
         s.depth++;s.published++;second.published++;
         s.peakBuffer=Math.max(s.peakBuffer,s.depth);
@@ -3202,7 +3944,7 @@
       if (s.kind==='cache') {
         const hit=s.mix()*100<L.hitRate(n,s.t,job.kb);
         if(job.span)job.span.action=hit?'缓存命中':'未命中';
-        if(hit){s.hits++;return done(true);}
+        if(hit){s.hits++;recordOutput(job.trace?.ticket,contract?.cached);return done(true);}
       }
       if (s.kind==='stream'&&s.mix()*100>=p.keep) {
         if(job.span)job.span.action='已过滤';
@@ -3336,6 +4078,7 @@
         unlock(s,job);
         s.served++;s.serviceTime+=now-begin;
         if(s.p.error&&s.errors()*100<s.p.error)return abort(s,job,'error');
+        recordOutput(job.trace?.ticket,s.n.id);
         if(!isBroker(s.n))hw.releaseDisk(s,job,true);
         if(s.hold)forward(s,job,result=>{
           if(job.cancelled)return;
@@ -3432,9 +4175,11 @@
         trace={id:sent,source:s.n.id,begin,spans:[],end:stop,result:null};
         samples[Math.floor(now/1000)].push(trace);
       }
+      if(delivery)(trace??={}).ticket={begin,outputs:{}};
       const lead=L.inputDelay(s.n,s.t);
       const send=()=>route(s,L.inputKB(s.n,s.t),success=>{
         if(trace){trace.end=now;trace.result=success;}
+        if(success&&trace?.ticket){trace.ticket.accepted=now;reconcileReceipt(trace.ticket);}
         lastSeen=now;
         if(success) {
           ok++;second.ok++;latencies.push(now-begin);current.push(now-begin);
@@ -3469,7 +4214,11 @@
         if(!r) continue;
         const count=quotas[i][sourceIndex];
         at(i*1000,()=>{
-          if(f.arrival==='fixed') {
+          if(options.quotaArrivals){
+            // For comparable interview trials keep each second's exact
+            // volume, with random arrival times inside the second.
+            for(let j=0;j<count;j++)at((i+rng())*1000,()=>launch(s));
+          } else if(f.arrival==='fixed') {
             // Stream events instead of filling the calendar a second in advance.
             let index=0;
             const tick=()=>{launch(s);if(++index<count)at(i*1000+(index+.5)*1000/count,tick);};
@@ -3528,7 +4277,9 @@
     const resources=hw.report(observedMs);
     const deadline=(d.goals||L.goalDefaults).p95;
     const timely=latencies.reduce((v,ms)=>v+(ms<=deadline?1:0),0);
+    if(delivery)delivery.p95=quantile(endTimes.sort((a,b)=>a-b),.95);
     return {sent,ok,failed,open,openPeak,finished,timely,deadline,observedMs,throughput:finished/f.seconds,traces,sampleLimit,stop,background,resources,
+      ...(options.deliveryMs?{delivery}:{}),...(contract?{receipts:delivery}:{}),
       loss:sent?(failed+open)*100/sent:0,failRate:sent?failed*100/sent:0,
       p50:quantile(latencies,.5),p95:quantile(latencies,.95),p99:quantile(latencies,.99),
       lastSeen,drainMs:open?null:Math.max(0,lastSeen-1000*f.seconds),timeline,nodes,links};
@@ -3584,6 +4335,7 @@
     return {records,low,high,limited:low===maxRate,maxRate,settings,seeds};
   }
   function execute(op,d,settings,report) {
+    if(op==='interview')return L.assessInterview(d,settings.id,report,settings);
     if(op==='sweep')return sweep(d,settings,report);
     if(op==='compare')return L.compare(d,settings,report);
     if(op==='technologies')return L.benchPair(d,settings);

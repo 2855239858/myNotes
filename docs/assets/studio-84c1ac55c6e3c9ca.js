@@ -4,9 +4,14 @@ const L=globalThis.DesignLab;
 const studyCases=[{"title": "分布式 Memcache", "question": "把 Memcached 命中率从 95% 降到 40%。数据库访问量会放大几倍？这里不模拟租约合并。"}, {"title": "TAO 社交图", "question": "第一级命中 80%，把第二级从 0% 提到 80%。预计只剩多少请求会到达数据库？"}, {"title": "Haystack 照片存储", "question": "把图片寻址开销从 2 ms 提到 16 ms。再放大图片，比较寻址与传输的影响。"}, {"title": "HydraBase 消息存储", "question": "先让两台存储中的一台停机，再中断整个组。比较中断请求数和停机期间的失败。"}, {"title": "动态消息排序", "question": "让每个入口请求从一次检索改为四次并行检索，看看瓶颈会从哪里移到哪里。"}, {"title": "万亿条消息的冷热分区", "question": "提高 A 分片的权重，使约 95% 的请求集中到它。总容量是否还能按两台机器相加？"}, {"title": "实时消息分发", "question": "每条消息从投递两次改为八次，比较入口消息数与推送调用量。"}, {"title": "用 Vitess 扩展数据存储", "question": "对照等权与九比一分流，观察最忙分片的占用和等待。"}, {"title": "Magic Pocket 文件块", "question": "保持请求数和分块数不变，把块从 512 KiB 增加到 2 MiB。最先受限的是网络还是存储？"}, {"title": "Blackbird 代码搜索", "question": "并行查询两个索引，让其中一个慢下来，观察端到端 P95。"}, {"title": "保险事件重试与死信", "question": "下游错误率为 15%。把重试从零次改为两次，比较失败和延迟。重试耗尽后记为失败，未单独存储死信。"}, {"title": "Kappa 实时与回填", "question": "逐步提高历史回填速率，查看与实时流共用的计算组件何时出现排队。"}, {"title": "Schemaless 行程存储", "question": "数据库短暂停机时，把消息缓冲从 200 条加到 5,000 条。比较丢弃量与完成时间。"}, {"title": "行程与配送履约平台", "question": "让通知服务短时离线。队列仍能接收多少条消息？何时才收到消费确认？"}, {"title": "M3 指标平台", "question": "把指标的输出比例降至 10%。核对数据库每秒到达量与等待队列。"}, {"title": "API 速率与并发保护", "question": "收紧网关的每秒放行上限，在报告中区分主动拒绝与服务队列满。"}, {"title": "不停机迁移", "question": "并行双写时，降低新表的写入并发。观察旧表正常时整条请求是否仍能成功。"}, {"title": "Pod 故障隔离", "question": "停掉分片 A，观察分片 B 的处理量。对照整个请求链的失败率。"}, {"title": "抢购结账的入口保护", "question": "给抢购入口设置每秒 1,000 次的上限，比较被拒绝数和数据库等待时间。"}, {"title": "事件投递到云端", "question": "将末端写入带宽调低，比较消息进入速度、确认速度和最终未完成数量。"}, {"title": "分层缓存的拓扑选择", "question": "在两层缓存间增加 40 ms 网络延迟。即使命中率不变，端到端延迟会怎样？"}, {"title": "分布式等候室", "question": "将两条限速路径从均分改为九比一，检查总放行量。此处只模拟准入，不模拟排队页面。"}, {"title": "Queues 横向扩展", "question": "在处理器并行度不变时增加消费者数，检查瓶颈何时移到处理器或发布端。"}, {"title": "HAProxy 与 MySQL 读池", "question": "把读副本 A 的权重设为零，模拟从读池摘除。此实验不判定副本数据的新旧。"}, {"title": "DGit 仓库复制", "question": "从一次只选一个存储改为同时写两份，比较带宽用量与请求完成时间。"}, {"title": "ATF 异步任务调度", "question": "执行器停机四秒，把队列加大，比较丢弃量、积压与追赶时间。"}, {"title": "Iguazu 实时事件处理", "question": "只把清洗分支的并发降到 1。两条分支共享确认窗口，哪一层会积压？"}, {"title": "直播聊天室", "question": "让广播投递数从两次增加到十二次，查看推送端的负载。实验没有模拟在线订阅的失联语义。"}, {"title": "任务队列过载", "question": "数据库暂时变慢，先看小队列的损失，再增大缓冲。失败与等待各有什么变化？"}, {"title": "个性化偏好的过滤路径", "question": "先在历史和偏好两条路径间分流，再改成每次两路都计算，比较运算量。"}, {"title": "Borg 集群调度", "question": "在近满载时下线一台实例。再预留一台，观察排队和长尾变化。"}, {"title": "Bigtable 的行范围", "question": "固定总并发，把扫描比例从 1% 增到 5%。再改变扫描行数，观察容量变化。"}, {"title": "大规模扇出的长尾", "question": "保持平均值不变，增加一个分支的耗时波动，比较两次完整请求的 P95。"}, {"title": "Dremel 交互分析", "question": "减少 ClickHouse 每行读取的字节，比较这项优化和单纯增加并发的效果。"}, {"title": "MillWheel 有状态计算", "question": "中断流处理四秒，查看积压和恢复。实验不保证水位、窗口重建或恰好一次语义。"}, {"title": "Dynamo 购物车", "question": "一个写入分支持续出错时，对比两路都必须成功与只选一路。两者均未实现仲裁写。"}, {"title": "订单履约事件", "question": "筛选后只转发 30% 的事件，核对履约记录的工作量和整个系统的失败率。"}, {"title": "视频点播", "question": "比较提升转码并发前后的排队，再增加文件大小，判断先受限于传输还是计算。"}, {"title": "物联网传感器链路", "question": "保持两个数据源不变，每条记录从查表一次改为三次，测算补充信息的额外成本。"}, {"title": "RabbitMQ 触发 Lambda", "question": "保持消费者数量不变，把每个消费者预取从 1 增加到 5，比较入队量、确认量和在途数。"}];
 const technology={"http":{"purpose":"模拟用户打开页面或调用接口，观察请求集中到来时还能否按时拿到响应。","model":"一次操作可发出多次 HTTP 请求。按方法、路径和请求体大小分类，分别统计每秒到达量。","guarantees":"超时后服务端可能已经提交。GET、PUT 等方法具有幂等语义，重发创建订单的 POST 前应先核对操作标识。","scaling":"HTTP/2 一条连接可同时承载多个流。用 k6 按固定速率施压时，虚拟用户不足会漏发请求，先核实发压端能跟上。","ops":"分别记录目标速率、实际发出量和响应耗时。复用连接与每次新建连接的成本不同，应分开测量。","choose":"想知道同步接口何时超时，选请求流量。若关注一笔订单触发多少后续动作，还要统计它产生的事件。","resources":"HTTP/2 的每连接并发流上限由对端通告，初始不限，RFC 建议设置时至少为 100。按目标请求率乘平均响应秒数估计所需在途量。","sources":[["RFC 9110 · HTTP 语义与幂等方法","https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2"],["Grafana k6 · 固定到达率","https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/constant-arrival-rate/"],["RFC 9113 · HTTP/2 流与并发设置","https://www.rfc-editor.org/rfc/rfc9113.html#section-6.5.2"]]},"event":{"purpose":"把订单已支付、商品已更新等已经发生的事实送给下游，各订阅方可以独立处理。","model":"按 CloudEvents 表达事件。来源和标识共同区分事件，类型用于路由，数据部分承载本次变化。","guarantees":"事件格式本身不保证顺序或交付次数。重发可能产生重复，消费者可按来源与事件标识去重。","scaling":"同一事实供多个系统使用时，投递次数随订阅方数增长。若必须按订单排序，要留意单个热门订单的积压。","ops":"要让改库和记录待发事件同时成功，可用同一事务写业务表和发件箱。另需维护转发、重试和清理。","choose":"适合通知、统计和异步联动。若用户必须等库存扣减成功才收到确认，应另设返回结果的路径。","resources":"CloudEvents 1.0.2 规定中间方要能转发不超过 64 KB 的事件，这是互操作基线。按编码后事件大小乘事件速率估带宽。","sources":[["CloudEvents 1.0.2 · 事件标识与属性","https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md"],["AWS · 事务发件箱模式","https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html"]]},"iot":{"purpose":"模拟大量设备按周期上传温度、位置或状态，观察集中补报对入口和消费者的影响。","model":"以 AWS IoT Core 的 MQTT 为例，设备连到消息代理，按主题发布读数，订阅者按主题筛选。","guarantees":"QoS 0 无交付确认。QoS 1 在收到确认前可重发，可能重复。代理已确认也不能证明下游已入库。","scaling":"设备数影响连接数，上报频率影响消息量。整点齐发和断网后同时重连会把平均流量压缩成尖峰。","ops":"持久会话可暂存部分离线订阅消息，但有上限。设备自身断网期间的采样还需本地缓存、补传和去重。","choose":"适合连接多、单次读数小的遥测。若设备只偶尔上传大文件，可考虑直接写对象存储并另发通知。","resources":"AWS IoT Core 单条发布载荷上限 128 KB，每条连接每秒最多 100 次发布，包含收发两向。估算补报时要同时核对账户配额。","sources":[["AWS IoT Core · MQTT 交付与会话","https://docs.aws.amazon.com/iot/latest/developerguide/mqtt.html"],["AWS IoT Core · 消息与连接配额","https://docs.aws.amazon.com/general/latest/gr/iot-core.html"]]},"lb":{"purpose":"让多个后端共同接收流量。以 NGINX 为例，通常由它为每次请求选择一台后端。","model":"默认轮询，也可提高某台后端的权重，或优先选择活跃连接较少的后端。权重决定流量比例。","guarantees":"被动健康检查会暂时避开失败节点。请求发给后端后，默认不会把非幂等请求随意转给下一台重试。","scaling":"增加后端可以分担计算，但共享数据库和代理出口仍会受限。会话绑定还可能让部分节点长期过载。","ops":"要设置失败次数、超时与恢复窗口，并演练移除一台后端后剩余节点能否接住流量。代理本身也需要冗余。","choose":"适合同一接口有多台可互换实例的情况。多服务鉴权、按用户配额等需求还需单独制定入口策略。","resources":"NGINX 每个工作进程的 worker_connections 默认 512，客户端与上游连接都占名额，实际还受文件描述符上限约束。","sources":[["NGINX · HTTP 负载均衡","https://nginx.org/en/docs/http/load_balancing.html"],["NGINX · 并发连接与文件描述符","https://nginx.org/en/docs/ngx_core_module.html#worker_connections"],["NGINX · 代理重试与超时","https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_next_upstream"]]},"gateway":{"purpose":"以 Kong Gateway 为例，让多个 API 统一管理路由、身份验证和访问频率。","model":"按方法、主机和路径匹配路由，将请求转给对应服务。可在路由上配置密钥验证与限流插件。","guarantees":"限流插件达到阈值可返回 429。本地计数只覆盖当前节点，流量分散到多台网关时，同一用户的总量可能超过单机设定值。","scaling":"增加网关实例可分担转发压力。若必须共享计数，可用 Redis 等外部存储，同时要考虑新增的访问延迟和故障依赖。","ops":"分别跟踪路由匹配失败、身份验证失败、限流和后端错误。发布插件或规则前，用真实请求组合检查额外耗时。","choose":"多个接口共享身份与流量策略时有用。若只是把同类请求分给几台机器，先评估负载均衡是否已足够。","resources":"Kong 建议每个工作进程先预留约 500 MB 内存，另计共享缓存和插件队列。比较启用插件前后的 CPU 与内存峰值。","sources":[["Kong Gateway · 请求路由","https://developer.konghq.com/gateway/entities/route/"],["Kong Gateway · 限流与共享计数","https://developer.konghq.com/plugins/rate-limiting/"],["Kong Gateway · 资源规划","https://developer.konghq.com/gateway/resource-sizing-guidelines/"],["Kong Gateway · Key Auth","https://developer.konghq.com/plugins/key-auth/"]]},"socket":{"purpose":"在一条保持打开的连接上双向传送消息，适合聊天、行情推送和多人协作。","model":"以 NGINX 代理 WebSocket 为例，客户端经 HTTP 升级连接后双向收发帧。一次握手可以承载多条消息。","guarantees":"同一 TCP 连接内按序传输。断线重连后，协议不自动补回缺失的业务消息，可靠推送需另存序号和确认点。","scaling":"扩容时，新连接可分到新实例，旧连接仍留在原实例。跨实例广播还需找到每个订阅者所在的节点。","ops":"维护心跳、空闲超时和断线重连。滚动更新时要预留时间排空旧连接，并防止所有客户端同时重连。","choose":"适合服务器随时推送消息。只需低频查询时，短请求更容易部署，也无需持续维护空闲连接状态。","resources":"Python websockets 15 的 asyncio 实现默认每连接约 64 KiB，关闭压缩约 14 KiB。还要加上业务与网络缓冲，单测广播带宽。","sources":[["RFC 6455 · WebSocket 协议","https://www.rfc-editor.org/rfc/rfc6455.html"],["NGINX · WebSocket 反向代理","https://nginx.org/en/docs/http/websocket.html"],["websockets 15 · 单连接内存与缓冲","https://websockets.readthedocs.io/en/15.0/topics/memory.html"]]},"service":{"purpose":"把身份校验、价格计算、订单写入等业务逻辑封装成可独立部署的服务。","model":"以 Kubernetes Deployment 运行的无状态接口为例，一个副本可并行处理多个请求，也可串行或并行调用下游。","guarantees":"副本重启能补回进程，却不能判断上笔扣款是否完成。应保存请求标识和结果，让同一业务操作可安全重试。","scaling":"可把会话状态外移来增加副本。若等待数据库时仍占用工作线程，慢查询会先耗尽线程池，随后请求开始排队。","ops":"用就绪探针控制何时接收请求，用存活探针触发重启。发布时需要预留新旧副本并存的资源。","choose":"需要自定业务逻辑和长期复用连接池时适合。耗时长且用户无需等待的步骤可以拆给后台任务。","resources":"Tomcat 11 的 HTTP 连接器用内部线程池时默认最多 200 个处理线程、8,192 个连接。同步请求会占用线程，其他运行时要另测。","sources":[["Kubernetes · Deployment 副本与滚动发布","https://kubernetes.io/docs/concepts/workloads/controllers/deployment/"],["Kubernetes · 就绪与存活探针","https://kubernetes.io/docs/concepts/workloads/pods/probes/"],["AWS Builders’ Library · 安全重试与幂等接口","https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/"],["Tomcat 11 · HTTP 连接器","https://tomcat.apache.org/tomcat-11.0-doc/config/http.html"]]},"worker":{"purpose":"从队列领取待执行工作，在用户请求之外处理通知、转码或批量导入。","model":"以 Celery 为例，工作进程按可用并发槽和预取倍数保留任务，执行结束后可将结果写到外部存储。","guarantees":"默认在执行前确认。启用延迟确认可改为返回后确认，但子进程异常终止仍有例外。可重试任务应支持去重。","scaling":"增加消费者能提高处理量，直到耗尽 CPU、磁盘或下游配额。长任务预取过多，可能让其他空闲进程无法领取任务。","ops":"停止进程前留时间完成在跑任务。分别观察队列长度、最老任务等待时间和重试次数，排查持续积压。","choose":"适合可稍后完成、允许重试的工作。若调用方必须立即得知执行结果，需要额外的结果通道或同步接口。","resources":"Celery 默认预取倍数为 4，8 个并发槽对应 32 条预取额度。长任务可从倍数 1 开始测试，另看已确认但仍在执行的任务。","sources":[["Celery · 任务确认与重试","https://docs.celeryq.dev/en/stable/userguide/tasks.html"],["Celery · 并发与预取优化","https://docs.celeryq.dev/en/stable/userguide/optimizing.html"],["Celery · 工作进程与关停","https://docs.celeryq.dev/en/stable/userguide/workers.html"],["Celery · 工作进程预取倍数","https://docs.celeryq.dev/en/stable/userguide/configuration.html#worker-prefetch-multiplier"]]},"lambda":{"purpose":"把一次事件的处理写成独立函数，交由运行环境调用，例如解析一条上传通知。","model":"处理器接收事件和上下文并返回结果。以 AWS Lambda 的事件函数为例，环境可复用，业务状态应保存在外部。","guarantees":"调用方同步等待和平台异步投递的重试规则不同。Lambda 异步调用遇到函数错误默认再试两次，也可能重复投递。","scaling":"并发需求约为每秒调用次数乘平均执行秒数。突发扩容时，新环境初始化会增加延迟，数据库连接也可能激增。","ops":"将可复用客户端放在初始化阶段，同时测冷启动和热调用。预置并发能减少部分启动等待，但会产生额外费用。","choose":"适合间歇到达、可独立完成的短任务。需要持久会话或稳定长时间运行时，比较常驻服务的资源成本。","resources":"AWS Lambda 常规函数内存可配 128 到 10,240 MB，CPU 随内存调整。用相同事件逐档测执行时长、峰值内存和成本。","sources":[["AWS Lambda · 执行环境生命周期","https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html"],["AWS Lambda · 异步调用重试","https://docs.aws.amazon.com/lambda/latest/dg/invocation-async-error-handling.html"],["AWS Lambda · 并发与扩容","https://docs.aws.amazon.com/lambda/latest/dg/lambda-concurrency.html"],["AWS Lambda · 函数资源配额","https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html"]]},"redis":{"purpose":"用内存保存热门数据，减少反复查库的次数，也可直接处理计数和有序集合等操作。","model":"按键访问字符串、散列或集合。旁路缓存先查 Redis，未命中再读主库并回填，写入时要考虑失效顺序。","guarantees":"Redis Cluster 异步复制，主节点已确认的写入在切换时仍可能丢失。只做缓存时，要保留可重新加载的数据源。","scaling":"单实例常规命令主要串行执行，慢命令会拖住其他请求。集群按 16,384 个槽分片，单个热键仍落在一个主节点。","ops":"应给过期、淘汰和故障后的集中回源留容量。可把失效时间错开，避免大量缓存同时到期。","choose":"需要计数、排名或原子更新单个键时有用。若只缓存可丢弃的整块结果，也可比较更简单的键值缓存。","resources":"默认 maxclients 为 10,000，文件描述符不足会降低上限。分组抽测 MEMORY USAGE，乘各组键数后另留连接和复制开销。","sources":[["Redis · 客户端连接限制","https://redis.io/docs/latest/develop/reference/clients/"],["Redis · MEMORY USAGE","https://redis.io/docs/latest/commands/memory-usage/"],["Redis · 集群分片与复制","https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/"],["Redis · 延迟与命令执行","https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/latency/"]]},"memcached":{"purpose":"在多台独立的内存服务器上缓存可重新生成的结果，例如商品详情页的序列化数据。","model":"客户端按键选择服务器，按键整块取回或替换值。CAS 操作可以在值未被他人改动时才完成更新。","guarantees":"服务器之间不自动复制或同步。条目会过期、被淘汰或随节点丢失，缓存缺失时应用必须能够回源。","scaling":"增加节点能扩充可用内存，实际分布取决于客户端哈希策略。扩缩容会改变部分键的位置，命中率可能短时下降。","ops":"各客户端应使用一致的节点列表和哈希规则。监控淘汰、连接等待和命中率，演练单机离线时的回源压力。","choose":"适合简单、可丢弃的对象缓存。若要维护排序、细粒度字段或依赖跨节点复制，需要另选数据结构和恢复机制。","resources":"1.6.39 默认给条目 64 MiB、4 个工作线程，最多 1,024 个并发连接。-m 只限制缓存条目占用，进程和网络缓冲还要额外内存。","sources":[["Memcached · 架构与设计原则","https://docs.memcached.org/"],["Memcached · 服务配置","https://docs.memcached.org/serverguide/configuring/"],["Memcached · 缓存协议","https://docs.memcached.org/protocols/basic/"],["Memcached 1.6.39 · 进程默认参数","https://github.com/memcached/memcached/blob/1.6.39/memcached.c"]]},"cdn":{"purpose":"把能重复使用的 HTTP 响应放到靠近用户的边缘节点，减少远距离传输和源站访问。","model":"以 Amazon CloudFront 为例，边缘节点按缓存键查找有效副本。未命中时可先查区域缓存，再向源站取回内容。","guarantees":"有效期内可能继续提供旧版本。源站出错时能否返回过期副本取决于缓存策略，必须按内容的新鲜度要求配置。","scaling":"区域分布和缓存键决定命中率。把无关请求参数放入缓存键会拆散同一内容，导致更多请求回源。","ops":"发布新版本时可更换资源路径或主动失效。个性化响应必须隔离用户差异，避免把一个用户的内容发给另一个人。","choose":"适合图片、下载和可共享的查询结果。若每个请求都要实时鉴权并生成专属内容，先估计可缓存的比例。","resources":"CloudFront 每个分发配置的默认可调配额为每秒 25 万次请求、150 Gbps，固定费率计划除外。另测冷缓存时的源站压力。","sources":[["Amazon CloudFront · 缓存键","https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/understanding-the-cache-key.html"],["Amazon CloudFront · 过期与缓存时长","https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/Expiration.html"],["Amazon CloudFront · 传输与请求配额","https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html"],["Amazon CloudFront · 边缘节点与区域缓存","https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/HowCloudFrontWorks.html"]]},"mysql":{"purpose":"用 InnoDB 把订单、库存等结构化记录放进关系表，在事务中一起更新。","model":"通过主键或二级索引定位记录。缺少合适索引时，即使只返回一行，也可能先读完整张表。","guarantees":"MySQL 8.4 默认可重复读。普通一致性读使用快照，通常不加行锁。锁定读或更新会受到实际扫描索引范围的影响。","scaling":"副本可分担读取，但不会把同一行的并发更新拆开处理。热门库存行可能让许多写事务排队等锁。","ops":"检查慢查询的执行计划、锁等待和缓冲池命中情况。切换前核对副本进度，防止刚确认的订单暂时查不到。","choose":"适合以键查找、范围查询和短事务为主的业务。持续的大范围报表扫描会与在线请求争用带宽。","resources":"MySQL 8.4 常规默认缓冲池 128 MiB，max_connections 为 151。配置可能覆盖默认值，连接数也不能代替实际并行度。","sources":[["MySQL 8.4 · InnoDB 一致性读","https://dev.mysql.com/doc/refman/8.4/en/innodb-consistent-read.html"],["MySQL 8.4 · InnoDB 索引与锁","https://dev.mysql.com/doc/refman/8.4/en/innodb-locks-set.html"],["MySQL 8.4 · InnoDB 缓冲池参数","https://dev.mysql.com/doc/refman/8.4/en/innodb-parameters.html#sysvar_innodb_buffer_pool_size"],["MySQL 8.4 · 服务器连接上限","https://dev.mysql.com/doc/refman/8.4/en/server-system-variables.html#sysvar_max_connections"],["MySQL 8.4 · 页大小和表空间","https://dev.mysql.com/doc/refman/8.4/en/innodb-file-space.html"]]},"postgres":{"purpose":"用关系表、约束和 SQL 处理多表事务，也能在同一数据库内做连接、排序与聚合。","model":"以 PostgreSQL 18 为例，查询计划可组合索引访问、顺序扫描和多个排序或哈希操作，各步骤的资源开销不同。","guarantees":"默认读已提交。普通查询读取语句开始前已提交的数据，同一事务内两次查询可能看到不同结果。","scaling":"热备可处理只读查询。长报表若与日志回放冲突，可能被取消或拖慢回放，需要权衡查询完成和副本新鲜度。","ops":"更新与删除留下旧版本，要让自动清理及时回收空间。关注长事务、临时文件、磁盘空间和统计信息。","choose":"适合需要关联查询和事务约束的业务。高并发复杂查询会叠加内存需求，重型分析可考虑分开部署。","resources":"18 版 work_mem 默认 4 MB，通常按每个排序等操作计算，哈希可另有倍率。内存至少 1 GB 的专用机可从 25% 配给 shared_buffers。","sources":[["PostgreSQL 18 · 事务隔离","https://www.postgresql.org/docs/18/transaction-iso.html"],["PostgreSQL 18 · 内存与资源配置","https://www.postgresql.org/docs/18/runtime-config-resource.html"],["PostgreSQL 18 · 日常清理与统计","https://www.postgresql.org/docs/18/routine-vacuuming.html"],["PostgreSQL 18 · 热备查询与冲突","https://www.postgresql.org/docs/18/hot-standby.html"],["PostgreSQL · 页布局","https://www.postgresql.org/docs/current/storage-page-layout.html"]]},"mongo":{"purpose":"以文档保存一组常被一起读写的字段，例如一件商品的属性、规格和变体。","model":"集合内按键或字段索引查文档。把常用字段嵌在一起能减少往返，频繁改动的大数组则会增大单次操作成本。","guarantees":"单文档写入具有原子性。批量更新多份文档不会自动成为一个原子操作，跨文档约束可用事务并承担额外成本。","scaling":"按分片键分散数据。重复值过多会形成热点，单调递增的范围键可能把新增写入都压到最后一个分片。","ops":"副本集主节点失效后需要选主。要同时观察复制滞后、分片分布和索引大小，演练切换期间的写入重试。","choose":"适合字段经常变化、读写边界与单文档重合的业务。若关联和跨文档事务占多数，先比较关系模型。","resources":"WiredTiger 内部缓存默认取 0.256 GB 与「总内存减去 1 GB 后再除以 2」的较大值。进程、索引构建与文件缓存另需内存。","sources":[["MongoDB · WiredTiger 缓存与并发","https://www.mongodb.com/docs/manual/core/wiredtiger/"],["MongoDB · 原子性与事务","https://www.mongodb.com/docs/manual/core/write-operations-atomicity/"],["MongoDB · 选择分片键","https://www.mongodb.com/docs/manual/core/sharding-choose-a-shard-key/"],["MongoDB · 副本集复制","https://www.mongodb.com/docs/manual/replication/"],["MongoDB · 副本集选举","https://www.mongodb.com/docs/manual/core/replica-set-elections/"],["MongoDB · 副本集限制","https://www.mongodb.com/docs/manual/reference/limits/"]]},"objectdb":{"purpose":"直接持久化 Java 实体和对象间的引用，例如沿订单对象读取关联的订单项与商品。","model":"通过 JPA 按实体类型和主键取对象。先查持久化上下文，未加载的关联可能在访问时再发请求。","guarantees":"ObjectDB 默认使用乐观锁。实体版本变化可能使冲突事务提交失败，需重新读数据再决定是否重试。","scaling":"主节点负责读写，从节点提供只读副本。扩读无法消除单个主节点的写入压力，也难以抵消逐个加载关联的开销。","ops":"主从复制要求服务器模式并启用变更记录。已有数据库首次建立副本需复制数据，还要安排备份与恢复演练。","choose":"适合以 Java 实体导航为主要读写方式的系统。跨语言报表或大量临时关联查询应先验证工具支持与访问成本。","resources":"官方配置示例给文件页缓存 64 MB、查询结果缓存 32 MB。两者用途不同，还需测量 JVM 中活跃实体和关联对象的内存。","sources":[["ObjectDB · 按标识和关联读取对象","https://www.objectdb.com/java/jpa/persistence/retrieve"],["ObjectDB · 事务与并发控制","https://www.objectdb.com/java/jpa/persistence/lock"],["ObjectDB · 缓存配置","https://www.objectdb.com/java/jpa/setting/database"],["ObjectDB · 主从复制","https://www.objectdb.com/java/jpa/tool/replication"]]},"cassandra":{"purpose":"把大量持续写入的记录按键分布到多个节点，适合按设备和时间段读取遥测数据。","model":"先列查询再设计宽列表，分区键决定数据位置，聚簇列组织分区内顺序。为不同查询保存多份数据很常见。","guarantees":"每次读写可指定一致性级别。读写都要求多数副本响应能使两组副本相交，但故障时也可能凑不齐所需响应。","scaling":"增加节点可分担不同分区的流量。超大分区和单个热键仍会集中压到少数副本，可按时间分桶并限制每次读取范围。","ops":"定期修复副本差异，给压缩合并和数据迁移预留磁盘、网络和时间。并发更新按时间戳裁决，时钟偏差会影响结果。","choose":"适合查询路径明确、能按键分散的高写入场景。需要跨分区联表或随时增加访问维度时，往往要重新设计表。","resources":"Apache Cassandra 硬件指南给出的生产单节点起点是 2 核、8 GB 内存。容量规划还需计入副本数、数据增长和维护期间的负载。","sources":[["Cassandra · 硬件与容量规划","https://cassandra.apache.org/doc/latest/cassandra/managing/operating/hardware.html"],["Cassandra · 面向查询的数据建模","https://cassandra.apache.org/doc/latest/cassandra/developing/data-modeling/intro.html"],["Cassandra · 分区、复制与一致性","https://cassandra.apache.org/doc/latest/cassandra/architecture/dynamo.html"],["Cassandra · 副本修复","https://cassandra.apache.org/doc/latest/cassandra/managing/operating/repair.html"]]},"dynamo":{"purpose":"用托管键值与文档表存放会话、设备记录或订单状态，按已知的键直接访问。","model":"分区键确定数据分布，可再用排序键组织同组项目。其他查询路径可建二级索引，需要为索引维护预留写入容量。","guarantees":"默认最终一致。基表和本地二级索引可请求强一致读，全局二级索引只支持最终一致读，更新后立刻查可能读到旧值。","scaling":"服务会调整分区与热点容量，但单个热键仍有上限。把写入拆到多个键能缓解集中压力，读取时可能需要合并结果。","ops":"无需维护数据库进程，仍要监控限流、键分布及读写用量。出现热点时先检查访问模式，再评估是否增加表容量。","choose":"适合已知主键和少数范围查询的在线服务。若主要访问方式是临时过滤和全表扫描，先估计实际读取的数据量。","resources":"每个物理分区每秒最多 3,000 读单位、1,000 写单位。普通强一致读按每 4 KB、普通写按每 1 KB 计，项目越大消耗越多。","sources":[["DynamoDB · 分区键与容量单位","https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-partition-key-design.html"],["DynamoDB · 读取一致性","https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.ReadConsistency.html"],["DynamoDB · 键、表和索引","https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.CoreComponents.html"],["DynamoDB · 突发与自适应容量","https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/burst-adaptive-capacity.html"],["DynamoDB · 全表扫描分页","https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Scan.html"]]},"sqlite":{"purpose":"把 SQL 引擎嵌进应用进程，直接访问本地文件或内存里的关系表，无需单独部署数据库服务。","model":"本地调用执行 SQL。普通内存库由创建它的连接独占，再开连接会得到另一个数据库，关掉原连接后数据消失。","guarantees":"同一个数据库同时只有一个写者。文件库开启 WAL 后可让读者与写者并行，读事务仍看到开始时的快照。","scaling":"多加连接不会产生多个同时提交的写者。把互不相关的数据分成多个本地文件可分散写入，但要自行管理数据归属。","ops":"文件库需安排一致的备份与恢复。内存库应能从其他来源重建，重启时不能指望上次的内容还在。","choose":"适合本地工具、单机应用和可重建的临时数据。许多远程客户端需要同时写同一份数据时，优先评估独立数据库服务。","resources":"文件库默认建议页缓存约 2,048,000 字节，可在编译或运行时调整。内存库另算全部数据和索引，实测应区分两种存储。","sources":[["SQLite · 内存数据库","https://www.sqlite.org/inmemorydb.html"],["SQLite · 事务隔离与单写者","https://www.sqlite.org/isolation.html"],["SQLite · 适用场景","https://www.sqlite.org/whentouse.html"],["SQLite · 存储页与缓存","https://www.sqlite.org/pragma.html#pragma_cache_size"]]},"kafka":{"purpose":"把事件写入可保留、可重放的分区日志，让多个消费组独立计算各自的结果。","model":"同一分区的记录按偏移量顺序追加。消费组保存读到的位置，消费者取走记录后，其他组仍可从自己的位置读取。","guarantees":"处理完再提交偏移量，故障后可能重读。先提交再处理，则可能跳过未完成的工作。写外部系统还需幂等或事务配合。","scaling":"标准消费组内，一个分区同时分给一个消费者。逐分区顺序处理时，消费者数超过分区数无益，热键还会拖慢所在分区。","ops":"监控消费落后量和剩余保留时间，确保故障后能追上。增加分区前要检查按键路由变化会不会破坏原来的顺序要求。","choose":"适合事件回放、审计和多条分析流水线。若只需把任务交给一个空闲消费者并逐条确认，也可比较任务队列。","resources":"Kafka 4.2 启动脚本未设置堆时采用 1 GiB。可按每台代理的写入字节率乘 30 秒估算活跃页缓存。默认删除策略按 7 天保留，磁盘另计副本与压缩。","sources":[["Kafka 4.2 · 消费者与分区分配","https://kafka.apache.org/42/javadoc/org/apache/kafka/clients/consumer/KafkaConsumer.html"],["Kafka 4.2 · 消息交付语义","https://kafka.apache.org/42/design/design/"],["Kafka 4.2 · 硬件与页缓存","https://kafka.apache.org/42/operations/hardware-and-os/"],["Kafka 4.2 · 主题保留策略","https://kafka.apache.org/42/configuration/topic-configs/"],["Apache Kafka 4.2 · 启动脚本中的堆配置","https://github.com/apache/kafka/blob/4.2/bin/kafka-server-start.sh"]]},"rabbit":{"purpose":"把任务送入队列，由消费者逐条确认完成。默认用 Classic。切到 Quorum 后才计入仲裁队列的 WAL 和多数派要求。","model":"发布者把消息交给代理，消费者订阅队列。手动确认时，预取值限制每个消费者尚未确认的投递数量。","guarantees":"发布确认只说明代理接收情况。手动确认前连接中断，未确认消息会重新入队。若副作用已经完成，重投可能重复执行。","scaling":"增加消费者能分担任务。预取太小会空等，过大会让慢消费者积压任务。仲裁队列还受多数副本写入和磁盘性能影响。","ops":"节点内存达到默认约 60% 水位时会触发告警，阻塞发布连接。恢复测试要检查排队、未确认量和反复重投的坏消息。","choose":"适合工作分派、确认与失败重投。若不同团队要反复读取长时间保存的同一段历史，可比较分区日志。","resources":"仲裁队列每个副本的索引每条消息至少约 32 B。预写日志默认上限 512 MiB，建议每节点内存至少为该上限的 3 倍。","sources":[["RabbitMQ 4.2 · 发布与消费确认","https://www.rabbitmq.com/docs/4.2/confirms"],["RabbitMQ 4.2 · 仲裁队列与资源配置","https://www.rabbitmq.com/docs/4.2/quorum-queues"],["RabbitMQ 4.2 · 预取限制","https://www.rabbitmq.com/docs/4.2/consumer-prefetch"],["RabbitMQ 4.2 · 内存水位","https://www.rabbitmq.com/docs/4.2/memory"]]},"sqs":{"purpose":"由 AWS 管理任务队列，让生产者提交后离开，消费者按自己的速度拉取和处理。","model":"以标准队列为例，接收消息后它会暂时对其他消费者隐藏。处理成功后删除消息，需要更长时间时可续期。","guarantees":"标准队列至少投递一次，只尽力保持顺序。任务未处理完就超过可见性超时，其他消费者可能再次取走同一条消息。","scaling":"可增加消费者和使用批量接口，但要看在途消息数和下游承载量。可见性时间过长会拖慢异常任务的再次投递。","ops":"按任务耗时设置可见性超时。多次失败后转入死信队列，先排查失败原因，再控制速度重新投递。","choose":"适合不想维护消息代理的异步任务。若业务依赖组内严格顺序，可评估 FIFO 队列，并重新核对吞吐限制。","resources":"SQS 单条消息最多 1 MiB，每批最多 10 条，合计也不超过 1 MiB。默认保留 4 天。按最久中断时长和恢复速度核对是否来得及清空积压。","sources":[["Amazon SQS · 标准队列","https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues.html"],["Amazon SQS · 可见性超时","https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html"],["Amazon SQS · 消息配额","https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/quotas-messages.html"],["Amazon SQS · 死信队列","https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html"],["Amazon SQS · 批量发送限制","https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_SendMessageBatch.html"]]},"pubsub":{"purpose":"把一份事件发布到 Google Cloud Pub/Sub 主题，供多个独立订阅分别处理。","model":"每个订阅单独记录确认状态。同一订阅可以由多个客户端分担，若两个系统都需要完整事件，各自建立订阅。","guarantees":"默认至少一次且不保证顺序。可为同区域发布的同键消息启用有序投递。恰好一次交付仅支持拉取订阅，要求订阅端同区域。","scaling":"不同排序键可以并行。某个键的消费者处理慢，会影响同键后续消息的送达或重投，加订阅端未必解决热点。","ops":"监控每个订阅最老未确认消息的年龄和确认期限。处理慢时控制在途量并适当续期，防止重投进一步放大负载。","choose":"适合通知、风控和分析分别消费同一事件。需要所有消息遵循唯一全局顺序时，单个排序键可能成为瓶颈。","resources":"单条消息的 data 字段上限 10 MB，每个排序键的发布速率上限为 1 MB/s。所有键的合计吞吐还受区域配额限制。","sources":[["Google Cloud Pub/Sub · 订阅模型","https://docs.cloud.google.com/pubsub/docs/subscription-overview"],["Google Cloud Pub/Sub · 按键排序","https://docs.cloud.google.com/pubsub/docs/ordering"],["Google Cloud Pub/Sub · 配额与限制","https://docs.cloud.google.com/pubsub/quotas"],["Google Cloud Pub/Sub · 恰好一次交付","https://docs.cloud.google.com/pubsub/docs/exactly-once-delivery"]]},"flink":{"purpose":"在持续到达的事件上做过滤、按键聚合和窗口计算，例如维护每家门店最近几分钟的订单量。","model":"把数据源、算子和输出端连成计算图。按键把相关事件送到同一个子任务，子任务会保留聚合所需的状态。","guarantees":"故障后从检查点恢复状态并回放输入。要让外部结果也只生效一次，需要输入可重放、输出支持事务或幂等写入。","scaling":"并行子任务可分担不同键。热门键和慢输出会造成反压。任务槽划分托管内存，没有为每个任务隔离 CPU。","ops":"为检查点配置可靠存储，观察保存时长、状态大小和恢复速度。下游中断后要确认输入保留时间足以完成回放。","choose":"适合持续更新且关心事件时间和迟到数据的工作。若允许按批次出结果，先比较微批方案的部署与维护成本。","resources":"Flink 2.1 的发行配置为 TaskManager 留出 1,728 MiB 进程内存。Flink 总内存不含 JVM 元空间和 JVM 额外开销，托管内存默认占 Flink 总内存 40%。","sources":[["Apache Flink · 并行度和任务槽","https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/flink-architecture/"],["Apache Flink · 状态与检查点","https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/stateful-stream-processing/"],["Apache Flink · 内存参数","https://nightlies.apache.org/flink/flink-docs-stable/docs/deployment/config/"],["Apache Flink · 端到端交付语义","https://nightlies.apache.org/flink/flink-docs-stable/docs/learn-flink/fault_tolerance/"],["Apache Flink 2.1 · 发行配置示例","https://github.com/apache/flink/blob/release-2.1/flink-dist/src/main/resources/config.yaml"]]},"spark":{"purpose":"用 Spark Structured Streaming 定期处理一小批新数据，适合把已有 SQL 分析持续更新。","model":"默认微批模式每次取一批新记录，以 DataFrame 或 SQL 执行转换、关联和聚合，再按输出模式写入结果。","guarantees":"恢复要依赖可回放的数据源和检查点。foreachBatch 默认至少写一次，可用批次标识让同一批结果重复写入也不多算。","scaling":"增加执行器可以分担不同分区。若处理一批的时间持续超过触发间隔，批次会落后，数据倾斜还会拖长最慢任务。","ops":"要持久化检查点并跟踪每批输入量、处理时长和状态大小。改变有状态查询前，应先验证旧检查点能否恢复。","choose":"适合已有批处理逻辑、允许按批出结果的分析。若单条事件必须尽快触发后续动作，需评估等待下一批的代价。","resources":"Spark 4.0.1 的执行器堆默认 1 GiB。YARN 或 Kubernetes 上的 JVM 作业默认额外预留堆的 10%，至少 384 MiB。","sources":[["Spark 4.0.1 · Structured Streaming 编程模型","https://spark.apache.org/docs/4.0.1/streaming/index.html"],["Spark 4.0.1 · 资源配置","https://spark.apache.org/docs/4.0.1/configuration.html"],["Spark 4.0.1 · 流查询与输出保证","https://spark.apache.org/docs/4.0.1/streaming/apis-on-dataframes-and-datasets.html"]]},"s3":{"purpose":"把图片、日志归档和分析文件存入托管对象存储，由多个应用通过对象键直接读写。","model":"对象放在存储桶里，按键上传和读取。大文件可以拆成多段并行上传，失败时只重传出错的部分。","guarantees":"成功写入或删除对象后，后续读取具有强一致性。覆盖同一键是原子的，多个不同键的更新没有统一提交点。","scaling":"按前缀和并发度分散请求，扩展过程可能短暂出现 503。大对象通常先受网络带宽限制，小对象更要关注请求数量。","ops":"需要恢复误删文件时可开启版本控制。旧版本和未完成的分段上传都会增加存储成本，应设置清理策略。","choose":"适合按对象整体读写、跨应用共享文件。若经常只修改一条记录里的几个字段，行式数据库通常更好管理。","resources":"每个已分区前缀每秒至少支持 3,500 次写类请求或 11,000 次 GET 或 HEAD。服务可逐步扩展，另测链路带宽。","sources":[["Amazon S3 · 一致性与对象访问","https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html"],["Amazon S3 · 按前缀扩展请求性能","https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html"],["Amazon S3 · 对象版本与恢复","https://docs.aws.amazon.com/AmazonS3/latest/userguide/Versioning.html"],["Amazon S3 · 分段上传","https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html"]]},"minio":{"purpose":"以 MinIO AIStor 为例，在自管服务器和磁盘上提供对象存储，便于控制数据放置。","model":"把一个对象拆成数据分片和校验分片，分布在同一纠删组的多块盘上。读取时可用足够多的健康分片重建对象。","guarantees":"16 盘组配 4 个校验分片时，读写都至少要 12 个有效分片。失去读取所需的最少分片后，单靠本组无法重建对象。","scaling":"可添加服务器池扩容。新写入按剩余空间分配，旧对象不会自动重新均衡。单个池的热点要另查磁盘和网络。","ops":"团队负责故障盘替换、自愈进度与容量管理。恢复时仍要服务正常读写，应预留网络、磁盘和校验计算资源。","choose":"适合需要自行掌握存储硬件和部署位置的团队。若没有持续维护多机多盘集群的条件，先评估托管对象存储。","resources":"16 盘组有 12 个数据分片和 4 个校验分片时，每 12 TB 数据理论上要约 16 TB 原始空间，另留元数据和恢复余量。","sources":[["MinIO AIStor · 纠删码与读写仲裁","https://docs.min.io/aistor/operations/core-concepts/erasure-coding/"],["MinIO AIStor · 扩展服务器池","https://docs.min.io/aistor/operations/scaling/expansion/"],["MinIO AIStor · 硬盘恢复与自愈","https://docs.min.io/aistor/operations/core-concepts/healing/"]]},"elastic":{"purpose":"把文本建立成可搜索的索引，支持关键词匹配、相关性排序和条件过滤。","model":"分析器把文本拆成词项，倒排索引记录哪些文档包含这些词项。查询先定位候选文档，再计算相关性。","guarantees":"写入成功后，要等索引刷新才能从搜索中看到新文档。强制频繁刷新会增加工作量，读写路径应明确允许的延迟。","scaling":"主分片分散数据，副本提供冗余并分担搜索。分片过多时，一次查询需要协调更多请求，合并结果的开销也会上升。","ops":"要规划分片大小、磁盘余量和备份。调整分词规则后可能需要重建索引，恢复时还要预留副本迁移带宽。","choose":"适合商品关键词搜索和日志检索。若用户按订单编号查询必须立刻看到最新事务结果，应保留直接查主库的路径。","resources":"手动设置 JVM 堆时，建议不超过节点可用内存的 50%。同机或同容器运行多个节点时按堆总和计算，给文件缓存等留空间。","sources":[["Elasticsearch · 全文检索与倒排索引","https://www.elastic.co/docs/solutions/search/full-text/how-full-text-works"],["Elasticsearch · 近实时检索","https://www.elastic.co/docs/manage-data/data-store/near-real-time-search"],["Elasticsearch · 分片和副本","https://www.elastic.co/docs/deploy-manage/distributed-architecture/clusters-nodes-shards"],["Elasticsearch · JVM 堆内存配置","https://www.elastic.co/docs/reference/elasticsearch/jvm-settings"]]},"vector":{"purpose":"以 Qdrant 为例，根据向量间的距离找出相似内容，用于语义检索、相似商品和推荐。","model":"先把数据和查询表示成同一空间的向量。HNSW 图索引沿邻近节点寻找候选，扩大搜索范围通常有助于提高召回率。","guarantees":"近似检索可能漏掉真实近邻。副本写入确认数是另一项保证，Qdrant 集合默认要求 1 份副本确认，可按需提高。","scaling":"分片分散数据，增加副本改善可用性。向量维度、候选数量与查询涉及的分片数都会影响内存和检索耗时。","ops":"要维护向量与原文的对应关系。更换嵌入模型后通常要重新生成向量，并用一组已知近邻对照召回率与延迟。","choose":"适合语义相近但用词不同的结果。精确编号、稀有术语和强约束筛选宜结合键查找、关键词索引或过滤条件。","resources":"未压缩的 float32 向量按条数乘维度乘 4 字节计算。100 万条 768 维约 3.07 GB，另计图索引、元数据和副本。","sources":[["Qdrant · HNSW 搜索与召回率","https://qdrant.tech/course/essentials/day-2/what-is-hnsw/"],["Qdrant · 分布式部署与副本","https://qdrant.tech/documentation/scaling/distributed_deployment/"],["Qdrant · 容量规划","https://qdrant.tech/documentation/capacity-planning/"],["Qdrant · 一致性保证","https://qdrant.tech/documentation/scaling/consistency-guarantees/"]]},"click":{"purpose":"对大量日志、订单明细和指标做列式扫描、分组汇总与趋势分析，适合报表和监控。","model":"MergeTree 把每次写入的数据组织为按键排序的数据片段。查询只读需要的列，并利用稀疏索引跳过无关区间。","guarantees":"复制表默认异步复制，另一副本可能暂时读不到刚写入的数据。可要求多副本确认，但故障时更难满足写入条件。","scaling":"分布式表可并行读取多个分片并合并结果。分布不均或分组结果过大时，最慢的分片或汇总节点会限制速度。","ops":"大量零散写入会生成许多小片段。尽量成批写入，跟踪后台合并、复制延迟和磁盘空间，避免与报表查询争抢资源。","choose":"适合在很多行中读取少量列并做聚合。高频更新单笔订单、跨行事务或强制唯一约束应交给合适的事务库。","resources":"ClickHouse 开源版部署指南建议 32 GB 或更多内存，并非启动下限。按实际读取的列、同时运行的查询和分组数量测内存峰值。","sources":[["ClickHouse · 开源版部署建议","https://clickhouse.com/docs/guides/oss/best-practices/tips"],["ClickHouse · MergeTree 数据组织","https://clickhouse.com/docs/reference/engines/table-engines/mergetree-family/mergetree"],["ClickHouse · 数据复制","https://clickhouse.com/docs/reference/engines/table-engines/mergetree-family/replication"],["ClickHouse · 分布式查询","https://clickhouse.com/docs/reference/engines/table-engines/special/distributed"]]}};
 const sqlSamples={"source":"ClickBench","ref":"37002d73d6697a3d5afd8eb4c341b93103ba1710","date":"2022-07-01","machine":"c6a.4xlarge","nodes":1,"tuned":false,"units":"s","paths":["mysql/results/20220701/c6a.4xlarge.json","postgresql/results/20220701/c6a.4xlarge.json","mysql/queries.sql","postgresql/queries.sql"],"queries":[{"id":1,"name":"对整表计数","mysql":[340.07,328.57,327.24],"postgres":[439.753,309.785,282.017]},{"id":4,"name":"计算用户编号的平均值","mysql":[378.64,372.17,372.63],"postgres":[32.421,5.31,5.06]},{"id":41,"name":"按站点和日期过滤后分组计数","mysql":[7.1,0.69,0.68],"postgres":[2.936,0.82,0.615]}]};
+const prompts={"short":{"pitch":"运营把活动短链放进直播间。主持人刚念出优惠，大批观众就点了进来。请设计短链跳转服务，尽快把大家带到正确的活动地址。","scope":"短码已经分配，目标地址已有持久记录。只看浏览器带着短码来访，直到服务返回跳转地址。短码创建、访问统计和目标网页加载都不在本题内。","follow":"活动开始后商家临时换了落地页。有人点旧链接仍跳到原页面，你会怎样查出旧地址来自哪里，并控制它还会生效多久？","reply":"分别绕过浏览器缓存和边缘缓存，逐层比较短码对应的地址、版本与过期时间。对可能改址的跳转用可控的短缓存期限，更新时主动失效。检查旧版本的最长存活时间，已被客户端长期保存的跳转可能无法由服务器撤回。","answer":["按短码查持久映射。把热门映射放入缓存能减少查库次数，但目标变更后要处理服务端和浏览器可能保留的旧跳转。","热门短码的缓存刚好过期，大量请求同时查库。即使长期平均命中率很高，短时回源也可能把数据库的等待队列占满。","固定峰值流量，降低命中率，对照查库次数、等待和跳转成功率。真实系统再改一次目标，分别检查浏览器和服务端缓存。"],"alternative":"如果映射表不大且很少变化，可以把带版本的完整快照发到各个跳转实例，在本机查找。这样减少了访问共享缓存的网络开销，但每台机器都要留足内存，还要检测哪些实例没有及时换版。"},"video":{"pitch":"观众正在看热门赛事回放。精彩片段被分享后，很多人拖到同一处观看，画面却开始转圈。请设计点播服务，让播放器能及时拿到想看的内容。","scope":"播放器已经选好清晰度，按标识请求已编码的视频分片。源站保留原始分片，允许边缘缓存。只考察当前分片的读取，不涉及上传、转码或播放器选码率。","follow":"同样的观看人数，现在大家开始随意拖动进度条。哪些请求可能不再共享缓存，你会怎样评估源站要多留多少余量？","reply":"拖动使分片位置更分散，清晰度和内容版本也会拆开缓存键。按题设每秒 500 次请求，命中从 90% 降到 55%，每秒回源从约 50 份增到 225 份，即约 112.5 MiB/s。再留出突发、重试与协议开销的空间。","answer":["按视频、版本、清晰度和分片位置区分内容。边缘命中能省去回源，但每多一种清晰度，就可能多保存一份对应内容。","边缘节点刚上线，热门分片还没缓存。回源请求数看似不高，大分片却可能先耗尽源站带宽，导致播放器等不到下一段。","固定分片和请求率，降低命中率，核对回源量和等待。再单独放大分片检查带宽。模型未单算响应传输，实际播放还要测客户端下载速度与卡顿次数。"],"alternative":"若视频主要在固定地区播放，可以在开播前把预计热门的分片预先分发到当地节点。首批观众少等一次回源，但预测失误会浪费传输和存储，更新版本时还得处理旧内容。"},"product":{"pitch":"用户点开商品页，想同时看清商品信息和所选规格是否还有货。促销时经常出现介绍已经显示、库存却迟迟不来的情况。请设计这个详情接口。","scope":"按已选规格取商品资料与当前库存，齐全才算成功。商品资料允许复用，库存每次都要读当前值。只显示查询当时的状态，不创建订单、不预留库存。","follow":"库存服务偶尔很慢。产品团队希望先展示商品介绍，把库存位置留空。你会怎样改接口契约，才能让用户分清“暂时未知”和“已售罄”？","reply":"把库存状态明确分为有货、售罄、未知，返回查询时间和是否允许重试。库存超时先展示资料，在下单前再做权威校验。这改变了本题要求两项齐全的契约，应单独统计完整响应与降级响应。","answer":["商品与库存可以同时查询，等较慢的分支完成再组合结果。只缓存商品资料能减轻商品库压力，库存仍要承担每次查询。","若把整页结果放进同一份缓存，库存变动后，介绍仍然正确，库存却可能过期。页面返回得快也无法证明数据是当前值。","固定请求量，提高商品缓存命中率，核对库存访问量是否随之下降。再让库存查询变慢，跟踪完整响应的等待。数据新鲜度需另做并发读写测试。"],"alternative":"如果资料与库存原本就由同一个关系库维护，可以在查询中连接商品表和库存表，减少远程往返。代价是热门商品查询和库存更新共享数据库资源，拆分服务时还要重新划定访问边界。"},"notify":{"pitch":"订单状态变化后，商家希望尽快通知买家。活动开始时，很多订单会同时更新，负责发送通知的服务偶尔还会中断。请设计通知系统并说明如何判断它运转正常。","scope":"收到通知请求后，任务成功入队即可向调用方返回“已受理”。后台还要完成发送任务并确认。考察内部交付结果，不要求验证外部邮箱或手机是否实际收到通知。","follow":"营销提醒经常挤在验证码前面，导致验证码过期。怎样让紧急通知先得到处理，同时避免普通通知一直等下去？","reply":"将验证码和营销消息分队列，给两类任务各留最低消费容量，剩余容量按截止时间和等待时长调度。丢弃已过期的验证码并记录原因，分别监控两条队列最老任务的年龄。","answer":["把受理与后台发送分开计时。任务入队后调用方就能离开，积压却会占用缓冲空间，还要限定重试次数并安排失败后的处置。","发送动作已完成，消费者却在确认前中断。任务再次投递可能让同一买家收到重复通知，即使入口从未报错。","让消费者停机再恢复。把已确认、重试耗尽和截止时仍未确认的任务数相加，与入队量核对。真实系统再逐个核对通知标识，查找重复发送。"],"alternative":"可以把不同紧急程度的通知放进独立队列，各自保留最低处理能力。普通通知积压时验证码仍有机会及时发出，但闲置容量更难共享，运维也要分别制定限流和重试规则。"},"suggest":{"pitch":"用户在搜索框里刚打出几个字，页面就要给出可能想搜的词。热门节目播出时，许多人会输入相似的开头。请设计搜索联想服务，让建议跟得上输入。","scope":"只处理当前输入前缀，读取已有检索索引并返回候选词。相同条件下的候选可以缓存。不涉及建立索引、用户选词后执行的完整搜索或结果页渲染。","follow":"联想词开始按城市区分。不同地区输入相同的字，期望的建议也不同。你会怎样调整结果复用的范围，如何发现用户拿到了其他城市的建议？","reply":"把城市、语言、归一化前缀和词库版本放进缓存键。命中结果也附带城市，抽样和同城市的实时查询核对。若能跨城复用通用候选，可以只在第二阶段加入本地排序，分别测命中率和错城率。","answer":["按规范化后的前缀和必要的上下文检索候选。复用热门前缀能减少重复检索，但上下文越细，可共享的结果通常越少。","用户已经多输入了一个字，较短前缀的慢响应却最后到达。即使所有请求都成功，界面也可能把最新建议覆盖成旧结果。","固定输入速率，降低缓存命中率，查看检索次数与尾延迟。再在客户端故意颠倒响应到达顺序，检查是否只展示当前输入的候选。"],"alternative":"如果可选词表很小且更新不频繁，可以把按前缀组织的精简词表随应用下发，让设备本地查找。这样弱网下也能提示，但设备要多占内存，新热词还要等词表更新后才能出现。"},"feed":{"pitch":"用户打开首页，希望马上看到自己感兴趣的动态。大家都在讨论热门话题时，有人刷得很快，有人却长时间看着空白页。请设计首页信息流的读取服务。","scope":"用户的候选内容已经存好。收到首页请求后，先取出这位用户的候选，再按个人偏好排序并返回。发帖、候选生成和把新帖分发给关注者都不在本题内。","follow":"产品团队希望把刚刚点赞的内容立刻反映在下一次刷新里。你会怎样兼顾排序的新鲜度、重复计算和页面等待时间？","reply":"复用代价高的基础候选，按用户维护最近互动及其版本。刷新时先过滤刚看过的内容，再用新信号对有限候选重排。限定等待预算，超时回退到上版结果，并测点赞到生效的延迟。","answer":["先取得候选，再进行个性化排序。扩大候选范围可能给排序更多选择，也会增加读取量、传输量和计算工作。","候选库响应很快，排序服务却在高峰时忙不过来。此时增加读库副本无法消除排序积压，直接复用别人的排序结果还可能暴露本不该出现的内容。","固定候选读取成本，只提高排序耗时，观察排序前的等待和首页响应时间。真实试验还要评估候选覆盖和排序质量。"],"alternative":"可以预先为活跃用户计算候选的基础分数，请求到来后只结合最近行为重新排序。这样缩短在线计算路径，但要保存中间结果，用户兴趣变化时旧分数可能影响新内容的曝光。"},"chat":{"pitch":"大家在群里一起看球，进球时消息突然刷屏。发消息的人希望群友尽快看到内容，回看时也能找到原话。请设计在线群聊的消息发送服务。","scope":"从发送者通过已建立的长连接发来消息开始，服务要持久保存消息并向三位在线接收者分别转发。只核对服务端转发结果，不要求接收者已读或实现离线补发。","follow":"群友在转发途中断网，重连后既想补齐漏掉的消息，又不想看到重复内容。客户端该带回什么信息，服务端从哪里开始补发？","reply":"客户端提交会话标识和已连续收到的最后序号。服务端从持久历史补发后续消息，再衔接在线流。用稳定消息 ID 去重，有空洞时先补洞再推进游标，历史过期则重新同步快照。","answer":["每条群消息都要保存，并向所有在线接收者分别转发。并行转发能缩短等待，但服务端仍要为每份消息支付传输成本。","消息已经保存，部分接收者也收到转发，最后一条发送却失败。若直接重做整次群发，原先成功的接收者可能再次收到消息。","跟踪一条群消息，核对写入结果和转发次数。让转发环节变慢，观察等待全部完成的代价。真实系统还要对照接收者名单，防止把重复转发算作全员收到。"],"alternative":"也可以把同一网关上的接收者分成一组，群聊服务只向该网关发送一份消息，再由网关分别推送。跨机流量会减少，但网关要维护成员连接关系，还要处理某台网关失效后的重新分配。"},"image":{"pitch":"创作者上传照片后，希望尽快继续编辑相册。原图要留着供下载，相册列表还要有小图可看。假期结束时上传量会突然增加，请设计图片上传服务。","scope":"接收原图并保存，缩略图任务成功入队后即可响应。后台生成缩略图并另行保存，原图仍须可用。只处理当前图片，不涉及相册权限或后续展示。","follow":"原图已经保存，提交缩略图任务时服务却重启了。怎样找出这些缺少小图的原图，既能补做又不会覆盖用户后来替换的新图？","reply":"记录对象键和版本，定期比对原图清单与成功生成的小图清单，补投遗漏任务。按原图版本生成独立结果键并做条件写入。只有原图版本仍匹配时才更新当前缩略图指针。","answer":["先保存原图。本题原图随队列任务传给后台，缩略图写到独立位置。生产中可以改传原图位置和版本，但要补算后台回读的延迟、带宽和失败处理。","入队成功后，后台可能生成了缩略图却在保存时失败。上传接口已返回成功，若只看入口统计，就发现不了相册里的缺图。","让缩略图存储短暂停机，恢复后核对后台确认和失败量，对照原图与缩略图写入次数。实际系统再按图片标识检查两个对象都能读取。"],"alternative":"也可以把原图和缩略图任务记录写入同一个支持事务的数据库，用任务表作为队列。提交成功就能确认两者都已保存，但大图会推高日志和备份成本，后台领取任务也会占用数据库资源。"},"payment":{"pitch":"支付渠道会把订单处理结果发给商家。网络偶尔中断，渠道看不到商家的答复，客服却要知道这笔结果有没有入账。请设计商家接收回执的服务。","scope":"接收已发生的支付结果，校验事件与订单的对应关系并持久记账，提交成功后才回复渠道。这里不发起扣款。重复回执如何处理只需说明方案，另行验证。","follow":"同一笔结果被渠道重新发送，但这次带了新的投递编号。你会依据什么认定它是否已经入账，遇到金额不一致又该怎样处置？","reply":"按渠道、商户和稳定的业务交易标识核对账本，区分交易状态与投递编号。用唯一约束和原子提交避免重复入账。金额或币种冲突时保留证据、停止自动写入并发起对账。","answer":["先校验订单与事件，再提交账本，成功后才应答。可在同一事务内按稳定的业务标识检查唯一性并记账，代价是额外的索引维护和冲突处理。","记账已提交，成功回复在网络中丢失。渠道再发回执时，若只按本次请求编号判断，就可能给同一业务结果记两次账。","让记账节点停机，跟踪失败请求是否仍被当成成功。真实系统还要重放重复回执、并发提交并核对账本，模拟吞吐不能证明幂等。"],"alternative":"可以把校验通过的回执作为不可变的账本条目追加保存，提交后回复渠道，再异步生成查询视图。这样便于审计和重建，但查询结果可能落后，追加时仍要防止同一业务结果重复入账。"},"clicks":{"pitch":"广告投放团队想及时了解用户点击情况，事后还得拿原始明细核对异常。热门活动开始时点击量会猛增。请设计点击接收与处理服务，并说明怎样判断有没有漏记。","scope":"接收点击事件，入队成功即可返回。后台对事件流逐条处理，为每条点击保留归档明细。不做广告竞价、归因或结算，也不能通过丢掉部分事件来代替聚合。","follow":"报表已经发布，断网设备才补传了更早发生的点击。你会把它们算进哪个时间段，怎样让看过旧报表的人知道结果发生了变化？","reply":"按事件发生时间归入原窗口，另存接收时间。明确允许迟到的期限，期限内更新带版本的报表，超期则发布更正记录。用事件 ID 去重，向下游说明哪一期数据发生了变化。","answer":["把受理速度和归档速度分开看。流处理可以补充字段，仍要为每条输入保留明细。若等到窗口结束才一起输出，会增加等待并让写入集中到达。","归档端中断时，入口可能仍然成功。若恢复后处理速度只够应付新流量，旧积压就无法清空，最终仍可能超过保留期限。","关闭过滤，注入归档故障后查看入队、确认、重试耗尽与未确认量。实际系统按事件标识核对原始明细，避免重复和遗漏恰好抵消。"],"alternative":"可以把点击分批写入不可变文件，每条点击仍保留为一条独立记录，再从文件生成统计表。这样减少了小对象写入，但报表要等文件封存，重放时也要识别已经处理过的批次。"}};
 const serviceSample={"node":"v24.22.3","platform":"win32","arch":"x64","bytes":929,"warm":50000,"batch":100000,"samples":[{"cpuUs":3.75,"elapsedUs":3.76,"rssMiB":44.08203125},{"cpuUs":3.28,"elapsedUs":3.3,"rssMiB":44.09765625},{"cpuUs":3.28,"elapsedUs":3.36,"rssMiB":44.10546875},{"cpuUs":4.06,"elapsedUs":3.93,"rssMiB":44.11328125},{"cpuUs":3.13,"elapsedUs":3.24,"rssMiB":44.140625}],"checksum":19800000};
 // Monochrome line icons share the page's high-contrast palette.
 const paths={
+  cap:'M2 9 12 4 22 9 12 14ZM6 11v6q6 4 12 0v-6M22 9v7',
+  receipt:'M5 4h4v3h6V4h4v17H5zM9 4a3 3 0 0 1 6 0M8 14l3 3 5-6',
+  target:'M21 12a9 9 0 1 1-9-9M16 12a4 4 0 1 1-4-4M12 12l9-9M21 3h-5M21 3v5',
+  clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',
   server:'M3 3h18v7H3zM3 14h18v7H3zM6 6.5h.1M6 17.5h.1M11 6.5h7M11 17.5h7',
   dashboard:'M3 4h7v9H3zM14 4h7v5h-7zM3 17h7v3H3zM14 13h7v7h-7z',
   info:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v6M12 7v.3',
@@ -111,13 +116,14 @@ function toast(message,warning=false) {
   bar.hidden=false;bar.classList.toggle('warn',warning);bar.textContent=message;
   clearTimeout(messageTimer);messageTimer=setTimeout(()=>bar.hidden=true,warning?5300:3100);
 }
-function save() {
+function save(persist=true) {
   const label=$('#save-state');
+  if(interview){saveInterview(label,persist);return;}
   if(preview) {
     label.innerHTML='<button class="plain" data-action="save-preview" title="此示例独立于本机草稿，点击保存">'+icon('copy')+'保存为草稿</button>';
     return;
   }
-  if(!storageError) {
+  if(persist&&!storageError) {
     try {localStorage.setItem(storageKey,JSON.stringify(design));}
     catch {storageError=true;}
   }
@@ -133,6 +139,7 @@ function updateTop() {
   $('#traffic span').textContent=design.flow.mode==='trace'?'流量设置':short(analysis.base)+' RPS';
   $('#traffic').title='配置输入流量，峰值 '+pretty(analysis.peak)+' RPS';
   updateExercise();
+  paintInterviewBar();
 }
 function recompute() {analysis=L.analyze(design);modelIssues=L.preflight(design);}
 function currentState(){return {design:clone(design),selected,tab};}
@@ -140,6 +147,7 @@ function change(next,{selection=selected,pane=tab,fit=false,visual=false,merge='
   let clean;
   try {clean=L.validate(next);}
   catch (e) {toast(e.message,true);renderFields();return false;}
+  if(interview&&!allowsInterviewChange(clean))return false;
   const stamp=Date.now();
   if(!merge||!lastEdit||lastEdit.key!==merge||stamp-lastEdit.stamp>800) {
     undo.push(currentState());
@@ -151,9 +159,9 @@ function change(next,{selection=selected,pane=tab,fit=false,visual=false,merge='
   return true;
 }
 function edit(fn,options={}) {const next=clone(design);fn(next);return change(next,options);}
-function applyChange(fit,visual=false,skipFields=false) {
+function applyChange(fit,visual=false,skipFields=false,persist=true) {
   if(!visual) {stopPlay();cancelRun();result=null;}
-  recompute();save();updateTop();drawCanvas();
+  recompute();save(persist);updateTop();drawCanvas();
   if(fit) fitView();
   if(!skipFields) renderFields();
   if(!visual) queueSimulation();
@@ -193,6 +201,7 @@ function togglePanel(which) {
 }
 function removeSelected() {
   if(!selected) return;
+  if(isAnchor(selected)){toast('这是题目给定的端点。可以更换同类技术、配置部署或修改连线。',true);return;}
   const edge=getEdge(selected);
   edit(d=>{
     d.nodes=d.nodes.filter(n=>n.id!==selected);
@@ -201,6 +210,7 @@ function removeSelected() {
   hidePanels();toast((edge?'连线':'组件及相关连线')+'已删除，可撤销');
 }
 function setProject(next,keepExercise=false) {
+  if(interview&&!allowsInterviewChange(next))return;
   setMode('select');
   if(!keepExercise)exercise=null;
   const id=defaultSelection(next);
@@ -293,6 +303,7 @@ function nodeHTML(n) {
     <button class="node-face" title="${esc(n.name)} · ${esc(nodeDetail(n))} · ${esc(placementTitle(analysis.plan.nodes.get(n.id)))}">
       <span class="node-top">${stackedPart(n,analysis.plan.nodes.get(n.id).initial)}<span class="node-text"><strong>${esc(n.name)}</strong><small>${locationLabel(n)}</small></span></span>
       <span class="node-bottom"></span>
+      ${isAnchor(n.id)?'<span class="drill-anchor">'+(L.isSource(n)?'输入':n.id==='original'?'原图':'交付')+'</span>':''}
       <span class="bottleneck node-alert" hidden></span>
       ${p.fault&&p.fault!=='off'?`<span class="fault-tag" title="${L.faults[p.fault]}">${icon('warning')} ${p.at}s</span>`:''}
     </button>${input}
@@ -670,7 +681,7 @@ function headerFor(n) {
   return `<div class="component-head">${emblem(n.type)}<div><h3><button data-action="rename" class="plain" title="修改名称">${esc(n.name)}${icon('edit')}</button></h3>
     <small>${esc(c.detail)}</small></div>
     <button class="plain" data-action="duplicate" aria-label="复制组件" title="复制组件">${icon('copy')}</button>
-    <button class="plain" data-action="remove" aria-label="删除组件" title="删除组件">${icon('trash')}</button></div>`;
+    <button class="plain" data-action="remove" aria-label="删除组件" ${isAnchor(n.id)?'disabled title="本题给定的组件需保留"':'title="删除组件"'}>${icon('trash')}</button></div>`;
 }
 function sourceFields(n) {
   return section(trialLink('初始数据'),textField(n.id,'data','数据内容')+
@@ -1094,6 +1105,9 @@ function runSimulation(animate=false) {
   },message=>{stopPlay();showNotice(message,true);});
 }
 function queueSimulation() {
+  // A change and closing its dialog can both schedule a preview. Keep just
+  // one timer so a stale preview cannot terminate a subsequent review.
+  clearTimeout(simTimer);
   if(modelIssues.length) {showNotice(modelIssues[0],true);return;}
   showNotice('正在更新模拟结果…');
   simTimer=setTimeout(()=>runSimulation(),200);
@@ -1168,6 +1182,7 @@ function openSheet(kind,title,body,wide=false) {
 function closeSheet(){if(sheet.open)sheet.close();}
 function closeTask() {
   if(sheet.open)return;
+  if(sheetKind==='interview')finishInterviewSheet();
   if(sheetKind==='capacity'||sheetKind==='trials'||sheetKind==='technology') {
     cancelRun();
     if(!result&&!modelIssues.length)queueSimulation();
@@ -1198,6 +1213,9 @@ function showRename(project) {
 }
 function showHelp() {
   openSheet('help','第一次使用',`<div class="guide-text">
+    <h3>从一道面试题开始</h3>
+    <p>在题库选择业务场景，向面试官确认范围、估算流量，再连接给定端点。提交评审可对照参考图，查看高峰、故障和每千次合格交付的资源开销。作答与自由画布分开保存。</p>
+    <button class="solid" data-drill="library">${icon('cap')}面试题库</button>
     <h3>先自己判断，再打开提醒核对</h3>
     <p>顶部「提醒」旁的数字会列出本轮异常与风险。点击标记的参数名，页面会展开并定位对应设置。红色表示配置冲突、运行失败或目标未达成，橙色表示有待检查的限制。一次只改一个参数，用基线验证推测。</p>
     <p>关掉提醒进入「练习」，仍可看原始数据、回放和测容量。输入无效、无法保存或无法开始模拟时，页面仍会说明原因。开关保存在当前浏览器，不会修改设计。</p>
@@ -1411,9 +1429,13 @@ function exportMetrics() {
 }
 async function importProject(file) {
   if(!file)return;
+  const target=design,session=interview,template=session?.template;
   try {
     if(file.size>L.limits.bytes)throw Error('设计文件不能超过 1 MiB。');
     const next=L.validate(JSON.parse((await file.text()).replace(/^\uFEFF/,'')));
+    if(target!==design||session!==interview||template!==interview?.template){
+      toast('读取文件时画布已变更。请在目标画布上重新导入。',true);return;
+    }
     setProject(next);
   } catch(e) {toast('导入失败，保留原设计。'+(e instanceof SyntaxError?'文件不是有效 JSON。':e.message),true);}
 }
@@ -3115,6 +3137,760 @@ function keepFormFocusVisible(form){
   });
 }
 
+// The interview workbook is separate from the free canvas and its undo stack.
+// A reference is an ephemeral sandbox. Only the learner's own attempts count.
+const interviewKey='yunchuan.design.interview.v1.';
+const workbook=new Map(),tasks=Object.values(L.interviews);
+const storedVersions=new WeakMap();
+const levels=['全部','入门','进阶','挑战'];
+const taskIcons=['connect','play','search','layers','queue','layout','radio','bucket','wallet','stream'];
+let interview=null,suspended=null,drillFilter=0,reviewJob=null;
+const task=()=>interview&&L.interviews[interview.id];
+const taskNumber=q=>String(q.number).padStart(2,'0');
+const isAnchor=id=>!!interview?.anchors.includes(id);
+const readString=(s,limit=2000)=>typeof s==='string'?s.slice(0,limit):'';
+const blankDrill=id=>({id,asked:[],answers:{},notes:{},self:[],draft:null,attempts:0,passed:false,best:null,checked:false});
+function readDrill(id,fresh=false){
+  const old=workbook.get(id);
+  if(old&&(!fresh||interview?.book===old||old.memory))return old;
+  const row=blankDrill(id);
+  try{
+    const raw=localStorage.getItem(interviewKey+id);
+    storedVersions.set(row,raw);
+    if(raw){
+      const v=JSON.parse(raw);
+      if(v.draft){
+        row.draft=L.validate(v.draft);
+        if(!L.interviewDesign(id).nodes.every(n=>row.draft.nodes.some(m=>m.id===n.id&&L.familyOf(m)===L.familyOf(n))))throw Error();
+      }
+      if(v.best?.unit>0&&Number.isFinite(v.best.unit))row.best={unit:v.best.unit,design:L.validate(v.best.design)};
+      for(const key of ['avg','peak','band','sizing'])row.answers[key]=readString(v.answers?.[key],32);
+      for(const key of ['api','decision','measure','follow'])row.notes[key]=readString(v.notes?.[key]);
+      row.asked=['scope','traffic','goals'].filter(k=>v.asked?.includes(k));
+      row.self=[0,1,2].filter(k=>v.self?.includes(k));
+      row.checked=v.checked===true;row.sized=v.sized===true;row.passed=v.passed===true;
+      if(Number.isSafeInteger(v.attempts))row.attempts=Math.max(0,v.attempts);
+    }
+  }catch{Object.assign(row,blankDrill(id),{memory:true});}
+  workbook.set(id,row);
+  return row;
+}
+function storageLabel(){
+  const b=interview.book;
+  if(b.conflict)return '另一标签页已更新。本页保留独立副本，请导出设计和复盘。';
+  if(b.memory)return '仅本页保留，请导出设计和复盘';
+  return interview.template?'副本不覆盖设计，估算与笔记共用':'自动保存到此浏览器';
+}
+function storeDrill(){
+  const row=interview.book;
+  if(!row.memory)try{
+    const key=interviewKey+row.id;
+    if(localStorage.getItem(key)!==storedVersions.get(row)){
+      row.memory=true;row.conflict=true;
+      toast(storageLabel(),true);
+    }else{
+      const raw=JSON.stringify(row);
+      localStorage.setItem(key,raw);storedVersions.set(row,raw);
+    }
+  }catch{row.memory=true;toast(storageLabel(),true);}
+  const label=$('#drill-storage');
+  if(label)label.textContent=storageLabel();
+}
+function saveInterview(label,persist){
+  if(!interview.template&&persist){
+    interview.book.draft=design;
+    storeDrill();
+  }
+  const text=interview.template?'参考副本':interview.book.memory?'仅本页':interview.book.draft?'作答已保存':'练习中';
+  label.innerHTML=icon(interview.template?'copy':interview.book.memory?'warning':'check')+text;
+  label.title=storageLabel();
+}
+function allowsInterviewChange(next){
+  const q=task();
+  if(!q)return true;
+  const anchors=L.interviewDesign(q.id).nodes;
+  const ok=anchors.every(a=>next.nodes.some(n=>n.id===a.id&&L.familyOf(n)===L.familyOf(a)&&(!L.isSource(a)||n.type===a.type)));
+  if(!ok){toast('需保留本题输入和交付端点。请导入这道题导出的设计，或先退出面试。',true);return false;}
+  return true;
+}
+function snapshotBoard(){
+  return {design,selected,tab,exercise,preview,baseline,undo:undo.slice(),redo:redo.slice(),
+    surface,lens,camera:{...camera},autoFit,filter:$('#filter').value,chartMode,href:location.href,
+    small:monitor.classList.contains('minimized'),popped:monitor.classList.contains('popped')};
+}
+function restoreBoard(v){
+  cancelRun();stopPlay();lastEdit=null;
+  design=v.design;selected=v.selected;tab=v.tab;exercise=v.exercise;preview=v.preview;baseline=v.baseline;
+  undo.splice(0,undo.length,...v.undo);redo.splice(0,redo.length,...v.redo);
+  chartMode=v.chartMode;lens=v.lens;
+  $('#filter').value=v.filter;drawPalette();
+  changeSurface('map');setMode('select');hidePanels();
+  if(landscape.matches?!!v.popped!==monitor.classList.contains('popped'):
+    (v.small??phone.matches)!==monitor.classList.contains('minimized'))$('#collapse').click();
+  $('#fields').scrollTop=0;
+  // Opening a task or returning from a copy must not write stale data.
+  applyChange(true,false,false,false);
+  if(v.autoFit===false){autoFit=false;Object.assign(camera,v.camera);transform();}
+  if(v.surface!=='map')changeSurface(v.surface);
+  requestAnimationFrame(()=>{if(autoFit&&surface==='map')fitView();});
+}
+function cleanBoard(d,selection='src'){
+  return {design:d,selected:selection,tab:'node',exercise:null,preview:false,baseline:null,
+    undo:[],redo:[],filter:'',chartMode:'rate',surface:'map',lens:'architect'};
+}
+function drillUrl(id){
+  const url=new URL(location.href);
+  for(const key of ['example','case','compare','trial','view','lens','interview'])url.searchParams.delete(key);
+  if(id)url.searchParams.set('interview',id);
+  url.hash='';
+  return url;
+}
+function setDrillUrl(url){try{history.replaceState(null,'',url);}catch{/* file previews */}}
+function enterInterview(id){
+  if(!L.own(L.interviews,id))return;
+  if(interview?.id===id){interviewScreen('brief');return;}
+  if(!interview){
+    suspended=snapshotBoard();
+    const previous=new URL(suspended.href);previous.searchParams.delete('interview');suspended.href=previous.href;
+  }
+  const book=readDrill(id,true),start=L.interviewDesign(id);
+  interview={id,book,anchors:start.nodes.map(n=>n.id),template:false,own:null,report:null,last:null,stage:1};
+  setDrillUrl(drillUrl(id));
+  restoreBoard(cleanBoard(book.draft||start));
+  interviewScreen('brief');
+}
+function leaveInterview(){
+  closeSheet();stopInterviewReview();
+  const prior=suspended;interview=null;suspended=null;
+  if(prior){
+    const url=new URL(prior.href);
+    if(url.searchParams.has('hints'))url.searchParams.set('hints',hintsOn?'on':'off');
+    setDrillUrl(url);restoreBoard(prior);
+  }else setDrillUrl(drillUrl(null));
+  $('#interview-open').focus();
+}
+function openTemplate(){
+  if(!interview)return;
+  if(!interview.template)interview.own={...snapshotBoard(),report:interview.report,last:interview.last,stage:interview.stage};
+  interview.template=true;interview.report=null;interview.last=null;
+  interview.copyOption=!!interview.option;
+  restoreBoard(cleanBoard(referenceDesign(interview.copyOption)));
+  toast('参考方案在独立副本中运行。点「返回作答」可恢复你的设计。');
+}
+function resumeAnswer(){
+  if(!interview?.template)return;
+  interview.template=false;
+  const {report,last,stage}=interview.own;Object.assign(interview,{report,last,stage});
+  restoreBoard(interview.own);interview.own=null;
+}
+function stopInterviewReview(){
+  if(!reviewJob)return;
+  cancelRun();reviewJob=null;
+}
+function finishInterviewSheet(){
+  stopInterviewReview();
+  if(!result&&!modelIssues.length&&!simulation)queueSimulation();
+}
+function paintInterviewBar(){
+  const bar=$('#interview-bar');
+  studio.classList.toggle('in-interview',!!interview);
+  bar.hidden=!interview;
+  $('#interview-open').classList.toggle('learning',!!interview);
+  if(!interview){bar.replaceChildren();return;}
+  const q=task(),template=interview.template;
+  bar.classList.toggle('copy-mode',template);
+  bar.innerHTML=`<button class="plain ib-topic" data-drill="brief" title="查看题目与要求">
+      <b>${template?'参考副本':'第 '+taskNumber(q)+' 题'}</b><span>${q.title}</span>${icon('chevron')}</button>
+    <span class="ib-goal">高峰 ${pretty(q.peak)} RPS · P95 ≤ ${q.ms} ms${q.delivery?' · 交付 ≤ '+q.delivery+' ms':''}</span>
+    <div class="ib-actions">
+      ${template?'<button data-drill="resume">'+icon('undo')+'返回作答</button>':
+        '<button class="plain ib-brief" data-drill="build">要求</button><button class="plain ib-ref" data-drill="reference">参考解</button>'}
+      <button class="solid" id="interview-submit" data-drill="grade">${icon('receipt')}${template?'评审副本':'提交评审'}</button>
+      <button class="plain ib-exit" data-drill="exit" title="退出面试，恢复自由画布" aria-label="退出面试">${icon('close')}</button>
+    </div>`;
+}
+const resourceLink=(url,label)=>`<a href="${esc(url)}" target="_blank" rel="noopener">${esc(label)} ${icon('external')}</a>`;
+function methodSources(){
+  return `<details class="drill-method"><summary>${icon('book')} 题目与评审依据</summary>
+    <p>题目改编自公开架构案例和常见面试题型。数字、故障、资源点和通过线均为练习设定，不代表公司招聘评分表、生产流量或云报价。</p>
+    <p>面试过程参考 ${resourceLink('https://www.atlassian.com/company/careers/resources/interviewing/engineering','Atlassian 工程面试指南')}、${resourceLink('https://careers.microsoft.com/v2/global/en/hiring-tips/technical-interviewing.html','Microsoft 技术面试指南')} 与 ${resourceLink('https://www.hellointerview.com/learn/system-design/in-a-hurry/delivery','Hello Interview 解题流程')}。公开题型见 ${resourceLink('https://github.com/donnemartin/system-design-primer#system-design-interview-questions-with-solutions','System Design Primer')}。</p>
+    <p>把服务目标写成可测比例，参考 ${resourceLink('https://sre.google/workbook/implementing-slos/','Google SRE · 服务目标')}。把成本除以合格业务量，参考 ${resourceLink('https://docs.aws.amazon.com/wellarchitected/latest/framework/cost02-bp02.html','AWS · 单位成本')}。每题另附可追溯的工程资料。</p>
+  </details>`;
+}
+function interviewLibrary(focus=false){
+  stopInterviewReview();
+  const count=tasks.filter(q=>readDrill(q.id,true).passed).length;
+  const visible=tasks.filter(q=>!drillFilter||q.level===drillFilter);
+  const body=`<div class="drill studio-books">
+    <div class="drill-hero">
+      <div><small>系统设计 · 面试训练</small><h3>从需求澄清到方案评审</h3>
+      <p>先问清业务边界，再估算流量、搭建系统。提交后对照同负载下的参考方案。</p></div>
+      <div class="book-progress"><strong>${count}<small> / ${tasks.length}</small></strong><span>通过验收</span>
+        <progress value="${count}" max="${tasks.length}" aria-label="通过验收的题目"></progress></div>
+    </div>
+    <div class="book-levels" role="group" aria-label="筛选难度">${levels.map((v,i)=>`<button class="plain" data-level="${i}" aria-pressed="${i===drillFilter}">${v}</button>`).join('')}
+    ${interview?'<button class="plain book-resume" data-drill="brief">当前题目 '+icon('arrow')+'</button>':''}</div>
+    <div class="book-list">${visible.map(q=>{
+      const row=readDrill(q.id);
+      const state=row.passed?'已通过':row.attempts?'待改进':row.draft||row.asked.length||Object.values(row.notes).some(Boolean)||Object.values(row.answers).some(Boolean)?'继续':'';
+      const color=['','teal','blue','violet'][q.level];
+      return `<button class="book-card plain" data-task="${q.id}">
+        <span class="emblem ${color}">${icon(taskIcons[q.number-1])}</span>
+        <span class="book-meta"><b>${q.title}</b><small>${levels[q.level]} · ${q.topic}</small></span>
+        ${state?'<span class="book-state">'+(row.passed?icon('check'):'')+state+'</span>':'<span class="book-index">'+taskNumber(q)+'</span>'}
+        ${icon('next')}</button>`;
+    }).join('')}</div>
+    <p>每道题独立保存作答。参考副本和自由画布互不覆盖。关闭「提醒」可先自行判断，提交时仍会给出评审结果。</p>
+    ${methodSources()}
+    ${interview?'<div class="drill-foot"><button data-drill="exit">退出面试，返回自由画布</button></div>':''}
+  </div>`;
+  drillSheet('系统设计面试题库',body);
+  if(focus)sheet.querySelector('[data-level="'+drillFilter+'"]').focus({preventScroll:true});
+}
+
+const drillSteps=[['brief','需求'],['estimate','估算'],['build','搭建'],['review','评审'],['debrief','复盘']];
+const asks=[['scope','这次要做什么？哪些功能可以先不做？'],['traffic','每天有多少用户？高峰和数据量有多大？'],['goals','延迟、可靠性和资源预算有什么要求？']];
+const estimateLabels={avg:'平均请求率',peak:'高峰请求率',band:'高峰数据量'};
+const unitFor=k=>k==='band'?'MiB/s':'RPS';
+function drillSheet(title,body){
+  openSheet('interview',title,body,true);
+  const caption=$('#sheet-title');
+  caption.tabIndex=-1;caption.focus({preventScroll:true});
+}
+function nextStep(to,label){
+  return `<button class="solid" data-drill="${to}">${label}${icon('arrow')}</button>`;
+}
+function drillFrame(step,body){
+  const q=task();
+  const nav=drillSteps.map(([key,name],i)=>`<button class="plain" data-drill="${key}" ${step===key?'aria-current="step"':''}><span>${i+1}</span>${name}</button>`);
+  const shelf=`<nav class="drill-tabs" aria-label="面试步骤">
+    ${nav.join('')}<button class="plain drill-answer" data-drill="reference" ${step==='reference'?'aria-current="page"':''}>${icon('book')}参考解</button>
+  </nav>`;
+  const footer=`<div class="drill-bottom">
+    <button class="plain" data-drill="library">${icon('layout')}全部题目</button>
+    <span id="drill-storage">${storageLabel()}</span>
+    <button class="plain" data-drill="canvas">${interview.template?'查看副本':'回到画布'}${icon('next')}</button></div>`;
+  drillSheet((interview.template?'参考副本 · ':taskNumber(q)+'  /  ')+q.title,
+    `<div class="drill">${shelf}${body}${footer}</div>`);
+}
+function trafficText(q){
+  return `日活 ${pretty(q.users)} 人，每人每天平均 ${q.each} 次，高峰为日均速率的 ${q.factor} 倍。每次按 ${q.kb} KiB 计算。`;
+}
+function targetText(q){
+  return `入口 P95 ≤ ${q.ms} ms，成功率 ≥ ${q.success}%，按时响应和按期完整交付都要达到 ${q.timely}%。${q.delivery?'后台交付 P95 ≤ '+q.delivery+' ms，最终交付率 ≥ '+q.success+'%。':''}每千次按期完整交付最多 ${q.cap} 资源点。${q.change}`;
+}
+function briefView(q,book,p){
+  const replies={scope:p.scope,traffic:trafficText(q),goals:targetText(q)};
+  return `<div class="drill-pitch"><span class="emblem teal">${icon('people')}</span><div><small>面试官 · ${levels[q.level]} · ${q.topic}</small>
+    <h3>${esc(p.pitch)}</h3></div></div>
+    <div class="drill-line"><h3>先向面试官提问</h3><span id="ask-count" aria-live="polite">已确认 ${book.asked.length} / 3</span></div>
+    <div class="ask-list">${asks.map(([k,text])=>{
+      const done=book.asked.includes(k);
+      return `<div class="ask-row"><button class="plain" data-ask="${k}" aria-controls="reply-${k}" aria-expanded="${done}">${text}
+        <span>${icon(done?'minus':'plus')}</span></button><p id="reply-${k}" ${done?'':'hidden'}>${esc(replies[k])}</p></div>`;
+    }).join('')}</div>
+    <div class="drill-foot"><button class="plain" data-drill="build">直接看要求</button>${nextStep('estimate','开始估算')}</div>`;
+}
+function estimateView(q,book){
+  const answers=L.estimateWorkload(q.id,book.answers);
+  const bonus=L.sizingExercise(q.id,book.answers.sizing);
+  const formulas={avg:pretty(q.users)+' × '+q.each+' ÷ 86,400',peak:pretty(q.avg)+' × '+q.factor,band:pretty(q.peak)+' × '+q.kb+' ÷ 1,024'};
+  return `<h3>用业务规模推算容量</h3><p>${trafficText(q)} 仅估算一份有效载荷，不含副本、协议开销和内部扇出。</p>
+    <form id="estimate-workload">
+      <div class="estimate-fields">${answers.map(({key,value,pass,entered})=>`<label>
+        ${estimateLabels[key]}<span><input id="estimate-${key}" type="number" name="${key}" step="any" min="0" inputmode="decimal"
+          value="${esc(book.answers[key])}" placeholder="填入估算">${unitFor(key)}</span>
+        ${book.checked?`<small class="estimate-mark" data-ok="${pass}">${icon(pass?'check':'info')}${pass?'估算合理':entered===null?'尚未填写':entered>value?'估算偏高':'估算偏低'}</small>`:''}</label>`).join('')}</div>
+      <p>允许 ±5% 误差。估算帮助你选择规模，验收一律使用题设流量。</p>
+      <div class="drill-foot"><button class="plain" data-drill="build" type="button">跳过估算</button>
+        <button class="${book.checked?'':'solid'}" type="submit">${icon('check')}核对估算</button>
+        ${book.checked?nextStep('build','查看搭建要求').replace('<button ','<button type="button" '):''}</div>
+    </form>
+    <details class="drill-method" ${book.checked?'open':''}><summary>${icon('help')}查看推导</summary>
+      ${answers.map(({key,value})=>`<p><b>${estimateLabels[key]}</b>　${formulas[key]} ≈ <b>${pretty(value,4)} ${unitFor(key)}</b></p>`).join('')}
+      <p>一天有 86,400 秒。1 MiB 等于 1,024 KiB。换算为链路的 Mbps 时，每秒 MiB 数乘以 8.388608。</p></details>
+    <details class="drill-method" id="sizing-detail" ${book.sized?'open':''}>
+      <summary>${icon('target')}专项估算 · ${bonus.title}（选做）</summary>
+      <p id="sizing-prompt">${bonus.prompt} ${bonus.exact?'请填准确的整数。':'允许 ±5% 误差。'}</p>
+      <form id="estimate-sizing">
+        <label><input name="sizing" id="estimate-sizing-value" aria-label="${bonus.title}" aria-describedby="sizing-prompt" type="number" min="0"
+          step="${bonus.exact?'1':'any'}" inputmode="${bonus.exact?'numeric':'decimal'}" placeholder="填入估算" value="${esc(book.answers.sizing)}">${bonus.unit}</label>
+        <button type="submit">核对加练</button>
+      </form>
+      ${book.sized?`<div id="sizing-result" class="drill-callout" data-ok="${bonus.pass}" role="status">
+        <h4>${bonus.pass?'估算合理':bonus.entered==null?'参考推导':bonus.entered>bonus.value?'估算偏高':'估算偏低'}</h4>
+        <p>${bonus.formula} ≈ <b>${pretty(bonus.value,4)} ${bonus.unit}</b></p><p>${bonus.why}</p></div>`:''}
+    </details>`;
+}
+function drillRules(q){
+  return `<details class="drill-method"><summary>${icon('sliders')}验收口径与资源点算法</summary>
+    <p>每种场景各测两次，随机种子 42 和 43。每秒固定请求总数，秒内时刻和处理时间随机。三组共六轮，各项都要过线。停流后最多再等待 5 秒，未完成也算入分母。</p>
+    <p>入口成功率至少 ${q.success}%，成功请求的 P95 不高于 ${q.ms} ms，按时响应占全部输入至少 ${q.timely}%。整个输入窗口内的平均成功响应速率至少为输入速率的 97%。</p>
+    <p>按笔核对指定的输出。允许的缓存命中算作对应查询完成。已报告完成却缺少输出或出现重复交付，均不通过。按时响应且按期完整交付的笔数至少占输入的 ${q.timely}%。${q.delivery?'后台从入口开始计时，交付 P95 不高于 '+q.delivery+' ms，最终交付率至少 '+q.success+'%，截止时不能有未确认任务。重试耗尽计入交付失败，占用 0.5% 的失败预算。':''}</p>
+    <p>使用固定输入、故障和目标。按业务预设给本地耗时、波动、写入时间、常驻内存、CPU 需求和载荷设下限，链路延迟最低 0.4 ms。${q.hit!=null?'常态缓存命中上限为 '+q.hit+'%。':''}${q.id==='payment'?'账本刷盘至少 1 ms。':''}保留更大的开销、正常配额和额外错误率。普通「运行模拟」可自设故障，评审只复现题目指定的场景。</p>
+    <h4>每千次合格交付的资源点</h4>
+    <p>六轮资源点总和 × 1,000 ÷ 六轮按期完整交付总笔数。上限 ${q.cap}。这是透明的教学权重，可比较同一题的方案，不代表云价格。</p>
+    <ul><li>每台独占或自建主机每秒计 1 + vCPU + 内存 MiB / 4,096 + 磁盘容量 / 500 + 磁盘带宽 / 250 + IOPS / 6,000 + 网卡 Mbps / 2,000 + 文件句柄上限 / 131,072。共享主机只计一次。</li>
+    <li>每实例秒计 0.1 + 有效并发 / 50。每个组件每秒再加（等待队列上限 + 消息缓冲上限）/ 100,000。固定实例按观测时长计，动态实例按存活时长计。</li>
+    <li>托管服务每实例秒加 1 + 键分区数 / 2（默认 1 个分区）。Lambda 和 Cloud Run 每实例秒加 1.25 ×（1 + vCPU + 内存 MiB / 4,096）。两者另按每千次到达各加 1。</li>
+    <li>每条链路每秒加带宽 Mbps / 10,000，每传 1 GiB 加 1。停流后的实际排空时间也计费。</li></ul>
+    <p>验收仅覆盖模型能观测的行为。数据正确性、去重实现、真实故障切换和运维复杂度需要另行验证。复盘中的自评独立记录。</p></details>`;
+}
+function buildView(q){
+  const extra=[];
+  if(['short','product','feed'].includes(q.id))extra.push('数据库按键读取时，写入和全表扫描均为 0%。本题的 SQLite 样本是内存表，不能充当持久库。');
+  if(['chat','clicks'].includes(q.id))extra.push('持久库逐条写入，写入比例 100%。若用 MySQL 或 PostgreSQL，须同步提交。SQLite 样本为内存表，不作持久库。');
+  if(q.hit!=null)extra.push('最多使用一层缓存，常态命中率按 '+q.hit+'% 封顶。');
+  const stages=L.interviewStages(q);
+  return `<div class="drill-flow"><span>${icon('globe')}${q.input}</span>${icon('arrow')}<b>你的设计</b>${icon('arrow')}<span>${icon('target')}${q.output}</span></div>
+    <h3>需要交付什么</h3>
+    <ul class="drill-list">${q.need.concat(extra).map(v=>'<li>'+v+'</li>').join('')}</ul>
+    <h3>如何验收</h3>
+    <div class="drill-stages">${stages.map(s=>`<div><small>${s.label} · ${s.seconds} 秒</small><strong>${pretty(s.rps)} <small>RPS</small></strong></div>`).join('')}</div>
+    <p>${targetText(q)} 输入期间成功吞吐至少达到输入速率的 97%。</p>
+    ${drillRules(q)}
+    <details class="drill-method"><summary>${icon('cursor')}第一次使用画布</summary>
+      <ol><li>带标签的组件已经放好。点组件库添加中间环节，拖动卡片调整位置。</li>
+      <li>从输出圆点拖向下一张卡片，或选连线工具后依次点两个组件。点组件或连线调整参数，切换到「部署」分配主机。</li>
+      <li>「运行模拟」试跑当前流量。「提交评审」按题设重测，从报告返回可疑参数。关闭导航中的提醒可自行排查。</li></ol>
+    </details>
+    <div class="drill-foot">${interview.template?'<button data-drill="resume">返回作答</button>':'<button class="plain" data-drill="reset">'+icon('undo')+'重置起始图</button>'}
+      ${nextStep('canvas',interview.template?'查看副本':'进入画布')}</div>`;
+}
+
+const noteQuestions=p=>[
+  ['api','接口与数据模型','请求和响应有哪些字段？数据按什么键读写？'],
+  ['decision','技术选型与取舍','比较两个可行方案。为什么这样选？什么条件下你会换方案？'],
+  ['measure','验证与改进','哪一轮最差？用两个数字说明限制在哪里，下一步只改一个什么参数？'],
+  ['follow','面试官追问',p.follow]
+];
+const answerNames=['选型理由','故障边界','验证方法'];
+function debriefView(q,book,p){
+  return `<h3>用两分钟讲清楚你的方案</h3><p>先写下自己的回答，再展开面试官的观察要点。这里由你自评，文字内容不会被自动打分。</p>
+    <div class="drill-notes">${noteQuestions(p).map(([key,title,hint])=>`<label><b>${title}</b><span>${esc(hint)}</span>
+      <textarea rows="3" maxlength="2000" data-note="${key}" placeholder="写下你的思路…">${esc(book.notes[key])}</textarea></label>`).join('')}</div>
+    <details class="drill-method"><summary>${icon('people')}对照面试官的观察要点 · <span id="self-count">${book.self.length} / 3</span></summary>
+      <p>勾选自己已说明的内容。要试其他故障，可在画布设好参数后点「运行模拟」。正式评审只测试题目列出的扰动。</p>
+      ${p.answer.map((v,i)=>`<label class="drill-self"><input type="checkbox" data-self-check="${i}" ${book.self.includes(i)?'checked':''}><span><b>${answerNames[i]}</b>　${esc(v)}</span></label>`).join('')}
+      <h4>追问的一种回答</h4><p>${esc(p.reply)}</p>
+      <h4>还有哪些选择</h4><p>${esc(p.alternative)}</p><p>追问和扩展方案可超出画布能力或本题限定的业务契约。</p>
+    </details>
+    <p>延伸阅读　${resourceLink(q.url,q.ref)}</p>
+    <div class="drill-foot"><button data-drill="notes">${icon('download')}导出复盘</button>
+      ${nextStep('reference','对照参考解')}</div>`;
+}
+function exportDrillNotes(){
+  const q=task(),book=interview.book,p=prompts[q.id];
+  const lines=['# '+q.title+' · 面试复盘','',p.pitch,'',p.scope,trafficText(q),targetText(q),'',...q.need,
+    '','## 容量估算','',...L.estimateWorkload(q.id,book.answers).map(({key,value,entered})=>
+      '- '+estimateLabels[key]+'　'+(entered==null?'未填':pretty(entered,4))+' / 参考 '+pretty(value,4)+' '+unitFor(key))];
+  if(book.sized){
+    const v=L.sizingExercise(q.id,book.answers.sizing);
+    lines.push('','### 专项估算 · '+v.title,v.prompt,(v.entered??'未填')+' / 参考 '+pretty(v.value,4)+' '+v.unit,v.why);
+  }
+  if(!interview.template&&currentReview()){
+    const r=interview.report,s=r.student;
+    lines.push('','## 本次评审','',s?.pass?'通过验收':'待改进',...r.checks.filter(c=>!c.pass).map(v=>'- '+v.title+'　'+v.detail));
+    if(s){
+      lines.push('每千次合格交付 '+pretty(s.unit,3)+' 资源点，参考解 '+pretty(r.standard.unit,3)+'，上限 '+q.cap);
+      for(const stage of s.stages)lines.push('','### '+stage.label,...stage.tests.map(t=>
+        '- '+t.label+'　'+pretty(t.value,3)+' '+t.unit+'（目标 '+t.dir+' '+pretty(t.target,3)+'）'+(t.pass?'':'　待改进')));
+    }
+  }
+  lines.push('','## 我的回答');
+  for(const [key,title,hint] of noteQuestions(p))lines.push('','### '+title,'',hint,'',book.notes[key]||'（未作答）');
+  lines.push('','## 自评','',...p.answer.map((v,i)=>'- ['+(book.self.includes(i)?'x':' ')+'] '+answerNames[i]+'　'+v),
+    '','追问参考　'+p.reply,'',q.ref+'　'+q.url,'');
+  download(lines.join('\n'),'text/markdown;charset=utf-8','-面试复盘.md');
+}
+function interviewScreen(step){
+  if(!interview)return interviewLibrary();
+  stopInterviewReview();
+  if(step==='review'||step==='reference')return reviewScreen(step);
+  const renderer={brief:briefView,estimate:estimateView,build:buildView,debrief:debriefView}[step];
+  if(renderer)drillFrame(step,renderer(task(),interview.book,prompts[interview.id]));
+}
+function drillClick(e){
+  const b=e.target.closest('button');
+  if(!b||b.disabled)return;
+  const x=b.dataset,key=x.drill;
+  if(key==='library')return interviewLibrary();
+  if(x.task)return enterInterview(x.task);
+  if(x.level!=null&&b.closest('.book-levels')){drillFilter=Number(x.level);return interviewLibrary(true);}
+  if(!interview)return;
+  const book=interview.book;
+  if(x.ask){
+    const k=x.ask,shown=b.getAttribute('aria-expanded')!=='true';
+    b.setAttribute('aria-expanded',String(shown));
+    b.querySelector('span').innerHTML=icon(shown?'minus':'plus');
+    $('#reply-'+k).hidden=!shown;
+    if(!book.asked.includes(k))book.asked.push(k);
+    $('#ask-count').textContent='已确认 '+book.asked.length+' / 3';
+    storeDrill();return;
+  }
+  if(x.round!=null)return changeReviewRound(Number(x.round));
+  if(x.solution){
+    interview.option=x.solution==='second';
+    reviewScreen('reference');
+    sheet.querySelector('[data-solution="'+x.solution+'"]').focus({preventScroll:true});
+    return;
+  }
+  if(x.drillJump){
+    closeSheet();
+    const [scope,owner,field]=x.drillJump.split('/');
+    if(scope==='part'&&(!field||field==='type')){
+      openNode(owner);
+      requestAnimationFrame(()=>{
+        const target=fields.querySelector('[data-edit=type]')||fields.querySelector('button:not(:disabled),input');
+        target?.focus({preventScroll:true});target?.scrollIntoView({block:'nearest'});
+      });
+    }
+    else locateSetting(x.drillJump);
+    return;
+  }
+  if(!key)return;
+  switch(key){
+    case 'exit':return leaveInterview();
+    case 'canvas':closeSheet();return;
+    case 'grade':return startReview(false);
+    case 'retry-ref':return startReview(true);
+    case 'copy':return openTemplate();
+    case 'resume':return resumeAnswer();
+    case 'notes':return exportDrillNotes();
+    case 'cost':{
+      const title=$('.drill-economy h3');
+      title.tabIndex=-1;title.focus({preventScroll:true});title.scrollIntoView({block:'start'});return;
+    }
+    case 'apply-cut':return applyDrillCut();
+    case 'best':
+      if(!interview.template&&book.best){
+        if(change(book.best.design,{selection:'src',pane:'node',fit:true})){
+          changeSurface('map');toast('已恢复本题资源点最低的通过方案。可撤销。');
+        }
+      }
+      return;
+    case 'reset':
+      if(interview.template)return;
+      if(change(L.interviewDesign(interview.id),{selection:'src',pane:'node',fit:true})){
+        changeSurface('map');toast('已恢复输入和交付点，可点撤销返回。估算与笔记已保留。');
+      }
+      return;
+    default:interviewScreen(key);
+  }
+}
+function initInterview(){
+  document.addEventListener('click',drillClick);
+  sheet.addEventListener('input',e=>{
+    if(!interview||sheetKind!=='interview')return;
+    const el=e.target,book=interview.book;
+    if(el.dataset.note)book.notes[el.dataset.note]=el.value;
+    else if(el.form?.id==='estimate-workload'){
+      book.answers[el.name]=el.value.slice(0,32);book.checked=false;
+      sheet.querySelectorAll('.estimate-mark').forEach(el=>el.remove());
+    }else if(el.form?.id==='estimate-sizing'){
+      book.answers.sizing=el.value.slice(0,32);book.sized=false;
+      $('#sizing-result')?.remove();
+    }else if(el.dataset.selfCheck!=null){
+      book.self=Array.from(sheet.querySelectorAll('[data-self-check]:checked'),el=>Number(el.dataset.selfCheck));
+      $('#self-count').textContent=book.self.length+' / 3';
+    }else return;
+    storeDrill();
+  });
+  sheet.addEventListener('submit',e=>{
+    if(!interview||!['estimate-workload','estimate-sizing'].includes(e.target.id))return;
+    e.preventDefault();
+    const bonus=e.target.id==='estimate-sizing';
+    interview.book[bonus?'sized':'checked']=true;
+    storeDrill();interviewScreen('estimate');
+    const submit=$('#'+e.target.id+' button[type=submit]');
+    submit.focus({preventScroll:true});submit.scrollIntoView({block:'nearest'});
+    if(bonus)$('#sizing-result').scrollIntoView({block:'nearest'});
+  });
+  const id=new URLSearchParams(location.search).get('interview');
+  if(!id||preview||techPair?.exercise)return false;
+  if(L.own(L.interviews,id)){enterInterview(id);return true;}
+  if(id==='library')interviewLibrary();
+  return false;
+}
+
+// Both the reference and the learner run through the same worker. The
+// numeric checks, saved learning history and oral self-assessment stay distinct.
+const currentReview=()=>interview?.report&&interview.last===JSON.stringify(design);
+const referenceDesign=other=>other?L.interviewAlternative(interview.id):L.interviewDesign(interview.id,true);
+const activeStandard=()=>interview.template&&interview.copyOption?interview.alternative:interview.standard;
+function startReview(reference){
+  stopInterviewReview();stopPlay();
+  const session=interview,job={},step=reference?'reference':'review';
+  reviewJob=job;
+  const status=reference?'正在验证参考方案':'正在验收当前设计';
+  drillFrame(step,`<div class="drill-running" role="status">${icon('gauge')}<h3>${status}</h3>
+    <p id="review-status">检查端点、路径和业务要求…</p>
+    <progress aria-label="${status}"></progress>
+    <button data-drill="canvas">停止并回到画布</button></div>`);
+  const waiting=()=>reviewJob===job&&session===interview&&sheet.open&&sheetKind==='interview';
+  runJob('interview',{id:session.id,reference},r=>{
+    if(!waiting())return;
+    reviewJob=null;
+    session.standard=r.standard;session.alternative=r.alternative;
+    if(!reference){
+      session.report=r;session.last=JSON.stringify(design);
+      const bad=r.student?.stages.findIndex(s=>!s.pass);
+      session.stage=bad>=0?bad:1;
+      if(!session.template){
+        const b=session.book;
+        b.attempts++;
+        if(r.student?.pass){
+          b.passed=true;
+          if(!b.best||b.best.unit>r.student.unit)b.best={unit:r.student.unit,design:clone(design)};
+        }
+        storeDrill();
+      }
+    }
+    reviewScreen(step);
+  },message=>{
+    if(!waiting())return;
+    reviewJob=null;
+    drillFrame(step,`<div class="drill-callout" data-ok="false"><h3>本轮没有得出结果</h3><p>${esc(message)}</p></div>
+      <div class="drill-foot"><button data-drill="canvas">回到画布</button>${nextStep(reference?'retry-ref':'grade','重试')}</div>`);
+  },info=>{
+    if(!waiting())return;
+    const part={student:'你的设计',standard:'参考解 A',alternative:'参考解 B',reduce:'复测减配方案'}[info.kind];
+    $('#review-status').textContent=part+' · '+info.label+(info.seed?' · 种子 '+info.seed:'');
+  });
+}
+function applyDrillCut(){
+  const step=interview.report?.reduction?.step;
+  if(!step||!currentReview())return interviewScreen('review');
+  const next=L.applyReduction(design,step);
+  if(change(next,{selection:step.scope==='host'?selected:step.owner,pane:'node'})){
+    changeSurface(step.scope==='host'?'deploy':'map');
+    toast('已应用一处修改，可撤销。再次提交可查看完整报告。');
+  }
+}
+function reviewScreen(step){
+  const ref=step==='reference';
+  if(ref&&!interview.standard)return startReview(true);
+  const ready=currentReview();
+  interview.page=step;
+  let body;
+  if(ref)body=referenceView(task(),interview.option?interview.alternative:interview.standard);
+  else if(ready)body=reportView(task(),interview.report);
+  else body=`<div class="drill-pitch"><span class="emblem blue">${icon('receipt')}</span>
+      <div><h3>${interview.report?'设计已修改，请重新提交':'准备好接受评审了吗？'}</h3>
+      <p>先验证业务要求，再把你的设计和参考方案放在相同的三组场景中，各跑两次。最后检查资源预算，并尝试降低配置。</p></div></div>
+      ${progressView(task())}${drillRules(task())}
+      <div class="drill-foot"><button data-drill="canvas">继续搭建</button>${nextStep('grade','提交评审')}</div>`;
+  drillFrame(step,body);
+}
+function changeReviewRound(i){
+  if(![0,1,2].includes(i))return;
+  interview.stage=i;
+  const ref=interview.page==='reference';
+  const d=ref?referenceDesign(interview.option):design;
+  const r=ref?(interview.option?interview.alternative:interview.standard):interview.report.student;
+  $('#review-round').innerHTML=roundBody(d,r.stages[i],ref?null:activeStandard().stages[i]);
+  sheet.querySelectorAll('[data-round]').forEach(el=>el.setAttribute('aria-pressed',String(Number(el.dataset.round)===i)));
+}
+const reviewMark=(ok,label)=>`<span class="drill-status" data-ok="${ok}">${icon(ok?'check':'warning')}${label|| (ok?'通过':'待改进')}</span>`;
+function drillJump(owner,label,key='',scope='part'){
+  return owner?`<button class="plain drill-jump" data-drill-jump="${esc([scope,owner,key].join('/'))}">${esc(label)}${icon('next')}</button>`:'';
+}
+function reviewReasons(rows){
+  return rows.map(c=>`<div class="review-reason" data-ok="${c.pass}">
+    <div>${reviewMark(c.pass,(c.pass?'':'未满足 · ')+esc(c.title))}${!c.pass?drillJump(c.owner,'定位',c.field,c.scope):''}</div>
+    ${c.pass?'':'<p>'+esc(c.detail)+'</p>'}</div>`).join('');
+}
+function progressView(q){
+  if(interview.template)return '<p>正在试用参考副本。这次评审不会写入你的通过记录。</p>';
+  const b=interview.book,correct=b.checked?L.estimateWorkload(q.id,b.answers).filter(v=>v.pass).length:0;
+  const missing=asks.filter(([key])=>!b.asked.includes(key));
+  const todo=missing.length?'再问清'+({scope:'业务范围',traffic:'流量规模',goals:'验收目标'}[missing[0][0]]):
+    correct<3?'复查容量估算':b.self.length<3?'补充选型理由和验证方法':'查看复盘';
+  return `<div class="drill-progress">
+    <span>已提问 ${b.asked.length}/3　核对估算 ${correct}/3　口述自评 ${b.self.length}/3</span>
+    <button class="plain drill-jump" data-drill="${missing.length?'brief':correct<3?'estimate':'debrief'}">${todo}${icon('next')}</button></div>`;
+}
+function reportView(q,r){
+  const s=r.student,book=interview.book,missing=r.checks.filter(v=>!v.pass);
+  const title=s?.pass?'通过验收':!s?missing.length?'先补齐业务路径':'本次测试未完成':!s.performance?'运行指标未达标':'性能通过，资源超出预算';
+  const wins=s?.stages.flatMap(stage=>stage.runs).filter(v=>v.pass).length||0;
+  const top=`<section id="review-result" class="drill-verdict" data-ok="${!!s?.pass}">
+    <div>${icon(s?.pass?'check':'target')}<h3>${title}</h3><small>${interview.template?'参考副本':'第 '+book.attempts+' 次提交'}</small></div>
+    <div class="drill-verdict-grid">
+      <div><small>已检查的业务条件</small><strong>${r.checks.length-missing.length} / ${r.checks.length}</strong></div>
+      <div><small>模拟通过</small><strong>${s?wins+' / 6':'未判定'}</strong></div>
+      <div><small>资源点 / 千次 · 上限 ${q.cap}</small><strong>${s?pretty(s.unit,2):'未判定'}</strong></div>
+    </div>
+    ${s?.performance?`<button class="plain drill-jump" data-drill="cost">${r.reduction?.step?'有一处减配已通过六轮复测':'比较资源开销与两种参考解'}${icon('next')}</button>`:''}</section>`;
+  const checks=`${reviewReasons(missing)}
+    ${r.error?'<p class="drill-callout" data-ok="false">'+esc(r.error)+'</p>':''}
+    <details class="drill-method"><summary>已满足的业务条件 · ${r.checks.length-missing.length}</summary>${reviewReasons(r.checks.filter(v=>v.pass))}</details>`;
+  const content=s?`${roundsView(design,s,activeStandard())}
+    ${costView(q,s,activeStandard(),r.reduction)}
+    ${compareSolutions(q,s)}
+    ${s.normalized.length?`<details class="drill-method"><summary>本轮有 ${s.normalized.length} 项按题设校正</summary>
+      <p>${esc(s.normalized.join('、'))}</p></details>`:''}`:'<p>先修复以上问题，再提交到三组场景。当前结果不计作性能分数。</p>';
+  const saved=book.best&&!interview.template?`<div class="drill-progress"><span>历史通过方案最低 ${pretty(book.best.unit,2)} 点 / 千次</span>
+    <button class="plain drill-jump" data-drill="best">恢复方案${icon('undo')}</button></div>`:'';
+  return `${top}${checks}${content}${saved}${drillRules(q)}
+    <h3>面试过程 · 单独练习</h3>${progressView(q)}
+    <div class="drill-foot"><button class="plain" data-drill="reference">${icon('book')}参考解</button>
+      <button data-drill="debrief">做复盘</button>${nextStep('canvas',s?.pass?'继续优化':'回去修改')}</div>`;
+}
+
+function roundsView(d,summary,other){
+  return `<section class="drill-rounds"><div class="drill-line"><h3>场景对照</h3><small>每项取两轮中较差的值</small></div>
+    <div role="group" aria-label="验收场景" class="drill-stages">${summary.stages.map((s,i)=>`<button class="plain" data-round="${i}" aria-pressed="${interview.stage===i}">
+      <b>${s.label}</b><small>${pretty(s.rps)} RPS · ${s.seconds} 秒</small>${reviewMark(s.pass)}</button>`).join('')}</div>
+    <div id="review-round" aria-live="polite">${roundBody(d,summary.stages[interview.stage],other?.stages[interview.stage])}</div>
+    </section>`;
+}
+function metricValue(t){
+  if(t.value==null)return '无样本';
+  // Preserve an actual threshold miss when rounding to two decimals.
+  return pretty(t.value,!t.pass&&Math.abs(t.value-t.target)<.01?6:2);
+}
+function roundBody(d,stage,other){
+  const q=task(),tests=stage.tests;
+  const bad=tests.find(t=>!t.pass),row=stage.runs.find(r=>!r.pass);
+  const label=id=>d.nodes.find(n=>n.id===id)?.name||'';
+  const columns=other?'<th>你的结果</th><th>参考解</th>':'<th>参考解</th>';
+  const detail=stage.key==='shock'?q.change:stage.key==='base'?'按日均速率稳定输入，检查日常负载。':'整段持续输入高峰流量，检查排队是否累积。';
+  const rows=tests.map((t,i)=>`<tr data-ok="${t.pass}">
+    <th scope="row">${t.label}<small> ${t.unit}</small></th>
+    <td>${t.dir} ${pretty(t.target,3)}</td><td><b>${icon(t.pass?'check':'warning')}${metricValue(t)}</b></td>
+    ${other?'<td>'+metricValue(other.tests[i])+'</td>':''}</tr>`).join('');
+  let advice='';
+  if(other&&bad&&row){
+    const focus=row.cause.focus,cap=row.bound,w=row.wait;
+    const act=focus?drillJump(focus.owner,'查看相关设置',focus.key,focus.scope):'';
+    const location=cap&&cap.id!==focus?.owner?drillJump(cap.id,'查看容量限制'):'';
+    advice=`<div class="drill-callout" data-ok="false"><h4>${esc(row.cause.title)}</h4>
+      <p>${esc(row.cause.evidence)} ${esc(row.cause.detail)}</p>
+      ${w?.ms>.01?'<p>'+esc(label(w.id))+' 平均等待最长，为 '+pretty(w.ms,2)+' ms。'+(row.failure?esc(label(row.failure.id))+' 丢弃 '+pretty(row.failure.count)+' 次调用。':'')+'</p>':''}
+      ${cap?.cap!=null&&Number.isFinite(cap.cap)?'<p>静态估计中，'+esc(cap.label)+' 的'+esc(cap.kind)+'限制了入口速率，约 '+pretty(cap.cap)+' RPS。故障和随机排队会改变实际结果。</p>':''}
+      <div class="drill-line"><small>诊断样本 · 种子 ${row.seed}</small>${act}${location}</div></div>`;
+  }
+  const runs=stage.runs.map(r=>{
+    const measures=r.tests.map(t=>[t.label,t.dir+' '+pretty(t.target,3)+' '+t.unit,metricValue(t),reviewMark(t.pass)]);
+    const calls=r.visited.map(v=>[esc(label(v.id)),pretty(v.arrived),pretty(v.served),pretty(v.fail),pretty(v.hits),pretty(v.wait,2),pretty(v.buffer),pretty(v.peak)]);
+    return `<details class="drill-method raw-round"><summary>第 ${stage.runs.indexOf(r)+1} 轮 · 种子 ${r.seed} · 合格 ${pretty(r.useful)} / ${pretty(r.sent)} 笔</summary>
+       <p>输入 ${pretty(r.sent)}，明确失败 ${pretty(r.failed)}，入口未完成 ${pretty(r.open)}，完整交付 ${pretty(r.complete)}，按期完整交付 ${pretty(r.useful)}。观测 ${pretty(r.observed/1000,3)} 秒。</p>
+       ${q.delivery?`<p>已入队 ${pretty(r.published)}，已确认 ${pretty(r.acked)}，重试耗尽 ${pretty(r.exhausted)}，未确认 ${pretty(r.pending)}。队列各自峰值之和 ${pretty(r.backlog)}。</p>`:''}
+       ${table(['指标','目标','结果','判定'],measures)}
+       <h4>调用明细</h4><p>调用次数包含分支与重试。等待为单次平均值，积压和在线实例取峰值。</p>
+       ${table(['组件','到达','处理','丢弃','命中','等待 ms','积压','在线'],calls)}
+       </details>`;
+  }).join('');
+  return `<p>${detail}</p>${advice}<div class="drill-metrics"><table>
+    <thead><tr><th>指标</th><th>目标</th>${columns}</tr></thead><tbody>${rows}</tbody>
+    </table></div>${runs}`;
+}
+const expenseTypes={machines:'主机',cloud:'弹性托管',managed:'托管组件',slots:'并发与队列',links:'链路'};
+function costView(q,s,ref,cut){
+  const primary=s.peak,other=ref?.peak;
+  const percentDiff=s.unit==null||!ref?null:100*(s.unit/ref.unit-1);
+  const delta=percentDiff==null?'':Math.abs(percentDiff)<.05?'与参考解相近':'比参考解'+(percentDiff>0?'多 ':'少 ')+pretty(Math.abs(percentDiff))+'%';
+  const compare=ref?(interview.template?'当前副本':'你的设计'):'参考解';
+  const expense=Object.entries(expenseTypes).map(([k,label])=>{
+    const per=r=>pretty(r.useful?1000*r.totals[k]/r.useful:null,3);
+    return '<tr><th scope="row">'+label+'</th><td>'+per(s)+'</td>'+(ref?'<td>'+per(ref)+'</td>':'')+'</tr>';
+  });
+  let suggestion='';
+  if(ref&&cut?.step){
+    const t=cut.step;
+    suggestion=`<div class="drill-callout" data-ok="true"><h4>实测可节省 ${pretty(100*(1-cut.unit/s.unit))}%</h4>
+      <p>把「${esc(t.name)}」的${t.label}从 ${t.before} 调到 ${t.value}。重测六轮，性能仍达标，每千次资源点降为 ${pretty(cut.unit,2)}。${cut.pass?'满足预算。':'仍超预算，需要继续调整。'}</p>
+      <p>高峰入口 P95　${pretty(s.stages[1].tests[0].value,2)} → ${pretty(cut.peak,2)} ms。扰动时　${pretty(s.stages[2].tests[0].value,2)} → ${pretty(cut.shock,2)} ms。</p>
+      <button data-drill="apply-cut">${icon('sliders')}应用这处修改</button></div>`;
+  }else if(ref&&s.performance){
+    suggestion=`<p>${cut?.tested?'复测了 '+cut.tested+' 种单项减配，暂未找到还能通过性能要求并节省超过 0.5% 的方案。':'没有可安全复测的单项减配。'}这无法证明全局最优。${s.economical?'可以尝试调整部署方式。':'先比较下表中差距最大的资源项，再检查闲置主机或多余链路。'}</p>`;
+  }else if(ref)suggestion='<p>先让所有场景的交付达标。失败会减少合格笔数，单次资源开销也会变高。</p>';
+  const largest=primary.top;
+  return `<section class="drill-economy"><div class="drill-line"><h3>资源效率</h3>${reviewMark(s.economical,s.economical?'预算内':s.unit==null?'无合格交付':'超出预算')}</div>
+    <div class="drill-cost">
+      <div><small>${compare} · 资源点 / 千次</small><strong>${pretty(s.unit,2)}</strong></div>
+      ${ref?'<div><small>参考解</small><strong>'+pretty(ref.unit,2)+'</strong></div>':''}
+      <div><small>题设上限</small><strong>${q.cap}</strong></div>
+    </div>
+    <p>六轮合计 ${pretty(s.total,2)} 点，按期完整交付 ${pretty(s.useful)} 笔。${delta?delta+'。':''}</p>
+    ${suggestion}
+    <details class="drill-method" ${!s.economical?'open':''}><summary>按资源拆分 · 每千次合格交付</summary>
+      <div class="drill-metrics"><table><thead><tr><th>资源</th><th>${compare}</th>${ref?'<th>参考解</th>':''}</tr></thead><tbody>${expense.join('')}</tbody></table></div>
+      <p>高峰首轮的独占和自建主机共 ${primary.hosts} 台，${pretty(primary.cores)} vCPU，${pretty(primary.ram)} MiB。${other?'参考解 '+other.hosts+' 台，'+pretty(other.cores)+' vCPU，'+pretty(other.ram)+' MiB。':''}托管资源单独计量。</p>
+      ${largest?`<p>高峰首轮开销最大的主机或托管项为「${esc(largest.name)}」，${pretty(largest.value,2)} 点。
+      ${ref&&largest.id?drillJump(largest.id,'查看设置',largest.kind==='host'?'cores':'',largest.kind==='host'?'host':'part'):''}</p>`:''}
+    </details>
+    <p>只尝试最多三种单项减配。可靠性余量、真实账单和交付质量仍需结合业务判断。</p></section>`;
+}
+
+function compareSolutions(q,s){
+  const series=[];
+  const add=(label,r)=>{
+    const tail=i=>q.delivery?r.stages[i].tests.find(v=>v.label==='交付 P95').value:r.stages[i].tests[0].value;
+    series.push({label,unit:r.unit,pass:r.pass,peak:tail(1),shock:tail(2)});
+  };
+  if(s)add(interview.template?'当前副本':'你的设计',s);
+  add('A · '+q.primary,interview.standard);add('B · '+q.second,interview.alternative);
+  const passed=series.filter(v=>v.pass);
+  const least=Math.min(...passed.map(v=>v.unit));
+  const cheapest=passed.filter(v=>Math.abs(v.unit-least)<.005);
+  const labels=cheapest.map(v=>v.label).join('、');
+  const tableRows=series.map(o=>`<tr><th scope="row">${o.label}${!o.pass?'<small> · 未通过</small>':''}</th>
+      <td>${pretty(o.peak,2)}</td><td>${pretty(o.shock,2)}</td><td>${cheapest.includes(o)?'<strong>'+pretty(o.unit,2)+'</strong>':pretty(o.unit,2)}</td></tr>`);
+  const better=s?.pass&&passed.find(v=>v.unit<s.unit*.995&&v.peak<=series[0].peak&&v.shock<=series[0].shock);
+  const note=better?better.label+' 消耗更少，高峰与扰动两项 P95 也都没有变大。可对照组件和部署，再试改一个参数。':
+    labels?'在下表通过验收的方案里，'+labels+' 的单位资源开销最低。':'暂无可比的通过方案。';
+  return `<div class="drill-line"><h3>同题方案对照</h3><small>${q.delivery?'后台交付':'入口响应'} P95 · 毫秒</small></div>
+    <div class="drill-metrics solution-cost"><table><thead><tr><th>方案</th><th>高峰</th><th>扰动</th><th>点 / 千次</th></tr></thead>
+    <tbody>${tableRows.join('')}</tbody></table></div>
+    <p>${note}</p>${s||!interview.option?'<p>'+q.discussion+'</p>':''}
+    ${s?'<button class="plain drill-jump" data-drill="reference">打开两种架构与配置'+icon('next')+'</button>':''}`;
+}
+function referenceView(q,r){
+  const d=referenceDesign(interview.option),{order,out}=L.graph(d);
+  const columns=[],depth=new Map([['src',0]]);
+  for(const n of order){
+    const pos=depth.get(n.id);
+    (columns[pos]??=[]).push(n);
+    for(const e of out.get(n.id))depth.set(e.to,Math.max(pos+1,depth.get(e.to)||0));
+  }
+  const diagram=columns.map(col=>`<div class="drill-layer">${col.map(n=>{
+    const calls=d.edges.find(e=>e.to===n.id)?.calls||1;
+    const policy=n.type==='lb'&&L.tune(n).balance==='least'?'最少在途请求，跳过不可用后端':L.policies[n.p.policy];
+    const branch=out.get(n.id).length>1?' · '+policy:'';
+    const extra=(n.p.copies>1?' × '+n.p.copies:'')+(calls>1?' · 调用 '+calls+' 次':'')+branch;
+    return `<div>${emblem(n.type)}<div><b>${esc(n.name)}</b><small>${esc(L.catalog[n.type].title+extra)}</small></div></div>`;
+  }).join('')}</div>`).join(icon('arrow'));
+  const plan=L.analyze(d).plan;
+  const rows=order.filter(n=>n.id!=='src').map(n=>{
+    const c=plan.nodes.get(n.id),p=n.p;
+    const note=p.job?L.jobs[p.job][0]:L.familyOf(n)==='cache'?'命中 '+p.hit+'%':L.isBroker(n)?'消费者 '+p.consumers:
+      L.familyOf(n)==='db'?p.write?'逐条写入':'按键读':p.keep?'保留 '+p.keep+'%':L.familyOf(n)==='store'?c.t.action==='put'?'写入':'读取':'请求处理';
+    return [esc(n.name),esc(note),pretty(c.initial),pretty(c.lanes),c.managed?'托管':'每实例独占'];
+  });
+  return `<section class="drill-model">
+    <div class="drill-line"><div class="drill-choices" role="group" aria-label="参考解">
+      <button data-solution="primary" class="plain" aria-pressed="${!interview.option}">A · ${q.primary}</button>
+      <button data-solution="second" class="plain" aria-pressed="${!!interview.option}">B · ${q.second}</button>
+    </div>${reviewMark(r.pass,r.pass?'六轮通过 · 预算内':'待复核')}</div>
+    <div class="drill-map">${diagram}</div>
+    <p>${interview.option?q.discussion:q.choice}</p>
+    <details class="drill-method"><summary>组件与并发配置</summary>
+      ${table(['组件','业务','实例','有效并发 / 实例','部署'],rows)}
+      <p>查看或试改全部参数，请打开独立参考副本。切回作答时副本中的修改会丢弃。</p></details>
+    <div class="drill-foot"><button class="plain" data-drill="${interview.template?'resume':'canvas'}">返回作答</button>
+      <button class="solid" data-drill="copy">${icon('copy')}${interview.template?'重新载入参考副本':'试用参考副本'}</button></div>
+    ${compareSolutions(q,null)}
+    <div class="drill-callout"><h4>建议做一次对照</h4><p>${q.watch}</p></div>
+    <p>这是通过本题约束的一种配置。可以用不同产品或拓扑通过，也可能再降低成本。</p>
+    ${roundsView(d,r)}${costView(q,r)}
+    <h3>工程背景</h3><p>${resourceLink(q.url,q.ref)}。案例提供设计背景，本练习的参数、限额和测试结果仅适用于模拟器。</p>
+    ${methodSources()}${drillRules(q)}
+    <div class="drill-foot">${nextStep('debrief','复盘选择与追问')}</div>
+    </section>`;
+}
+
 function updateExercise() {
   const pane=$('#case-bar');
   pane.hidden=!exercise;
@@ -3137,6 +3913,7 @@ function compareExercise() {
   } catch(e) {toast(e.message,true);}
 }
 function lesson() {
+  if(interview){interviewScreen('build');return;}
   changeSurface('map');
   const example=L.example('shop');
   setProject(example);choose('n4',!narrow.matches);
@@ -3154,7 +3931,7 @@ function action(key) {
   const n=getNode(selected),edge=getEdge(selected);
   switch(key) {
     case 'palette':case 'inspector':togglePanel(key);break;
-    case 'examples':showProjects();break;
+    case 'examples':interview?interviewLibrary():showProjects();break;
     case 'run-case':compareExercise();break;
     case 'reset-case':
       if(exercise) {baseline=null;change(exercise.design,{selection:exercise.target,pane:'node',fit:true});}
@@ -3241,7 +4018,7 @@ function initApp() {
   document.addEventListener('keydown',shortcuts);
   document.addEventListener('keyup',e=>{if(e.key===' ')spaceHeld=false;});
   addEventListener('blur',()=>spaceHeld=false);
-  $('#templates').onclick=showProjects;
+  $('#templates').onclick=()=>interview?interviewLibrary():showProjects();
   $('#more').onclick=showMore;
   $('#help').onclick=$('#canvas-help').onclick=showHelp;
   $('#import').onclick=()=>action('import');
@@ -3260,7 +4037,7 @@ function initApp() {
   if(storageError)toast('无法读取本机草稿。请导出 JSON 保留设计。',true);
   else if(preview&&narrow.matches)toast('当前为示例副本。点右上角「···」可保存为草稿。');
   // An explicitly linked trial owns the worker until its sheet closes.
-  if(!techPair?.exercise)runSimulation();
+  if(!initInterview()&&!techPair?.exercise)runSimulation();
 }
 initApp();
 

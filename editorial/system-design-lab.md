@@ -48,6 +48,43 @@
 
 [诊断测试](../tests/diagnostics.test.cjs)覆盖静态配置、运行结果和定位地址。[界面验收](../tests/hints_browser.py)覆盖字段跳转、技术对比、部署预检、模拟报告、练习模式、关闭本地存储和键盘触屏操作。
 
+## 系统设计面试练习
+
+[题库](https://notes.yunchuan.dev/system-design-lab.html?interview=library)里有十个独立场景。[题干与追问](../web/playground/interview-prompts.json)和[流量、专项估算与参考图](../web/playground/interviews.js)按稳定题号关联。题目改编自常见题型和公开的工程实践。用户量、操作耗时下限、测试目标、故障时长与资源权重均为教学设定。
+
+### 为什么这样评审
+
+[Atlassian 工程面试指南](https://www.atlassian.com/company/careers/resources/interviewing/engineering)和[微软技术面试指南](https://careers.microsoft.com/v2/global/en/hiring-tips/technical-interviewing.html)强调澄清问题、方案选择、沟通和验证。练习先给业务场景，再由读者选择问题。估算使用每日输入、峰均比和单次数据量，各题另有一个容量或可靠性问题。口述环节要说明接口、数据归属、取舍、故障和验证方法。自评与自动验收分别记录，避免拿关键词匹配冒充面试评价。
+
+[Google SRE 的服务目标方法](https://sre.google/workbook/implementing-slos/)帮助定义哪些请求算作完成。[AWS 单位成本建议](https://docs.aws.amazon.com/wellarchitected/latest/framework/cost02-bp02.html)把资源支出与业务产出相联。[评审实现](../web/playground/assessment.js)按以下顺序处理。
+
+1. 在正权重路径上核对入口、交付点、业务、调用次数、缓存能否短路、同步与异步确认位置。串行和并行分支都需全部完成，按权重分流则每条可能路径都须满足要求。支付校验还要逐台检查单机失效后是否存在不可用的必经路径。
+2. 固定日常 6 秒、高峰 6 秒、高峰带扰动 9 秒，每组用种子 42、43 各测一轮。每秒总量固定，秒内时刻随机，最多另等 5 秒。普通画布的流量、故障、目标和价格不能改变正式验收。报告保留两轮原数和每项较差值。
+3. 六轮各自检查入口成功率、P95、按时率、输入期内平均成功吞吐及按期完整交付。异步还查后台完成比例、交付 P95 和到期未确认数。每笔输入一份回执，按所需输出结算，允许题设缓存代替相应回源。已经报告完成却缺少指定输出或重复交付会阻止通过。后台重试耗尽计入交付失败，未完成不能从分母中去掉。
+4. 资源点按主机、托管服务、弹性实例、有效并发、排队容量、链路带宽与传输量累计。共享主机只计一次。六轮总点数乘 1,000，除以六轮按期完整交付的总笔数。把固定权重和公式放在题目与报告内，便于复算。两套参考方案都接受相同验收。性能通过后最多复测三种单项减配，只有六轮性能仍达标且节约超过 0.5% 才建议应用，是否满足预算另列。这个搜索没有全局最优保证。
+
+| 题目 | 比较的决策 | 工程背景 |
+| --- | --- | --- |
+| [短链跳转](https://notes.yunchuan.dev/system-design-lab.html?interview=short) | 直接查库和增加一层热点缓存 | [AWS 短链服务](https://aws.amazon.com/blogs/compute/building-a-serverless-url-shortener-app-without-lambda-part-1/) |
+| [视频分片分发](https://notes.yunchuan.dev/system-design-lab.html?interview=video) | 边缘分发和网关直接回源 | [CloudFront 视频点播](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/on-demand-streaming-video.html) |
+| [搜索联想](https://notes.yunchuan.dev/system-design-lab.html?interview=suggest) | 缓存热词和扩大文本检索并发 | [Elasticsearch 前缀检索](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/search-as-you-type) |
+| [商品详情聚合](https://notes.yunchuan.dev/system-design-lab.html?interview=product) | 并行取齐和串行短路 | [Redis 缓存新鲜度](https://redis.io/docs/latest/develop/use-cases/cache-aside/) |
+| [异步订单通知](https://notes.yunchuan.dev/system-design-lab.html?interview=notify) | RabbitMQ 和托管队列 | [Amazon 队列积压](https://aws.amazon.com/builders-library/avoiding-insurmountable-queue-backlogs/) |
+| [首页信息流](https://notes.yunchuan.dev/system-design-lab.html?interview=feed) | 预制候选和向量检索 | [Meta 候选与排序](https://engineering.fb.com/2021/01/26/ml-applications/news-feed-ranking/) |
+| [在线群聊](https://notes.yunchuan.dev/system-design-lab.html?interview=chat) | 并行扇出和持久化后再推送 | [Slack 实时消息](https://slack.engineering/real-time-messaging/) |
+| [图片上传与缩略图](https://notes.yunchuan.dev/system-design-lab.html?interview=image) | 托管和自建转码任务队列 | [AWS 缩略图流水线](https://docs.aws.amazon.com/lambda/latest/dg/with-s3-tutorial.html) |
+| [支付回执入账](https://notes.yunchuan.dev/system-design-lab.html?interview=payment) | 多实例与感知健康状态的分流层 | [Stripe Webhook](https://docs.stripe.com/webhooks) |
+| [广告点击归档](https://notes.yunchuan.dev/system-design-lab.html?interview=clicks) | 逐条处理与短窗口处理 | [Delivery Hero 广告计量](https://aws.amazon.com/blogs/big-data/how-delivery-hero-rebuilt-real-time-ad-measurement-with-apache-flink/) |
+
+### 本轮交叉检查与复测
+
+- 在[引擎](../web/playground/engine.js)和[评审](../web/playground/assessment.js)中，按笔识别群聊整组重试引起的重复推送。检查商品、群聊共同入口，阻止重复支付、缓存绕过库存与流处理静默丢弃输入。20 套参考图各通过六轮和预算检查。
+- 在[静态分析](../web/playground/model.js)和引擎中保留逐条大小继承。短链首跳 64 KiB，次跳 100 Mbps 时高峰只有 190.5 RPS。信息流候选合并等权 1 与 64 KiB 请求，逐条最低 16 KiB，平均为 40 KiB。Redis 和 Lambda 的无效并发设置不再多收资源点。
+- 在[题库与本地草稿](../web/playground/interview.js)和[导入](../web/playground/dialogs.js)中分开管理作答、参考副本、普通草稿和撤销历史。其他标签页更新时保留本页独立副本，延迟读取的文件不能跨画布导入。在[结果面板](../web/playground/monitor.js)合并重复的自动预览调度，避免快速撤销后中断评审。
+- 检查键盘焦点、手机连线与窄屏导航。320 × 626 下短链起始图缩放 95%，触控范围约 42 × 38 像素。默认网关并发 16 时每千次 30.64 点，改为 2 后降至 15.49 点，两者六轮性能均通过，只有后者满足 28 点预算。完整复现见[数值测试](../tests/interview.test.cjs)和[浏览器测试](../tests/interview_browser.py)。
+
+每道题使用独立的浏览器存储键。参考副本中的架构修改不计为作答，估算与笔记按题共享。正式验收和局部减配均使用本地模拟。业务字段、查询结果、实际收件人、真实数据的去重与一致性、长时故障和云账单都还需要其他验证。
+
 ## 审核与回归
 
 | 发现的问题 | 修复和核对方式 |

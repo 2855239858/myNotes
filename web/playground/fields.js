@@ -110,7 +110,7 @@ function headerFor(n) {
   return `<div class="component-head">${emblem(n.type)}<div><h3><button data-action="rename" class="plain" title="修改名称">${esc(n.name)}${icon('edit')}</button></h3>
     <small>${esc(c.detail)}</small></div>
     <button class="plain" data-action="duplicate" aria-label="复制组件" title="复制组件">${icon('copy')}</button>
-    <button class="plain" data-action="remove" aria-label="删除组件" title="删除组件">${icon('trash')}</button></div>`;
+    <button class="plain" data-action="remove" aria-label="删除组件" ${isAnchor(n.id)?'disabled title="本题给定的组件需保留"':'title="删除组件"'}>${icon('trash')}</button></div>`;
 }
 function sourceFields(n) {
   return section(trialLink('初始数据'),textField(n.id,'data','数据内容')+

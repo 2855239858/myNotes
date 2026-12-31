@@ -67,7 +67,7 @@
     const d=L.validate(input);
     const issues=L.preflight(d);
     assert(!issues.length,issues[0]);
-    const g=L.graph(d), f=d.flow, a=L.analyze(d);
+    const g=L.graph(d), f=d.flow, a=L.analyze(d,options.payloadFloor);
     const base=options.rate??a.base;
     const inputCount=a.offered.reduce((v,r)=>v+r,0)*(base/a.base);
     const tooLarge='单轮最多模拟 '+limits.arrivals.toLocaleString('en-US')+' 个入口请求，请缩短输入时长或降低速率。';
@@ -81,6 +81,34 @@
     let now=0,second=emptySecond(),sent=0,ok=0,failed=0,visits=0,emitted=0,liveCalls=0,lastCall=0,lastSeen=0,openPeak=0;
     const background={enabled:d.nodes.some(n=>n.p.early),published:0,acked:0,failed:0,
       pending:0,peak:0,last:0,totalDelay:0,worstDelay:0,loss:0};
+    // Interview runs preserve a single receipt per input even if the queue
+    // retries. The contract allows exactly one early handoff per request.
+    const contract=options.receipts;
+    const delivery=options.deliveryMs||contract?{complete:0,onTime:0,useful:0,withinInput:0,duplicate:0,missing:0}:null;
+    const endTimes=[];
+    function recordOutput(ticket,id){
+      if(!ticket||!contract||!Object.hasOwn(contract.expected,id))return;
+      const hits=ticket.outputs;
+      hits[id]=(hits[id]||0)+1;
+      if(hits[id]>contract.expected[id]&&!ticket.duplicate){
+        ticket.duplicate=true;delivery.duplicate++;
+      }
+    }
+    function reconcileReceipt(ticket){
+      if(!ticket||ticket.counted||ticket.accepted==null||options.deliveryMs&&ticket.delivered==null)return;
+      ticket.counted=true;
+      if(ticket.duplicate)return;
+      if(contract&&Object.keys(contract.expected).some(id=>ticket.outputs[id]!==contract.expected[id])){
+        delivery.missing++;return;
+      }
+      const elapsed=Math.max(ticket.accepted,ticket.delivered??0)-ticket.begin;
+      endTimes.push(elapsed);delivery.complete++;
+      if(now<1000*f.seconds)delivery.withinInput++;
+      if(!options.deliveryMs||elapsed<=options.deliveryMs){
+        delivery.onTime++;
+        if(ticket.accepted-ticket.begin<=(d.goals||L.goalDefaults).p95)delivery.useful++;
+      }
+    }
     const at=(t,fn)=>{assert(t>=now,'事件时钟不能倒退');if(t<stop)cal.add(t,fn);};
     const wires=new Map(d.edges.map(e=>[e.id,{e,free:0,count:0,bytes:0,wait:0,transmit:0,peak:0,interrupted:0,frames:new Set()}]));
     const states=new Map(d.nodes.map(n=>{
@@ -154,7 +182,8 @@
       function send(w,finish) {
         assert(++emitted<=limits.visits,'下游调用过多，请减少调用倍数或缩短时长。');
         assert(++liveCalls+background.pending<=limits.pending,'同时等待结果的调用过多，请减少并发输入、调用倍数或队列长度。');
-        const e=w.e,size=e.kb||(isSource(s.n)?kb:s.p.kb||kb),target=states.get(e.to);
+        const e=w.e,target=states.get(e.to);
+        const size=Math.max(options.payloadFloor?.get(e.id)||0,e.kb||(isSource(s.n)?kb:s.p.kb||kb));
         const frame=hw.transmit(s,target,w,size,replica);
         const {wire,preferred}=frame;
         frame.sent=now;
@@ -163,10 +192,10 @@
         w.transmit+=wire;
         w.count++;w.bytes+=size*1024;
         let span;
-        if(trace&&trace.spans.length<48) {
+        if(trace?.spans&&trace.spans.length<48) {
           span={edge:e.id,node:e.to,kb:size,sent:now,startWire:frame.begin,arrival:w.free+e.delay};
           trace.spans.push(span);
-        } else if(trace) trace.clipped=true;
+        } else if(trace?.spans) trace.clipped=true;
         function settle(result){
           if(span) {span.result=result;span.done=now;}
           w.pending--;liveCalls--;lastCall=now;finish(result);
@@ -244,7 +273,7 @@
     }
     // A publish confirmation releases only this path's caller. The delivery
     // retains a separate completion and remains visible through the drain.
-    function trackDelivery(span) {
+    function trackDelivery(span,ticket) {
       const start=now,b=background;
       b.published++;b.pending++;b.peak=Math.max(b.peak,b.pending);
       if(span)span.early=true;
@@ -252,6 +281,7 @@
         b.last=now;b.pending--;
         if(span){span.confirmed=now;span.delivered=success;}
         if(success){
+          if(ticket){ticket.delivered=now;reconcileReceipt(ticket);}
           b.acked++;b.totalDelay+=now-start;
           b.worstDelay=Math.max(b.worstDelay,now-start);
         } else b.failed++;
@@ -263,7 +293,7 @@
         if(s.depth>=p.buffer) {hw.releaseDisk(s,job,false);return fail(s,'overflow',done,job.span);}
         const retained=hw.retain(s,job);
         if(retained.error){hw.releaseDisk(s,job,false);return fail(s,retained.error,done,job.span);}
-        s.ready.push({kb:job.kb,done:p.early?trackDelivery(job.span):done,attempt:0,trace:job.trace,span:job.span,
+        s.ready.push({kb:job.kb,done:p.early?trackDelivery(job.span,job.trace?.ticket):done,attempt:0,trace:job.trace,span:job.span,
           release:retained.release,replica:job.replica});
         s.depth++;s.published++;second.published++;
         s.peakBuffer=Math.max(s.peakBuffer,s.depth);
@@ -273,7 +303,7 @@
       if (s.kind==='cache') {
         const hit=s.mix()*100<L.hitRate(n,s.t,job.kb);
         if(job.span)job.span.action=hit?'缓存命中':'未命中';
-        if(hit){s.hits++;return done(true);}
+        if(hit){s.hits++;recordOutput(job.trace?.ticket,contract?.cached);return done(true);}
       }
       if (s.kind==='stream'&&s.mix()*100>=p.keep) {
         if(job.span)job.span.action='已过滤';
@@ -407,6 +437,7 @@
         unlock(s,job);
         s.served++;s.serviceTime+=now-begin;
         if(s.p.error&&s.errors()*100<s.p.error)return abort(s,job,'error');
+        recordOutput(job.trace?.ticket,s.n.id);
         if(!isBroker(s.n))hw.releaseDisk(s,job,true);
         if(s.hold)forward(s,job,result=>{
           if(job.cancelled)return;
@@ -503,9 +534,11 @@
         trace={id:sent,source:s.n.id,begin,spans:[],end:stop,result:null};
         samples[Math.floor(now/1000)].push(trace);
       }
+      if(delivery)(trace??={}).ticket={begin,outputs:{}};
       const lead=L.inputDelay(s.n,s.t);
       const send=()=>route(s,L.inputKB(s.n,s.t),success=>{
         if(trace){trace.end=now;trace.result=success;}
+        if(success&&trace?.ticket){trace.ticket.accepted=now;reconcileReceipt(trace.ticket);}
         lastSeen=now;
         if(success) {
           ok++;second.ok++;latencies.push(now-begin);current.push(now-begin);
@@ -540,7 +573,11 @@
         if(!r) continue;
         const count=quotas[i][sourceIndex];
         at(i*1000,()=>{
-          if(f.arrival==='fixed') {
+          if(options.quotaArrivals){
+            // For comparable interview trials keep each second's exact
+            // volume, with random arrival times inside the second.
+            for(let j=0;j<count;j++)at((i+rng())*1000,()=>launch(s));
+          } else if(f.arrival==='fixed') {
             // Stream events instead of filling the calendar a second in advance.
             let index=0;
             const tick=()=>{launch(s);if(++index<count)at(i*1000+(index+.5)*1000/count,tick);};
@@ -599,7 +636,9 @@
     const resources=hw.report(observedMs);
     const deadline=(d.goals||L.goalDefaults).p95;
     const timely=latencies.reduce((v,ms)=>v+(ms<=deadline?1:0),0);
+    if(delivery)delivery.p95=quantile(endTimes.sort((a,b)=>a-b),.95);
     return {sent,ok,failed,open,openPeak,finished,timely,deadline,observedMs,throughput:finished/f.seconds,traces,sampleLimit,stop,background,resources,
+      ...(options.deliveryMs?{delivery}:{}),...(contract?{receipts:delivery}:{}),
       loss:sent?(failed+open)*100/sent:0,failRate:sent?failed*100/sent:0,
       p50:quantile(latencies,.5),p95:quantile(latencies,.95),p99:quantile(latencies,.99),
       lastSeen,drainMs:open?null:Math.max(0,lastSeen-1000*f.seconds),timeline,nodes,links};
@@ -655,6 +694,7 @@
     return {records,low,high,limited:low===maxRate,maxRate,settings,seeds};
   }
   function execute(op,d,settings,report) {
+    if(op==='interview')return L.assessInterview(d,settings.id,report,settings);
     if(op==='sweep')return sweep(d,settings,report);
     if(op==='compare')return L.compare(d,settings,report);
     if(op==='technologies')return L.benchPair(d,settings);

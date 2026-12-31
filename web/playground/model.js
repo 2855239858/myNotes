@@ -228,12 +228,15 @@
   }
   // Propagate visits and expected message bytes. This computes the sustainable
   // rate bound for the source mix, not a percentile or an SLO guarantee.
-  function analyze(d) {
+  function analyze(d,payloadFloor) {
     const L=globalThis.DesignLab;
     const {order,out,roots,map}=graph(d);
     const base=roots.reduce((v,n)=>v+n.p.rps,0);
     const stat=new Map(order.map(n=>[n.id,{ratio:0,kb:0,own:0,full:0}]));
     const links=new Map(),bounds=[];
+    // A floor applied to the mean of two merged streams would underprice
+    // small packets. Keep weighted size classes only for this assessment.
+    const mixes=payloadFloor?.size?new Map(order.map(n=>[n.id,new Map()])):null;
     for (const n of order) {
       const s=stat.get(n.id), edges=out.get(n.id);
       const t=L.tune(n);
@@ -243,9 +246,20 @@
       s.pass=pass(n,t,s.kb);
       const total=edges.reduce((v,e)=>v+e.weight,0);
       for(const e of edges) {
-        const kb=e.kb||(isSource(n)?s.kb:n.p.kb||s.kb);
+        const fixed=e.kb||(isSource(n)?s.kb:n.p.kb);
+        let kb=fixed||s.kb;
         const share=n.p.policy==='split'?(total?e.weight/total:0):1;
         const ratio=s.ratio*s.pass*share*e.calls;
+        if(mixes&&ratio){
+          const min=payloadFloor.get(e.id)||0,dest=mixes.get(e.to);
+          const input=fixed?[[fixed,s.ratio]]:mixes.get(n.id);
+          kb=0;
+          for(const [size,weight] of input){
+            const packet=Math.max(size,min),fraction=weight/s.ratio;
+            dest.set(packet,(dest.get(packet)||0)+fraction*ratio);
+            kb+=packet*fraction;
+          }
+        }
         const target=stat.get(e.to);
         target.ratio+=ratio;target.kb+=kb*ratio;
         const wire=transfer(kb,e.mbps);

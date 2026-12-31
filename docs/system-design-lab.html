@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>系统设计实验室 · myNotes</title>
-<meta name="description" content="对比 30 种技术，拖放组件，配置共享主机与弹性扩容。用流量和故障实验观察延迟、吞吐、资源与业务目标，支持导入导出。">
+<meta name="description" content="10 道系统设计面试练习。先澄清需求、估算容量，再拖放组件、配置部署，用流量与故障实验核对性能和资源预算，对照参考方案。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css"><link rel="stylesheet" href="assets/studio-b17a7fab1ece55ad.css">
-<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-bb258488b6848db6.js"></script><script defer src="assets/simulation-6bf1343ffd80fc7c.js"></script><script defer src="assets/studio-65a03939e39f795f.js"></script>
+<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css"><link rel="stylesheet" href="assets/studio-737f620e55f2e520.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-bb258488b6848db6.js"></script><script defer src="assets/simulation-46e170d581e1e6a6.js"></script><script defer src="assets/studio-84c1ac55c6e3c9ca.js"></script>
 </head><body class="studio-page" id="top">
 <a class="skip" href="#main">跳到画布</a>
 <header class="lab-head">
@@ -26,6 +26,7 @@
     <button class="plain" data-view="map" aria-pressed="true"><i data-icon="layout"></i>拓扑</button>
     <button class="plain" data-view="deploy" aria-pressed="false"><i data-icon="server"></i>部署</button>
     <button class="plain" data-view="overview" aria-pressed="false"><i data-icon="dashboard"></i>总览</button>
+    <button class="plain" id="interview-open" data-drill="library" aria-label="系统设计面试题库" title="系统设计面试练习"><i data-icon="cap"></i><span>面试</span>题库</button>
     <div class="hint-tools">
       <button class="plain" id="hint-switch" type="button" role="switch" aria-label="诊断提醒" aria-checked="true">
         <span class="switch-track" aria-hidden="true"></span><span id="hint-mode">提醒</span>
@@ -49,6 +50,7 @@
 
 
 <main id="main" class="studio" data-surface="map">
+  <section id="interview-bar" aria-label="面试练习" hidden></section>
   <section id="deployment" class="workspace-panel" aria-label="部署与资源" hidden></section>
   <section id="overview" class="workspace-panel" aria-label="系统总览" hidden></section>
   <aside id="tech-peek" role="tooltip" hidden></aside>

@@ -9,6 +9,7 @@ function openSheet(kind,title,body,wide=false) {
 function closeSheet(){if(sheet.open)sheet.close();}
 function closeTask() {
   if(sheet.open)return;
+  if(sheetKind==='interview')finishInterviewSheet();
   if(sheetKind==='capacity'||sheetKind==='trials'||sheetKind==='technology') {
     cancelRun();
     if(!result&&!modelIssues.length)queueSimulation();
@@ -39,6 +40,9 @@ function showRename(project) {
 }
 function showHelp() {
   openSheet('help','第一次使用',`<div class="guide-text">
+    <h3>从一道面试题开始</h3>
+    <p>在题库选择业务场景，向面试官确认范围、估算流量，再连接给定端点。提交评审可对照参考图，查看高峰、故障和每千次合格交付的资源开销。作答与自由画布分开保存。</p>
+    <button class="solid" data-drill="library">${icon('cap')}面试题库</button>
     <h3>先自己判断，再打开提醒核对</h3>
     <p>顶部「提醒」旁的数字会列出本轮异常与风险。点击标记的参数名，页面会展开并定位对应设置。红色表示配置冲突、运行失败或目标未达成，橙色表示有待检查的限制。一次只改一个参数，用基线验证推测。</p>
     <p>关掉提醒进入「练习」，仍可看原始数据、回放和测容量。输入无效、无法保存或无法开始模拟时，页面仍会说明原因。开关保存在当前浏览器，不会修改设计。</p>
@@ -252,9 +256,13 @@ function exportMetrics() {
 }
 async function importProject(file) {
   if(!file)return;
+  const target=design,session=interview,template=session?.template;
   try {
     if(file.size>L.limits.bytes)throw Error('设计文件不能超过 1 MiB。');
     const next=L.validate(JSON.parse((await file.text()).replace(/^\uFEFF/,'')));
+    if(target!==design||session!==interview||template!==interview?.template){
+      toast('读取文件时画布已变更。请在目标画布上重新导入。',true);return;
+    }
     setProject(next);
   } catch(e) {toast('导入失败，保留原设计。'+(e instanceof SyntaxError?'文件不是有效 JSON。':e.message),true);}
 }

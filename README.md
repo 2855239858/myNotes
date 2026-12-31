@@ -67,6 +67,8 @@
 
 [打开画布](https://notes.yunchuan.dev/system-design-lab.html) · [从空白开始](https://notes.yunchuan.dev/system-design-lab.html?example=empty) · [40 篇架构案例与模拟方法](https://notes.yunchuan.dev/system-design-research.html#cases)
 
+[面试题库](https://notes.yunchuan.dev/system-design-lab.html?interview=library)提供十道练习。先在[短链跳转](https://notes.yunchuan.dev/system-design-lab.html?interview=short)中问清范围、估算流量，再添加中间组件、连接端点。提交后核对日常、高峰和故障或负载变化时的业务交付，再看每千次合格交付要用多少资源。每题有两种可试改的参考方案。题目进度保存在当前浏览器，和自由画布分开。
+
 同样的流量高峰，扩容商品服务和减少全表扫描，哪一种更有效？打开[商品详情查询](https://notes.yunchuan.dev/system-design-lab.html?example=shop)，选 MySQL 的「参数对比」，把扫描从 3% 降到 1%。再把改动应用到画布，点「测容量」检查延迟与失败目标。
 
 拖入组件，从输出圆点连到下游。可配置业务、并发、数据大小、流量、排队和故障，追踪单次请求，导入导出 JSON，或用逐秒 CSV 回放输入。计算在浏览器里完成。默认配置用于对比假设，部署前请用自己的测量校准。
@@ -105,13 +107,14 @@ python3 -B tests/browser.py
 python3 -B tests/playground_browser.py
 python3 -B tests/deployment_browser.py
 python3 -B tests/hints_browser.py
+python3 -B tests/interview_browser.py
 python3 -B tests/examples.py
 ~~~
 
 实验室模型测试使用 Node.js 20+，无需安装 npm 包。可分别运行 Node.js 和 SQLite 实测脚本。它们只在内存中处理合成数据，结果写到标准输出。组件、校准与验证方法见[实验室维护记录](editorial/system-design-lab.md)。
 
 ~~~sh
-node --test tests/playground.test.cjs tests/deployment.test.cjs tests/diagnostics.test.cjs
+node --test tests/playground.test.cjs tests/deployment.test.cjs tests/diagnostics.test.cjs tests/interview.test.cjs
 node tests/measure_service.cjs
 python3 -B tests/measure_sqlite.py
 ~~~

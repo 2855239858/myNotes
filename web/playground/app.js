@@ -20,6 +20,7 @@ function compareExercise() {
   } catch(e) {toast(e.message,true);}
 }
 function lesson() {
+  if(interview){interviewScreen('build');return;}
   changeSurface('map');
   const example=L.example('shop');
   setProject(example);choose('n4',!narrow.matches);
@@ -37,7 +38,7 @@ function action(key) {
   const n=getNode(selected),edge=getEdge(selected);
   switch(key) {
     case 'palette':case 'inspector':togglePanel(key);break;
-    case 'examples':showProjects();break;
+    case 'examples':interview?interviewLibrary():showProjects();break;
     case 'run-case':compareExercise();break;
     case 'reset-case':
       if(exercise) {baseline=null;change(exercise.design,{selection:exercise.target,pane:'node',fit:true});}
@@ -124,7 +125,7 @@ function initApp() {
   document.addEventListener('keydown',shortcuts);
   document.addEventListener('keyup',e=>{if(e.key===' ')spaceHeld=false;});
   addEventListener('blur',()=>spaceHeld=false);
-  $('#templates').onclick=showProjects;
+  $('#templates').onclick=()=>interview?interviewLibrary():showProjects();
   $('#more').onclick=showMore;
   $('#help').onclick=$('#canvas-help').onclick=showHelp;
   $('#import').onclick=()=>action('import');
@@ -143,6 +144,6 @@ function initApp() {
   if(storageError)toast('无法读取本机草稿。请导出 JSON 保留设计。',true);
   else if(preview&&narrow.matches)toast('当前为示例副本。点右上角「···」可保存为草稿。');
   // An explicitly linked trial owns the worker until its sheet closes.
-  if(!techPair?.exercise)runSimulation();
+  if(!initInterview()&&!techPair?.exercise)runSimulation();
 }
 initApp();

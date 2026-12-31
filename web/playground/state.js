@@ -38,13 +38,14 @@ function toast(message,warning=false) {
   bar.hidden=false;bar.classList.toggle('warn',warning);bar.textContent=message;
   clearTimeout(messageTimer);messageTimer=setTimeout(()=>bar.hidden=true,warning?5300:3100);
 }
-function save() {
+function save(persist=true) {
   const label=$('#save-state');
+  if(interview){saveInterview(label,persist);return;}
   if(preview) {
     label.innerHTML='<button class="plain" data-action="save-preview" title="此示例独立于本机草稿，点击保存">'+icon('copy')+'保存为草稿</button>';
     return;
   }
-  if(!storageError) {
+  if(persist&&!storageError) {
     try {localStorage.setItem(storageKey,JSON.stringify(design));}
     catch {storageError=true;}
   }
@@ -60,6 +61,7 @@ function updateTop() {
   $('#traffic span').textContent=design.flow.mode==='trace'?'流量设置':short(analysis.base)+' RPS';
   $('#traffic').title='配置输入流量，峰值 '+pretty(analysis.peak)+' RPS';
   updateExercise();
+  paintInterviewBar();
 }
 function recompute() {analysis=L.analyze(design);modelIssues=L.preflight(design);}
 function currentState(){return {design:clone(design),selected,tab};}
@@ -67,6 +69,7 @@ function change(next,{selection=selected,pane=tab,fit=false,visual=false,merge='
   let clean;
   try {clean=L.validate(next);}
   catch (e) {toast(e.message,true);renderFields();return false;}
+  if(interview&&!allowsInterviewChange(clean))return false;
   const stamp=Date.now();
   if(!merge||!lastEdit||lastEdit.key!==merge||stamp-lastEdit.stamp>800) {
     undo.push(currentState());
@@ -78,9 +81,9 @@ function change(next,{selection=selected,pane=tab,fit=false,visual=false,merge='
   return true;
 }
 function edit(fn,options={}) {const next=clone(design);fn(next);return change(next,options);}
-function applyChange(fit,visual=false,skipFields=false) {
+function applyChange(fit,visual=false,skipFields=false,persist=true) {
   if(!visual) {stopPlay();cancelRun();result=null;}
-  recompute();save();updateTop();drawCanvas();
+  recompute();save(persist);updateTop();drawCanvas();
   if(fit) fitView();
   if(!skipFields) renderFields();
   if(!visual) queueSimulation();
@@ -120,6 +123,7 @@ function togglePanel(which) {
 }
 function removeSelected() {
   if(!selected) return;
+  if(isAnchor(selected)){toast('这是题目给定的端点。可以更换同类技术、配置部署或修改连线。',true);return;}
   const edge=getEdge(selected);
   edit(d=>{
     d.nodes=d.nodes.filter(n=>n.id!==selected);
@@ -128,6 +132,7 @@ function removeSelected() {
   hidePanels();toast((edge?'连线':'组件及相关连线')+'已删除，可撤销');
 }
 function setProject(next,keepExercise=false) {
+  if(interview&&!allowsInterviewChange(next))return;
   setMode('select');
   if(!keepExercise)exercise=null;
   const id=defaultSelection(next);

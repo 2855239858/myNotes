@@ -19,18 +19,21 @@ def read(name):
 
 def assets():
     yield 'simulation.js', '\n'.join(read(name+'.js') for name in (
-        'model','traits','deployment','hardware','activities','experiments','decisions','diagnostics','engine'))
+        'model','traits','deployment','hardware','activities','experiments','decisions','diagnostics',
+        'interviews','assessment','engine'))
     cases = json.loads(read('cases.json'))
     index = [{'title':item['title'], 'question':item['tryIt']} for item in cases]
     modules = ('icons', 'state', 'canvas', 'fields', 'monitor', 'dialogs', 'trials', 'trace',
-               'selection', 'placement', 'calibrate', 'overview', 'views', 'hints', 'app')
+               'selection', 'placement', 'calibrate', 'overview', 'views', 'hints',
+               'interview', 'interview-review', 'app')
     studio = 'const studyCases='+json.dumps(index,ensure_ascii=False)+';\n'
     for key, name in [('technology','technology.json'),('sqlSamples','sql-samples.json'),
+                      ('prompts','interview-prompts.json'),
                       ('serviceSample','service-sample.json')]:
         studio += 'const '+key+'='+json.dumps(json.loads(read(name)),ensure_ascii=False,separators=(',',':'))+';\n'
     studio += '\n'.join(read(name+'.js') for name in modules)
     yield 'studio.js', "(() => {\n'use strict';\nconst L=globalThis.DesignLab;\n"+studio+"\n})();\n"
-    yield 'studio.css', '\n'.join(read(f) for f in ('studio.css','deployment.css','hints.css'))
+    yield 'studio.css', '\n'.join(read(f) for f in ('studio.css','deployment.css','hints.css','interview.css'))
     for filename in ('research.css', 'research.js'):
         yield filename, read(filename)
 
@@ -39,7 +42,7 @@ def workspace():
     header, body = read('workspace.html').split('<!-- workspace -->')
     return shell('系统设计实验室', body, 'labs', scripts=('simulation', 'studio'), scope='studio-page',
                  header=header, styles=('studio',),
-                 description='对比 30 种技术，拖放组件，配置共享主机与弹性扩容。用流量和故障实验观察延迟、吞吐、资源与业务目标，支持导入导出。')
+                 description='10 道系统设计面试练习。先澄清需求、估算容量，再拖放组件、配置部署，用流量与故障实验核对性能和资源预算，对照参考方案。')
 
 
 def technology_notes():

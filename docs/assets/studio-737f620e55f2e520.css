@@ -1201,3 +1201,280 @@ button.pick .li {width:12px}
   .switch-track::after {background:ButtonText}
   [data-signal] .val,button[data-signal] {outline:1px dotted ButtonText}
 }
+
+/* Interview room. Reuse the workspace palette, icons and modal controls. */
+#lab-nav #interview-open {gap:0;color:var(--accent)}
+#lab-nav #interview-open .li {margin-right:6px}
+#lab-nav #interview-open.learning {background:var(--tint)}
+#main.in-interview {--drill-h:49px;padding-top:var(--drill-h);box-sizing:border-box}
+#interview-bar,.ib-actions {display:flex;align-items:center;gap:6px;min-width:0}
+#interview-bar {position:absolute;inset:0 0 auto;height:var(--drill-h);z-index:2;gap:16px;
+  background:color-mix(in srgb,var(--control) 70%,var(--tint));border-bottom:1px solid var(--strong-line);padding:0 var(--side-pad)}
+#interview-bar .ib-topic {padding:3px 0;gap:9px;min-width:0;flex-shrink:1;color:var(--heading);font-size:14px;font-weight:650}
+.ib-topic b {color:var(--accent);font-size:12px;border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);padding:2px 7px;border-radius:5px}
+.ib-topic span {min-width:0;text-overflow:ellipsis;overflow:hidden}
+.ib-topic .li {color:var(--muted);width:14px}
+.ib-goal {padding-left:16px;border-left:1px solid var(--strong-line);font-size:12.5px;color:var(--muted)}
+#interview-bar.copy-mode {background:color-mix(in srgb,var(--control) 91%,var(--blue))}
+.copy-mode .ib-topic b {color:var(--blue);border-color:var(--blue)}
+.ib-actions {margin-left:auto;flex:none}
+.ib-actions button {min-height:32px}
+.ib-actions .plain:not(.ib-exit) {color:var(--text);padding-inline:9px}
+#interview-submit {margin-left:4px}
+.drill-anchor {position:absolute;bottom:-11px;left:10px;z-index:1;padding:1px 7px;font-size:10.5px;line-height:1.45;
+  background:var(--tint);color:var(--accent);border-radius:5px;border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);font-weight:650}
+#sheet[data-kind=interview] {width:898px;max-height:91dvh;scroll-padding-top:72px}
+#sheet[data-kind=interview] .sheet-head {padding:12px 24px}
+#sheet[data-kind=interview] #sheet-title:focus {outline:none}
+#sheet[data-kind=interview] #sheet-content {padding:20px 24px}
+#sheet .drill {color:var(--text);font-size:14px;line-height:1.7}
+.drill a {color:var(--link);text-decoration:underline;text-underline-offset:.22em}
+.drill a .li {width:13px;height:13px}
+#sheet .drill p {color:var(--muted);margin:8px 0}
+#sheet .drill h3 {color:var(--heading);font-size:16px;line-height:1.55;margin:18px 0 8px;font-weight:680}
+#sheet .drill h4 {font-size:14px;line-height:1.55;color:var(--heading);margin:14px 0 4px}
+#sheet .drill :is(p,h3,h4):first-child {margin-top:0}
+#sheet .drill :is(p,h3,h4):last-child {margin-bottom:0}
+.drill small {font-size:12.5px;color:var(--muted);font-weight:450}
+.drill :is(input,textarea) {background:var(--control);color:var(--heading);min-width:0;border:1px solid var(--strong-line);border-radius:7px}
+.drill :is(input,textarea):focus {border-color:var(--accent)}
+.drill .drill-foot,.drill-line,.drill-bottom,.drill-progress,.book-levels,.drill-tabs,.drill-hero,.drill-pitch,.drill-flow {display:flex;align-items:center;gap:10px}
+.drill .drill-foot {flex-wrap:wrap;justify-content:flex-end;margin:20px 0 6px}
+.drill .drill-foot :is(.solid,button:not(.plain)) {min-height:38px;padding-inline:16px}
+.drill .drill-foot .plain:first-child {margin-right:auto}
+.drill-line,.drill-progress,.drill-bottom {justify-content:space-between;flex-wrap:wrap;gap:6px}
+.drill-line {color:var(--muted);margin-top:20px;font-size:13px}
+#sheet .drill-line h3 {margin:0}
+.drill-bottom {margin-top:20px;padding-top:10px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+.drill-bottom button.plain {padding-inline:0}
+.drill-bottom .li {width:15px}
+.drill-hero {position:relative;justify-content:space-between;align-items:center;gap:20px;border-radius:13px;padding:19px 22px;
+  background:linear-gradient(108deg,var(--tint),color-mix(in srgb,var(--tint) 24%,var(--soft)));
+  border:1px solid color-mix(in srgb,var(--accent) 16%,var(--line))}
+.drill-hero>div:first-child>small,.drill-pitch small {color:var(--accent);font-size:12.5px;font-weight:650;letter-spacing:.04em}
+#sheet .drill-hero h3 {margin:5px 0 4px;font-size:23px;letter-spacing:.015em}
+#sheet .drill-hero p {margin:0;color:var(--text);font-size:13px}
+.book-progress {flex:none;display:grid;min-width:112px;border-left:1px solid var(--strong-line);padding-left:22px}
+.book-progress strong {font-size:28px;line-height:1.25;color:var(--accent)}
+.book-progress span {color:var(--muted);font-size:12px}
+.drill progress {display:block;width:100%;height:6px;margin-top:9px;border:0;border-radius:9px;overflow:hidden;accent-color:var(--accent);background:var(--line)}
+.drill progress::-webkit-progress-bar {background:var(--line)}
+.drill progress::-webkit-progress-value {background:var(--accent)}
+.book-levels {margin:15px 0 11px;gap:5px}
+.book-levels button.plain {padding:6px 15px;font-weight:590}
+.book-levels .book-resume {margin-left:auto;color:var(--accent)}
+.book-list,.drill-notes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:16px}
+#sheet .book-card {display:flex;white-space:normal;text-align:left;min-width:0;justify-content:flex-start;
+  padding:13px 15px;gap:12px;border-radius:11px;border:1px solid var(--line);background:var(--control);box-shadow:var(--shadow)}
+#sheet .book-card:hover {border-color:var(--accent);background:var(--soft)}
+.book-card .emblem,.drill-pitch .emblem {width:40px;height:40px;border-radius:11px}
+.book-card .emblem .li,.drill-pitch .li {width:23px;height:23px}
+.book-meta {display:grid;gap:3px}
+.book-meta b {font-size:15px;font-weight:650;color:var(--heading)}
+.book-state,.book-index {margin-left:auto;flex:none;font-size:12px;font-weight:550;display:inline-flex;align-items:center;gap:2px}
+.book-state {color:var(--accent)}
+.book-index {font-size:14px;font-weight:500;color:var(--faint)}
+.book-state .li,.book-card>.li {width:14px;height:14px}
+.drill-tabs {gap:5px;padding-bottom:13px;border-bottom:1px solid var(--line);margin:-5px 0 20px}
+#sheet .drill-tabs button {padding:7px 13px;gap:8px;font-weight:610;min-height:35px}
+.drill-tabs button span {font-size:11px;border:1px solid var(--strong-line);width:19px;height:19px;display:grid;place-items:center;border-radius:50%;line-height:1}
+#sheet .drill-tabs button[aria-current] {background:var(--tint);color:var(--accent)}
+.drill-tabs [aria-current] span {color:white;background:var(--selected);border-color:var(--selected)}
+.drill-tabs .drill-answer {margin-left:auto}
+.drill-pitch {gap:16px;align-items:flex-start;background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:20px}
+#sheet .drill-pitch h3 {font-size:17px;margin:6px 0 0;line-height:1.75}
+.ask-row {border:1px solid var(--line);border-radius:10px;margin-top:9px}
+.ask-row button.plain {width:100%;text-align:left;white-space:normal;justify-content:space-between;font-size:14px;padding:12px 16px;
+  color:var(--heading);font-weight:570;gap:20px}
+.ask-row button span {color:var(--accent)}
+#sheet .ask-row p {border-top:1px solid var(--line);padding:12px 16px;margin:0;background:var(--soft);border-radius:0 0 10px 10px;color:var(--text)}
+.estimate-fields,.drill-stages,.drill-verdict-grid,.drill-cost {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0}
+.estimate-fields label,.drill-notes label {color:var(--heading);font-weight:600;min-width:0}
+.estimate-fields label>span {display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12px;color:var(--muted);font-weight:500}
+.estimate-fields input {width:100%;padding:8px 10px;font-size:15px}
+.estimate-mark,.drill-status {display:inline-flex;align-items:center;gap:6px;font-weight:620}
+.estimate-mark {margin-top:7px}
+#estimate-sizing,#estimate-sizing label {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#estimate-sizing label {color:var(--muted);font-size:12px}
+#estimate-sizing-value {width:120px;padding:6px 9px;font-size:16px}
+#sizing-result {margin-bottom:0}
+.drill :is(.estimate-mark,.drill-status)[data-ok=true] {color:var(--accent)}
+.drill :is(.estimate-mark,.drill-status)[data-ok=false] {color:var(--bad)}
+.drill :is(.estimate-mark,.drill-status) .li {width:15px;height:15px}
+.drill-flow {background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:17px;justify-content:space-evenly;color:var(--muted);text-align:center}
+.drill-flow span {display:flex;align-items:center;gap:7px;color:var(--heading);font-weight:600}
+.drill-flow b {color:var(--accent)}
+.drill-flow span .li {color:var(--accent)}
+.drill-list li::marker {color:var(--accent)}
+.drill-method {margin:11px 0;border-radius:9px;border:1px solid var(--line);padding:0 14px;font-size:13px}
+.drill-method[open] {padding-bottom:12px}
+.drill-method summary {cursor:pointer;color:var(--text);padding:10px 0;font-weight:600}
+.drill-method summary .li {color:var(--accent);margin:0 4px}
+.drill-method summary::marker {color:var(--muted)}
+.drill-method summary:hover {color:var(--accent)}
+.drill-notes {gap:14px;margin:17px 0}
+.drill-notes label {display:flex;flex-direction:column;gap:5px}
+.drill-notes label>span {margin-bottom:auto;color:var(--muted);font-size:13px;font-weight:400}
+.drill-notes textarea {width:100%;display:block;resize:vertical;font:400 14px/1.65 var(--font);padding:9px 12px;min-height:83px}
+.drill-self {display:flex;gap:9px;align-items:flex-start;cursor:pointer;margin:12px 0}
+.drill-self input {flex:none;accent-color:var(--accent);margin-top:3px;width:16px;height:16px}
+
+/* The worst value in each column is accompanied by both raw runs. */
+.drill-verdict,.drill-callout {background:var(--soft);border:1px solid var(--line);padding:15px 18px;border-radius:11px;margin:14px 0}
+.drill :is(.drill-verdict,.drill-callout)[data-ok=false] {background:color-mix(in srgb,var(--bad-bg) 68%,var(--control));border-color:color-mix(in srgb,var(--bad) 23%,var(--line))}
+.drill :is(.drill-verdict,.drill-callout)[data-ok=true] {background:color-mix(in srgb,var(--tint) 75%,var(--control));border-color:color-mix(in srgb,var(--accent) 23%,var(--line))}
+.drill-verdict>div:first-child {display:flex;gap:9px;align-items:center}
+.drill-verdict>div:first-child small {margin-left:auto}
+.drill-verdict .drill-jump {margin-top:8px}
+.drill-choices {display:flex;gap:4px;flex-wrap:wrap}
+.drill-choices .plain {font-size:13.5px;padding-inline:10px;font-weight:600}
+.solution-cost strong {color:var(--accent)}
+.drill-economy h3:focus {outline-offset:2px}
+#sheet .drill-verdict h3 {margin:0;font-size:17px}
+.drill-verdict[data-ok=false] .li,#sheet .drill-callout[data-ok=false] h4 {color:var(--bad)}
+.drill-verdict[data-ok=true] .li,#sheet .drill-callout[data-ok=true] h4 {color:var(--accent)}
+#sheet .drill-callout p {color:var(--text);font-size:13.5px}
+.drill-verdict-grid {margin:12px 0 0;border-top:1px solid color-mix(in srgb,var(--muted) 23%,transparent);padding-top:10px}
+.drill-verdict-grid>div,.drill-cost>div {display:flex;flex-direction:column;justify-content:space-between;gap:4px}
+.drill-verdict-grid strong,.drill-cost strong,.drill-stages>div strong {font-size:21px;color:var(--heading);line-height:1.4}
+.review-reason>div {display:flex;align-items:center;justify-content:space-between;gap:9px}
+.review-reason[data-ok=false] {border-left:3px solid var(--bad);margin:12px 0;padding:0 12px}
+.drill-method .review-reason {padding:3px 0}
+.drill .drill-jump.plain {color:var(--accent);gap:2px;padding:3px 4px;min-height:27px;font-size:13px}
+.drill-progress {padding:9px 12px;border-radius:8px;font-size:13px;background:var(--soft);margin-top:12px}
+.drill-rounds {margin-top:22px}
+.drill-stages>:is(div,button.plain) {display:grid;gap:4px;align-content:start;justify-content:stretch;min-width:0;text-align:left;
+  padding:12px 15px;border:1px solid var(--line);border-radius:10px;background:var(--soft);white-space:normal}
+.drill-stages button.plain[aria-pressed=true] {border-color:var(--accent);box-shadow:inset 0 0 0 .5px var(--accent)}
+.drill-stages button.plain b {color:var(--heading);font-size:14px}
+.drill-stages .drill-status {font-size:12px}
+.drill-metrics {border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:10px 0}
+#sheet .drill-metrics table {white-space:normal;font-size:13px}
+#sheet .drill-metrics tbody th {color:var(--text);font-weight:510;background:transparent}
+#sheet .drill-metrics tr[data-ok=false] {background:var(--bad-bg)}
+#sheet .drill-metrics tr[data-ok=false] :is(b,th) {color:var(--bad)}
+#sheet .drill-metrics tr[data-ok=true] b {color:var(--accent)}
+#sheet .drill-metrics tr:last-child th[scope=row] {border-bottom:none}
+.drill-metrics b {display:inline-flex;gap:3px;align-items:center}
+.drill-metrics b .li {width:14px;height:14px}
+.drill-economy {margin:21px 0}
+.drill-cost {padding:12px 15px;border:1px solid var(--line);border-radius:9px;background:var(--soft)}
+.drill-cost>div:not(:first-child) {padding-left:14px;border-left:1px solid var(--line)}
+.drill-map {display:flex;align-items:center;justify-content:space-around;gap:7px;padding:17px 15px;background:var(--paper);border-radius:11px;
+  border:1px solid var(--line);margin:13px 0}
+.drill-map>.li {color:var(--muted)}
+.drill-layer {display:grid;gap:8px;text-align:center;flex:1;min-width:0}
+.drill-layer>div {display:flex;align-items:center;flex-direction:column;padding:11px 6px;gap:5px;border:1px solid var(--strong-line);border-radius:9px;background:var(--control);box-shadow:var(--shadow)}
+.drill-layer b,.drill-layer small {display:block;font-size:13px}
+.drill-layer small {font-size:11.5px}
+.drill-running {display:flex;flex-direction:column;align-items:center;padding:30px 0 40px}
+.drill-running>.li {width:40px;height:40px;color:var(--accent)}
+.drill-running progress {width:min(220px,85%);margin:8px 0 18px}
+@media(max-width:1520px) and (min-width:736px){
+  #lab-nav button.plain {padding-inline:8px}
+}
+@media(max-width:1320px) and (min-width:1161px){
+  #lab-nav [data-view] .li {display:none}
+}
+@media(max-width:1160px) and (min-width:736px){
+  #lab-nav #interview-open span {display:none}
+  #lab-nav button.plain {padding-inline:6px}
+  .head-actions {gap:3px}
+}
+@media(max-width:945px) and (min-width:736px){
+  .lab-brand h1 {display:none}
+}
+@media(max-width:900px){
+  #interview-bar {gap:8px;padding-inline:10px}
+  .ib-goal {display:none}
+  #sheet .drill-tabs button {padding-inline:9px}
+}
+@media(max-width:735px){
+  #main.in-interview {--drill-h:45px}
+  #interview-bar .ib-topic {font-size:13px;gap:5px}
+  .ib-actions {gap:3px}
+  .ib-actions button {font-size:12px;padding:5px 8px}
+  #sheet[data-kind=interview] {max-height:94dvh;max-width:96vw;scroll-padding-top:57px}
+  #sheet[data-kind=interview] .sheet-head {padding:9px 15px}
+  #sheet[data-kind=interview] #sheet-content {padding:14px}
+  #sheet .drill {font-size:13.5px}
+  #sheet .drill-tabs button {gap:5px;padding-inline:6px}
+  .drill-tabs {gap:2px;justify-content:space-between;margin-bottom:15px;padding-bottom:9px}
+  .book-list,.drill-notes {grid-template-columns:1fr;gap:8px}
+  .drill-notes {gap:15px}
+  #sheet .book-card {padding:9px 12px}
+  .drill-hero,.drill-pitch {padding:14px;gap:12px}
+  #sheet .drill-hero h3 {font-size:19px}
+  #sheet .drill-pitch h3 {font-size:15px}
+  .drill-flow {gap:5px;padding:13px 8px}
+  .drill-flow b {flex:none}
+  .drill-stages,.drill-cost,.drill-verdict-grid {gap:6px}
+  .drill-stages>:is(div,button.plain) {padding:10px 9px}
+  .drill-map {flex-direction:column;gap:4px;padding:11px}
+  .drill-layer {width:100%}
+  .drill-layer>div {flex-direction:row;gap:11px;padding:7px 12px;text-align:left}
+  .drill-map>.li {transform:rotate(90deg)}
+}
+@media(max-width:660px){
+  .in-interview #viewport .block .pin {width:44px;height:40px;margin:-20px 0 0 -22px}
+  .in-interview #viewport .block .pin::after {width:12px;height:12px}
+}
+@media(max-width:560px){
+  #lab-nav #interview-open span,.ib-topic b,.ib-actions .ib-ref,.ib-actions .li:not(.ib-exit .li) {display:none}
+  #interview-bar.copy-mode .ib-topic b {display:inline;border:none;font-size:12px;padding:0}
+  .copy-mode .ib-topic span {display:none}
+  .ib-actions .plain.ib-brief {padding-inline:4px}
+  #sheet .drill-tabs button {padding-inline:5px;font-size:13px}
+  .drill-tabs button span,.drill-tabs .li,.drill-flow span .li,.drill-pitch>.emblem {display:none}
+  .drill-tabs .drill-answer {margin-left:0}
+  .drill-bottom {gap:5px}
+  .drill-bottom #drill-storage {order:3;flex-basis:100%;text-align:center}
+  .drill-hero {display:block}
+  .book-progress {display:flex;gap:8px;align-items:center;border:0;padding:0;margin-top:11px}
+  .book-progress strong {font-size:18px}
+  .book-progress progress {margin:0;flex:1}
+  .book-levels {gap:2px}
+  .book-levels button.plain {padding-inline:10px}
+  .estimate-fields {grid-template-columns:1fr;gap:9px}
+  .estimate-fields label>span {margin-top:3px}
+  .estimate-fields input {font-size:16px;flex:1}
+  .drill .drill-foot {gap:6px}
+  .drill .drill-foot :is(.solid,button:not(.plain)) {padding-inline:10px}
+  .drill-method {padding-inline:10px}
+  .drill-verdict,.drill-cost,.drill-callout {padding:11px}
+  .drill-verdict-grid strong,.drill-cost strong,.drill-stages>div strong {font-size:17px}
+  .drill-verdict-grid small,.drill-cost small,.drill-stages small {font-size:11.5px}
+  .drill-cost>div:not(:first-child) {padding-left:9px}
+  .drill-stages button.plain b {font-size:13px}
+  .drill-stages>:is(div,button.plain) {padding:8px;grid-template-rows:1fr}
+  #sheet .drill-metrics table {font-size:12px;table-layout:fixed}
+  #sheet .drill-metrics :is(td,th) {padding:8px 5px}
+  #sheet .drill-metrics th:first-child {width:32%}
+  .drill-metrics b {display:inline}
+  .drill-metrics b .li {height:12px;width:12px}
+  .drill-metrics small {font-size:11px}
+  .drill-notes textarea {font-size:16px}
+}
+@media(max-width:445px){
+  .drill-verdict>div:first-child {gap:6px;flex-wrap:wrap}
+  #sheet .drill-verdict h3 {font-size:15px}
+  .drill-verdict>div:first-child small {white-space:nowrap}
+  .drill-verdict-grid {grid-template-columns:1fr 1fr 1.35fr}
+  .drill-metrics b .li {height:11px;width:11px}
+  #lab-nav #interview-open .li {display:none}
+  #lab-nav button.plain {padding-inline:5px;gap:4px}
+  #sheet[data-kind=interview] #sheet-content {padding:12px}
+  #sheet .drill-tabs button {font-size:12px;padding-inline:4px}
+  .book-meta b {font-size:14px}
+  .book-levels button.plain {padding-inline:7px}
+  .drill-status {gap:4px}
+}
+@media(max-height:560px) and (max-width:735px) and (min-width:530px){
+  #lab-nav button.plain {padding-inline:4px;font-size:12px}
+  #lab-nav #interview-open span {display:none}
+}
+@media(max-height:560px){
+  #main.in-interview {--drill-h:39px}
+  #sheet[data-kind=interview] {max-height:97dvh}
+  #sheet[data-kind=interview] .sheet-head {padding-block:6px}
+}
