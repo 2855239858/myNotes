@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SQLite 只有百分之一的查询扫全表，为什么占了九成六的时间？ · myNotes</title>
-<meta name="description" content="同一张十万行的表，两次查询都只返回一行。把它们的执行计划和九轮计时放在一起，就能看到少量慢查询怎样压住大量点查。">
+<title>SQLite 让应用在本机保存和查询离线数据 · myNotes</title>
+<meta name="description" content="SQLite 是直接运行在应用进程里的关系数据库。聊天应用能把消息存在手机文件里，即使暂时断网，用户也能打开通知、查到正文。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
-<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
+<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-ebdfff96c3530628.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -26,20 +26,33 @@
 <nav class="rail-end" aria-label="系统设计">
 <a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
 <a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
-<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#一次看似公平的比较">一次看似公平的比较</a><a href="#一百次操作里最贵的一次">一百次操作里最贵的一次</a><a href="#把服务时间换成能感受到的排队">把服务时间换成能感受到的排队</a><a href="#内存库文件库和多台机器">内存库、文件库和多台机器</a><a href="#为什么有些等待永远等不到">为什么有些等待永远等不到</a><a href="#面试里怎样看待单机几百万次查询">面试里怎样看待单机几百万次查询</a><a href="#当多人同时提交成绩时要怎样验证单机接口的上限">当多人同时提交成绩时，要怎样验证单机接口的上限？</a><a href="#practice">把取舍带回画布</a></nav></details>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#手机断网了点开昨天的通知还能看见原文吗">手机断网了，点开昨天的通知还能看见原文吗</a><a href="#一次看似公平的比较">一次看似公平的比较</a><a href="#一百次操作里最贵的一次">一百次操作里最贵的一次</a><a href="#把服务时间换成能感受到的排队">把服务时间换成能感受到的排队</a><a href="#内存库文件库和多台机器">内存库、文件库和多台机器</a><a href="#为什么有些等待永远等不到">为什么有些等待永远等不到</a><a href="#面试里怎样看待单机几百万次查询">面试里怎样看待单机几百万次查询</a><a href="#interview">面试练习</a><a href="#practice">把取舍带回画布</a></nav></details>
 <main id="main" class="reader sd-article">
 <header class="reader-head"><div class="kicker">组件笔记　/　数据库　/　SQLite</div>
-<h1>SQLite 只有百分之一的查询扫全表，为什么占了九成六的时间？</h1><p class="subtitle">同一张十万行的表，两次查询都只返回一行。把它们的执行计划和九轮计时放在一起，就能看到少量慢查询怎样压住大量点查。</p>
-<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=sqlite,postgres&amp;experiment=sqlite&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 PostgreSQL</a>
-<a href="system-design-lab.html?compare=sqlite,postgres&amp;experiment=sqlite&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<h1>SQLite 让应用在本机保存和查询离线数据</h1><p class="subtitle">SQLite 是直接运行在应用进程里的关系数据库。聊天应用能把消息存在手机文件里，即使暂时断网，用户也能打开通知、查到正文。</p>
+<div class="sd-actions"><a class="sd-jump" href="#interview">面试自测</a><a href="system-design-lab.html?compare=sqlite,postgres&amp;experiment=sqlite&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 PostgreSQL</a>
+<a href="system-design-lab.html?compare=sqlite,postgres&amp;experiment=sqlite&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>选型追问</a>
 <a href="system-design-lab.html?experiment=sqlite"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
 <a href="system-design-lab.html?compare=sqlite,postgres&amp;experiment=sqlite&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
-<div class="prose"><h2 id="一次看似公平的比较">一次看似公平的比较</h2>
-<p>做一个离线聊天客户端。本地保存十万条消息，用户点开通知，需要按编号取回一条正文。开发者发现表里有两个编号字段，值刚好相同，于是拿其中一个来查。两条查询都返回同样的正文，耗时却可能差上千倍。</p>
-<p>仓库里的<a href="https://github.com/2855239858/myNotes/blob/main/tests/measure_sqlite.py">测量脚本</a>做了一个可以核对的实验。表里每行有整数主键 <code>id</code>，另一个未建索引的整数列 <code>code</code> 存着相同的编号，还有一个 512 字节的负载和一个可更新的标志位。按主键查询时，计划显示通过整数主键定位。按另一列查询时，计划显示遍历表。它们都会读完返回结果，不能靠少读几行让其中一个占便宜。</p>
-<p><a href="https://www.sqlite.org/eqp.html">SQLite 的执行计划说明</a>解释了 <code>SEARCH</code> 和 <code>SCAN</code>。前者意味着只需访问记录的一部分，后者表示遍历，可能按某个索引的顺序进行。这个实验里的扫描条件没有相应的索引，也没有声明它唯一。即使实际上每个编号只出现一次，找到第一行后仍得确认后面没有其他匹配项。</p>
+<div class="prose"><h2 id="手机断网了点开昨天的通知还能看见原文吗">手机断网了，点开昨天的通知还能看见原文吗</h2>
+<p>聊天应用可以把最近几条消息放在内存列表里。可一旦系统回收进程，用户再点通知，刚才那份列表就没了。也能把聊天记录存成一份大文件，每次从头读到要找的那条。消息多到十万条时，最好能按编号直接找到它。</p>
+<div id="walkthrough" class="sd-walk"><ol type="1">
+<li><strong>同步程序收到消息</strong>服务端发来编号 701 的消息，正文是「明早九点集合」，手机准备把它和新的同步位置一起保存。</li>
+<li><strong>应用写入本机数据库文件</strong>它调用进程里的 SQLite，把 701 作为唯一编号写入消息表，并在同一笔事务里更新同步位置。</li>
+<li><strong>用户断网后重开应用</strong>应用打开原来的文件，从通知里读到要查的消息编号 701。</li>
+<li><strong>SQLite 按主键定位记录</strong>它利用表中按编号组织的数据找到 701，把正文交还应用，不需要请求远处的聊天服务器。</li>
+<li><strong>应用显示消息</strong>页面可以标记本机已读，待网络恢复后再单独同步已读状态。</li>
+</ol></div>
+<p>唯一确定一行记录的字段叫主键。事务让第二步的两件事一起生效，避免手机已经记住「同步到 701」，却没有存下消息本身。SQLite 由应用直接调用，本机不需要再启动独立数据库服务器。文件能否平安写入和服务器有没有收到回执，仍要分别确认。</p>
+<p>手机查自己的离线记录，SQLite 可以直接读本地文件。如果要求十台应用服务器并发更新同一份在线历史，就要重新评估写入排队和故障恢复。不妨对照<a href="design-postgres.html">独立运行的数据库服务</a>和 SQLite 官方列出的<a href="https://www.sqlite.org/whentouse.html">适用场景</a>。</p>
+<h2 id="一次看似公平的比较">一次看似公平的比较</h2>
+<p>现在表里有两个编号字段，<code>id</code> 和 <code>code</code> 的值恰好相同。用哪一个查 701 都得到同一条正文，工作量也一样吗？按整数主键 <code>id</code> 可以沿有序结构定位一行，这叫点查。另一个字段 <code>code</code> 没有索引，SQLite 没有现成的查找路径，只能逐行检查。</p>
+<p>仓库里的<a href="https://github.com/2855239858/myNotes/blob/main/tests/measure_sqlite.py">测量脚本</a>用一张十万行的合成表重现这个区别。每行有这两个整数列、一段 512 字节的负载和一个可更新标志。为了单独观察查找路径，实验使用一个内存库连接，去掉手机文件同步和网络。两条查询都取完所有匹配结果。</p>
+<p>读<a href="https://www.sqlite.org/eqp.html">查询执行计划</a>时，<code>SEARCH</code> 表示只需访问部分记录，<code>SCAN</code> 表示遍历，有时也可能按某个索引的顺序遍历。这个例子中，第一条走整数主键，第二条扫表。虽然我们知道每个 <code>code</code> 只出现一次，表却没有声明它唯一，找到 701 后仍须确认后面还有没有匹配项。</p>
 <h2 id="一百次操作里最贵的一次">一百次操作里最贵的一次</h2>
-<p>从<a href="https://github.com/2855239858/myNotes/blob/main/web/playground/sqlite-sample.json">本次保存的各轮数据</a>逐项取均值。环境为 Windows x64、Python 3.12.14 和 SQLite 3.53.1，单线程、一个内存库连接，预热一轮后记录九轮。时间包含 Python 驱动调用与读取返回值。点查共执行九万次，均值约 1.392 微秒。按主键更新标志位共四万五千次，均值约 2.148 微秒。完整扫描执行一百八十次，均值约 3,335.889 微秒。</p>
+<p><strong>只有百分之一的查询扫全表，为什么占了九成六的时间？</strong> 先把九轮计时换成相同单位，再看一百次实际操作各花了多少时间。</p>
+<p>从<a href="https://github.com/2855239858/myNotes/blob/main/web/playground/sqlite-sample.json">本次保存的各轮数据</a>逐项取均值。环境为 Windows x64、Python 3.12.14 和 SQLite 3.53.1，单线程、一个内存库连接，预热一轮后记录九轮。时间包含 Python 驱动调用与读取返回值。</p>
+<p>点查共执行九万次，均值约 1.392 微秒。按主键更新标志位共四万五千次，均值约 2.148 微秒。完整扫描执行一百八十次，均值约 3,335.889 微秒。</p>
 <p>假设每百次操作中有九十八次点查、一次更新和一次扫描。把每一类对总耗时的贡献算出来。</p>
 <ul>
 <li>点查合计约 136.416 微秒，占了绝大多数请求，却只花掉不到百分之四的时间。</li>
@@ -47,40 +60,61 @@
 <li>扫描约 3,335.889 微秒，占三者总和约百分之九十六。即使把所有主键点查优化到零耗时，剩下的时间仍然很长。</li>
 </ul>
 <p>取平均后，每次约 34.74 微秒。脚本还另外执行九千次相同构成的混合操作，测得均值约 37.28 微秒，比前面的估计高约 7.3%。这一步很重要。若只拿三种均值重新代入同一个公式，永远无法知道交错执行时偏差有多大。这里的九轮均值也不能替代单次耗时的尾部分布。</p>
+<p>如果只是要让通知打开得快，把这里的查找换回主键最省事。若 <code>code</code> 在真实应用中另有含义，确实经常按它查，可以试着给它建索引，再看计划有没有变成搜索。索引也占空间，收到新消息时还要同步维护。要用有代表性的读写混合测一次，不能只看这条查询省了多少。</p>
 <h2 id="把服务时间换成能感受到的排队">把服务时间换成能感受到的排队</h2>
 <p>在只有一个串行处理位置、操作构成稳定且没有其他限制的理想条件下，按 34.74 微秒估算，每秒大约能处理 28,800 次。正常输入为每秒 12,000 次时，平均占用约四成二。三倍突发达到每秒 36,000 次，超过了这份预算。即便所有请求都最终只返回一行，短短几秒也会积出一批来不及执行的任务。</p>
-<p>打开实验室的「SQLite 实测样本」，保留默认随机种子 42 和输入曲线。第 4 秒开始出现四秒突发。先用 1% 全表扫描和 1% 写入运行，再在全表扫描的数字框里输入 0.1，让占比降到 0.1%，其余自动补为点查。用当前模型复跑，第一轮最大等待队列达到 1,000 条，约 3.44 万次请求失败。第二轮峰值降到约 220 条，没有失败。这个差异来自模拟器，不代表那台 Windows 机器实测了承载这么多外部请求。</p>
-<p>仍要同时看成功请求延迟和失败数。队列装满后，后来的请求直接被拒，它们没有排完队，也不会进入成功请求的延迟分位。仅凭成功者的等待变短就说系统恢复了，可能正好漏掉最严重的损失。实验里每行负载合计约 48.8 MiB，只是数据量下界。页结构、额外索引和驱动内存应另行估算。</p>
+<p>打开实验室的「SQLite 实测样本」，保留默认随机种子 42 和输入曲线。平时每秒约 12,000 次，第 4 秒起连续四秒放大三倍，整个输入持续 12 秒。先用 1% 全表扫描和 1% 写入运行，再在全表扫描的数字框里输入 0.1，让占比降到 0.1%，其余自动补为点查。</p>
+<p>两轮都生成 240,047 次模拟请求，第一轮最大等待队列达到 1,000 条，34,441 次请求失败，约 3.44 万次。第二轮峰值降到 222 条，没有失败。这里用的是脚本测得的操作均值，具体排队和失败由模拟器算出。那台 Windows 机器并没有实际接收这批外部请求。</p>
+<p>仍要同时看成功请求延迟和失败数。队列装满后，后来的请求直接被拒，它们没有排完队，也不会进入成功请求的延迟分位。仅凭成功者的等待变短就说系统恢复了，可能正好漏掉最严重的损失。实验里十万行的负载合计约 48.8 MiB，只是数据量下界。页结构、额外索引和驱动内存应另行估算。</p>
 <h2 id="内存库文件库和多台机器">内存库、文件库和多台机器</h2>
-<p>普通内存库跟创建它的连接一起存在。<a href="https://www.sqlite.org/inmemorydb.html">SQLite 内存库文档</a>说明，两个连接各自打开普通内存库会得到彼此独立的数据。也存在用特定名称和共享缓存让同一进程内的连接访问同一内存库的方式。做并发测试时，先让连接甲写入一条带版本的记录，再让乙读回，确认两者确实在访问相同的数据。</p>
-<p>换成本机文件，使用 <a href="https://www.sqlite.org/wal.html">WAL 预写日志</a>后，写者向日志追加变更，读者可以继续按开始读取时的已提交位置查看旧版本。同一个数据库仍只有一个写入者。检查点负责把日志中的变更转回数据库文件，持续不结束的读事务可能挡住检查点推进，让日志不断增长。这种方式还要求相关进程位于同一主机，不能直接把日志文件放到跨机器网络共享盘来模拟数据库集群。</p>
+<p><a href="https://www.sqlite.org/inmemorydb.html">SQLite 内存库文档</a>说明，两个连接分别打开普通私有内存库，会得到两份互不相干的数据。也可以用特定名称和共享缓存，让同一进程的多个连接打开同一内存库。测试并发时，先让连接甲写入一条带版本的消息，让乙读回，确认两边真的在操作同一份库。若改成文件库，还要保存文件位置并验证重启后能重新读取。</p>
+<p>本机文件库可以开启 <a href="https://www.sqlite.org/wal.html">WAL 预写日志</a>。写者把变更追加到日志，读者依旧按自己开始读时的已提交位置看数据，所以读和写能并行。同一数据库仍然一次只允许一个写者。另有一个叫检查点的步骤负责把日志里的变更写回数据库文件。若有人长时间占着旧的读事务，检查点可能无法完全推进，日志越积越大。</p>
+<p>普通 WAL 还要求相关进程位于同一台主机，不能直接把数据库文件放到跨机器的共享网络盘上，让多台应用服务器共同写入。多台手机要交换消息，可以让各自保留本地库，再用服务端同步。</p>
 <p>假设同步线程一次取回两千条消息。若刚开始写事务就去等下一页网络响应，其他本地写入也得等。可以先完成远端获取和解码，再用短事务提交一批消息及相应同步位置。批次越大，提交次数越少，但每次占有写入权的时间也可能更久。用真实文件测从点击发送到本地可见的延迟，再决定批量大小。</p>
 <h2 id="为什么有些等待永远等不到">为什么有些等待永远等不到</h2>
-<p>甲开始读事务，读出消息当前版本。乙更新并提交。甲随后尝试在原来的读事务里写入。根据 <a href="https://www.sqlite.org/isolation.html">SQLite 隔离性说明</a>，在 WAL 模式下，这种从旧快照升级为写事务的尝试可能得到 <code>SQLITE_BUSY_SNAPSHOT</code>。即使此刻乙已经退出，甲手里仍是旧版本。应结束旧事务，重新读入当前状态，再判断原操作能否继续。</p>
-<p><a href="https://www.sqlite.org/c3ref/busy_timeout.html">忙等待超时设置</a>能帮助处理一部分短暂锁竞争，不能让旧快照跟着时间自动刷新。若业务明确要在读取后立刻修改，可以评估 <code>BEGIN IMMEDIATE</code>，较早申请写入资格。代价是把本可并行的准备工作也放到其他写者的等待路径上。</p>
+<p>甲在读事务里看见 701 还没撤回，乙先撤回并提交。甲仍按刚才的版本尝试写入已读标记。根据 <a href="https://www.sqlite.org/isolation.html">SQLite 隔离性说明</a>，WAL 模式下这次从旧读事务升级到写事务可能得到 <code>SQLITE_BUSY_SNAPSHOT</code>。即使乙已经退出，甲持有的仍是旧快照。</p>
+<p>这类错误要结束旧事务，重新开始并查看当前状态。若消息已撤回，就按产品定义决定是否还有必要记已读。<a href="https://www.sqlite.org/c3ref/busy_timeout.html">忙等待超时设置</a>能帮忙等一把快释放的锁，不能让旧快照自动变新。若业务明确要读取后立刻修改，可以评估 <code>BEGIN IMMEDIATE</code>，在事务开始时就申请写入资格。代价是其他写者可能更早开始排队。</p>
 <h2 id="面试里怎样看待单机几百万次查询">面试里怎样看待单机几百万次查询</h2>
 <p><a href="https://use.expensify.com/blog/scaling-sqlite-to-4m-qps-on-a-single-server">Expensify 的单机测试</a>展示了非常高的并行查询吞吐。测试预先把数据库放入内存缓存，查询在特定表中选取小范围做求和。这个结果有助于理解多线程读的潜力，不能直接解释一台手机上频繁同步、刷盘和更新索引的速度。</p>
 <p><a href="https://leetcode.com/discuss/post/6802671/tiktokbytedance-interview-android-swe-2-qnvdy/">一份移动端面试自述</a>提到离线消息存储与联系人同步，未经雇主核实。下面以 SQLite 为自选实现追问。</p>
-<p><strong>离线时显示发送成功，重连后却没有回执，如何区分状态？</strong> 在同一次本地事务里保存消息和待发送任务，界面先标明保存在本机。重连后沿用原消息标识发给服务端，取得可核对的接受结果才更新状态。删除应用或设备损坏仍可能丢掉尚未同步的消息。</p>
-<p><strong>写入逐渐排队，是不是该立刻换成远程数据库？</strong> 先缩短写事务、减少不必要的索引更新并测试合并提交。若目标是本机离线可用，远程服务无法替代这项需求。若业务已要求多台机器同时协调修改同一份共享状态，再按 <a href="https://www.sqlite.org/whentouse.html">SQLite 的适用场景说明</a>比较集中式服务和客户端本地副本的分工。</p>
-<h2 id="当多人同时提交成绩时要怎样验证单机接口的上限">当多人同时提交成绩时，要怎样验证单机接口的上限？</h2>
+<p><strong>用户离线时发了一条消息，怎么显示状态？</strong> 在同一次本地事务里保存消息和待发送任务，界面先标明保存在本机。重连后沿用原消息编号发给服务端，取得可核对的接收结果才更新状态。设备损坏或卸载应用仍可能丢掉尚未同步的消息。</p>
+<p><strong>写入逐渐排队，该把数据库换到远端了吗？</strong> 先缩短写事务、减少不必要的索引更新并测试合并提交。若目标是本机离线可用，仍需要本地存储。若新需求是多台机器同时协调修改共享状态，再按 <a href="https://www.sqlite.org/whentouse.html">SQLite 适用场景说明</a>考虑集中式服务和本地副本各自承担什么。</p>
+<h2 id="interview"><span id="当多人同时提交成绩时要怎样验证单机接口的上限">面试练习</span></h2>
 <p>一份全栈面经里，候选人要写一个从 SQLite 取数据的文字游戏接口。这份<a href="https://leetcode.com/discuss/post/6847311/swiggy-sde-2-full-stack-interview-experi-lebv/">上机题记录</a>是候选人自述，未经雇主核实。下面用本文的场景继续推演。</p>
-<p>把字典只读查询和写入成绩分开计时。固定数据文件与连接设置，单独提高并发写入数，观察等待、忙错误和尾延迟。模拟器里的内存表基线没有覆盖真实文件同步、日志模式与多个写入者，不能直接拿来承诺线上成绩提交能力。</p>
-</div><section class="sd-next">
+<p class="sd-prompt">试着先口头回答，再展开示范。重点说清依据、取舍和验证方法。两道练习均由本站编写。</p>
+<section class="sd-round" aria-labelledby="round-1">
+<div class="sd-round-label">第一问</div>
+<h3 id="round-1">文字游戏在一台服务器上运行，查字典和提交成绩都用 SQLite。已有内存库的每条查询耗时，怎样给出能接多少玩家的回答？</h3>
+<details><summary aria-describedby="round-1"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>我会先问每位活跃玩家多久查一次词、多久提交一次成绩，以及最慢的那批提交能等多久。查词是只读查询，提交成绩还得写文件、更新索引、完成事务。十万行内存表里查一条正文的时间，不能直接当成整次提交耗时。</p>
+<p>我会拿目标机器、真实文件和相同的日志同步设置，先单独测查词和成绩提交，再按玩家行为混合加压。逐级增加并发，记录每秒完成多少次、95% 和 99% 的请求分别多久完成，以及忙错误和排队是否持续增长。取能连续满足延迟和错误目标的最高一档，再按每位玩家的频率换算。</p></details></section><section class="sd-round" aria-labelledby="round-2">
+<div class="sd-round-label">换个条件</div>
+<h3 id="round-2">平时压测够用，比赛结束时几千人同时提交。业务允许晚十秒看到榜单，但已经答复成功的分数不能丢，怎么改？</h3>
+<details><summary aria-describedby="round-2"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>我会先把「成绩已保存」和「榜单已更新」分成两个承诺。每笔提交带稳定编号，在短事务里把成绩可靠写下才答复成功，排行榜允许稍后批量计算。可以让一个写入程序把同时到达的少量成绩放进一次提交，减少刷盘次数，但所有人都要等这次提交真正完成。</p>
+<p>我会在写入前、提交后回执发出前、更新榜单前分别结束进程，重启后逐笔核对成功回执，再用相同编号重试，检查成绩没有消失或重复。</p>
+<p>再问“不能丢”覆盖哪种故障。进程被终止和机器突然断电是两种测试。若要覆盖断电，我会核对文件系统能兑现同步写入，并在 WAL 模式的写连接上使用 <a href="https://www.sqlite.org/pragma.html#pragma_synchronous"><code>synchronous=FULL</code></a>。使用 <code>NORMAL</code> 时，断电重启可能丢掉近期已提交的结果。若整块盘永久损毁也必须保住已确认成绩，还得在应答前把它们可靠地保存在故障范围之外。</p></details></section></div><section class="sd-next">
 <h2 id="practice">把取舍带回画布</h2>
-<p>多开连接访问普通的私有内存库，得到的是彼此独立的库。把这样的并行吞吐套给多人同时写同一文件，会严重高估能力。</p>
+<div class="sd-prediction">
+<p>同样一波高峰，把扫描比例降到原来的十分之一，最长的队伍会缩到多少条？</p>
+<div class="sd-condition"><span>扫描占 1%</span>
+<svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg><span>扫描降至 0.1%</span></div>
+<details><summary>核对两轮模拟结果 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<div class="sd-measure">数据库最大排队</div>
+<dl><div><dt>原配置</dt><dd>1,000 条</dd></div><div><dt>调整后</dt><dd>222 条</dd></div></dl>
+<p>扫描一次比点查一次贵得多。第二轮少量扫描仍会引起等待，但这批 240,047 次请求中，失败从 34,441 次降到零。这里复用了已有样本的耗时。</p></details></div>
 <div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=sqlite"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
-<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
-<details><summary>开启预写日志后，为什么另一个连接可以继续写，我的旧读事务却无法直接升级成写事务？调长等待超时有用吗？</summary><p>旧快照无法直接变成最新历史上的一次写入。结束读事务、重新读取并检查业务条件，需要抢先确定写入资格时再考虑立即写事务。</p></details>
-<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<span>先运行原配置，再点画布上方的“扫描降至 0.1%”。</span></div>
+<p class="sd-caption">数值来自本站预设模型。真实部署需要另外压测。公开面经为候选人自述，未经雇主核实。</p>
 <p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
 <div class="sd-related">
 <a href="system-design-cases.html#v1-15"><small>卷一 · 15</small>Google Drive 型文件同步</a>
 <span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-drive"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
 <a href="system-design-lab.html?interview=drive"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
-<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#db"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>数据库</a>
-<a href="design-postgres.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>PostgreSQL 在同一个事务里数出十份文档，怎么列出了十一份？</a></nav>
+<nav class="page-turns" aria-label="继续阅读">
+<a href="system-design-components.html#path-storage"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 阅读路线 · 1 / 7</small>为应用选择数据存储</a>
+<a href="design-postgres.html"><small>接着读 · PostgreSQL <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>多人同时改数据，报表看到哪个时刻？</a></nav>
 </main></div>
 <footer class="site-foot"><div class="wrap">
 <a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>

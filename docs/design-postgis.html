@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PostGIS 如何从一百万家店中找出附近十家 · myNotes</title>
-<meta name="description" content="用户要看步行可达的十家营业门店。先从坐标筛出候选，再区分地球表面的距离、道路耗时和此刻能否接单。">
+<title>PostGIS 怎样在数据库里查出附近的店？ · myNotes</title>
+<meta name="description" content="PostGIS 是给 PostgreSQL 增加空间数据类型、函数和索引能力的扩展。它让你能在一条 SQL 里同时问“这家店还接单吗”和“它离我有多远”。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
-<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
+<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-ebdfff96c3530628.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -26,20 +26,30 @@
 <nav class="rail-end" aria-label="系统设计">
 <a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
 <a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
-<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#半径一公里用户到底在问什么">半径一公里，用户到底在问什么</a><a href="#先让空间索引排除大多数门店">先让空间索引排除大多数门店</a><a href="#同一条查询换个街区就慢了">同一条查询，换个街区就慢了</a><a href="#在画布中隔离密度的影响">在画布中隔离密度的影响</a><a href="#面试追问怎样从地理检索走到派单">面试追问怎样从地理检索走到派单</a><a href="#practice">把取舍带回画布</a></nav></details>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#从经纬度两列到能按半径查的点">从经纬度两列，到能按半径查的点</a><a href="#半径一公里用户到底在问什么">半径一公里，用户到底在问什么</a><a href="#先让空间索引排除大多数门店">先让空间索引排除大多数门店</a><a href="#同一条查询换个街区就慢了">同一条查询，换个街区就慢了</a><a href="#在画布中隔离密度的影响">在画布中隔离密度的影响</a><a href="#面试追问怎样从地理检索走到派单">面试追问怎样从地理检索走到派单</a><a href="#interview">面试练习</a><a href="#practice">把取舍带回画布</a></nav></details>
 <main id="main" class="reader sd-article">
 <header class="reader-head"><div class="kicker">组件笔记　/　检索与分析　/　PostGIS</div>
-<h1>PostGIS 如何从一百万家店中找出附近十家</h1><p class="subtitle">用户要看步行可达的十家营业门店。先从坐标筛出候选，再区分地球表面的距离、道路耗时和此刻能否接单。</p>
-<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=postgis,osrm&amp;experiment=postgis&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 OSRM 路由引擎</a>
-<a href="system-design-lab.html?compare=postgis,osrm&amp;experiment=postgis&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<h1>PostGIS 怎样在数据库里查出附近的店？</h1><p class="subtitle">PostGIS 是给 PostgreSQL 增加空间数据类型、函数和索引能力的扩展。它让你能在一条 SQL 里同时问“这家店还接单吗”和“它离我有多远”。</p>
+<div class="sd-actions"><a class="sd-jump" href="#interview">面试自测</a><a href="system-design-lab.html?compare=postgis,osrm&amp;experiment=postgis&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 OSRM 路由引擎</a>
+<a href="system-design-lab.html?compare=postgis,osrm&amp;experiment=postgis&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>选型追问</a>
 <a href="system-design-lab.html?experiment=postgis"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
 <a href="system-design-lab.html?compare=postgis,osrm&amp;experiment=postgis&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
-<div class="prose"><h2 id="半径一公里用户到底在问什么">半径一公里，用户到底在问什么</h2>
+<div class="prose"><h2 id="从经纬度两列到能按半径查的点">从经纬度两列，到能按半径查的点</h2>
+<p>已有一张门店表，里面有门店编号、是否营业、经度和纬度。最直白的写法是把营业门店全读出来，在应用里算距离再排序。全国有一百万家店时，一位顾客只想找街角的十家，也可能触发一次大范围读取。</p>
+<div id="walkthrough" class="sd-walk"><ol type="1">
+<li><strong>给位置一个含义</strong>在地图上标一家店，需要一个点，还需要知道数字遵循哪套坐标规则。把经纬度按正确的顺序和参考系存成空间列，数据库就能理解这个点。</li>
+<li><strong>先排除大片无关区域</strong>为位置建空间索引。普通按编号排序的索引适合找某个编号，空间索引则能利用位置范围，一次排除整片不可能命中的区域。</li>
+<li><strong>再核实准确距离</strong>假设在一小片平地上画一个半径一公里的圆。向东 900 米、向北 900 米的店在外接正方形内，实际直线距离约 1,273 米。粗筛可能把它留下，核实半径时必须排除它。</li>
+<li><strong>结合业务条件</strong>把接单条件和距离条件写在同一个查询里。最后按距离、门店编号排序取前十。数据库可以根据数据分布调整实际执行顺序。</li>
+</ol></div>
+<p>索引减少需要精算的地点数。最后的核验决定结果对不对。若产品在意顾客几分钟能走到，还要考虑路怎么走。</p>
+<h2 id="半径一公里用户到底在问什么">半径一公里，用户到底在问什么</h2>
 <p>同一条河的两岸各有一家店。A 店距用户直线 300 米，过桥要走两公里。B 店直线 600 米，沿路走过去只要八分钟。做“附近一公里”的搜索和做“十分钟可达”的搜索，可以返回不同的第一名。</p>
 <p>先和产品约定一次可验收的查询。给定当前位置，在地表距离一千米内，筛选查询快照里仍接单的店，按距离和稳定的店铺编号返回前十名。这个版本可以用 PostGIS 完成。若改成驾车最快，要增加道路成本的计算，还要解释粗筛能否包含真正的最优解。</p>
-<p>坐标对应哪个参考系，和数字有几位小数同样重要。<a href="https://postgis.net/docs/ST_DWithin.html">ST_DWithin 文档</a>区分了两种口径。geometry 使用所在坐标系的单位，geography 使用米。WGS 84 经纬度直接存成 SRID 4326 的 geometry 时，距离单位是角度。给已有坐标声明一个新的编号并不会把坐标转换到另一个参考系。</p>
+<p>坐标对应哪个参考系，和数字有几位小数同样重要。<a href="https://postgis.net/docs/ST_DWithin.html">ST_DWithin 文档</a>区分了两种口径。用 <code>geometry</code> 做平面计算时，距离沿用坐标系单位。用 <code>geography</code> 在地球表面判断距离时，阈值用米。</p>
+<p>SRID 是空间参考系的编号。常用的 WGS 84 经纬度编号是 4326，直接存成这个编号的 <code>geometry</code>，单位就是度。把 1,000 当作米填进去会严重扩大搜索范围。<a href="https://postgis.net/docs/ST_SetSRID.html"><code>ST_SetSRID</code></a> 只声明这些数已经属于哪套坐标系。真正换算坐标要用 <code>ST_Transform</code> 等转换操作。</p>
 <h2 id="先让空间索引排除大多数门店">先让空间索引排除大多数门店</h2>
-<p>假设 <code>location</code> 已经是 <code>geography(Point,4326)</code>，写入时对经纬度和坐标来源做过检查。这里给它建 GiST 索引。调用方把经度作为第一个参数，把纬度作为第二个参数。</p>
+<p>假设 <code>location</code> 已经是 <code>geography(Point,4326)</code>，写入时对经纬度和坐标来源做过检查。下面用 PostgreSQL 的 GiST 索引框架给位置建空间索引。调用方把经度作为第一个参数，把纬度作为第二个参数。</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode sql"><code class="sourceCode sql"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">CREATE</span> <span class="kw">INDEX</span> stores_location_gist <span class="kw">ON</span> stores <span class="kw">USING</span> gist (location);</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="kw">WITH</span> origin <span class="kw">AS</span> (</span>
@@ -51,6 +61,7 @@
 <span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>  <span class="kw">AND</span> ST_DWithin(s.location, o.point, <span class="dv">1000</span>)</span>
 <span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="kw">ORDER</span> <span class="kw">BY</span> metres, s.<span class="kw">id</span></span>
 <span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="kw">LIMIT</span> <span class="dv">10</span>;</span></code></pre></div>
+<p>先读 <code>WHERE</code>。<code>ST_DWithin</code> 判断是否在一千米内，<code>ST_Distance</code> 算出要展示和排序的米数。这两步配合，让大量明显超出范围的点有机会在前一步就被排除。</p>
 <p>可以把索引理解为一层层包住地点的范围。范围没有交集，整批地点就能排除。碰到边角的范围可能和搜索框相交，里面的点却仍在圆外，因此要做准确判断。<a href="https://postgis.net/workshops/postgis-intro/indexing.html">PostGIS 索引教程</a>用包围盒展示了这两步。把所有行先算一遍距离再比较阈值，通常会失去这次提前排除的机会。</p>
 <p>如果按距离查前几名是主要用法，还能考察 <a href="https://postgis.net/workshops/postgis-intro/knn.html">KNN 索引排序</a>。geography 的近邻算子采用球面距离，默认的 ST_Distance 则采用椭球面。若边界排名会影响派单或计费，先统一业务距离定义，再决定是否采用近似排序。固定多取二十条后重排也需要验证漏选风险。</p>
 <h2 id="同一条查询换个街区就慢了">同一条查询，换个街区就慢了</h2>
@@ -58,6 +69,7 @@
 <p>在测试库里给查询加上 <code>EXPLAIN (ANALYZE, BUFFERS)</code>，分别跑郊区、商圈和超大半径。跟踪索引命中、实际扫描行数、业务过滤掉的记录和排序方式。范围覆盖大半张表时，顺序读取有时比反复回表更合算。若只有极少门店接单，可以进一步试验部分索引，再核算营业状态频繁变化产生的维护成本。</p>
 <h2 id="在画布中隔离密度的影响">在画布中隔离密度的影响</h2>
 <p>打开“附近的营业门店”示例，保持一百万个地点、半径一公里、每个候选核验一微秒。沿用相同的尖峰和随机种子，在 PostGIS 节点上做三轮实验。</p>
+<p>表里的 P95 指约 95% 的成功请求在这个时间内完成。别把它和每次请求额外花在距离核验上的固定时间混为一谈，P95 也受排队影响。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
@@ -84,21 +96,37 @@
 <td>遍历所有位置</td>
 <td style="text-align: right;">1,200</td>
 <td style="text-align: right;">1,000 毫秒</td>
-<td>截止只成功 81 个，另有 980 个未结算</td>
+<td>成功 81 个，失败 1,128 个，截止还剩 980 个未完成</td>
 </tr>
 </tbody>
 </table></div>
-<p>这个实验固定了每次距离检查的开销。它没有执行上面的 SQL，也不计算营业状态选择率、排序和页缓存。比较第三行时务必同时看失败与未完成量，少数成功请求的延迟只能描述幸存部分。</p>
+<p>这个实验固定了每次距离检查的开销。它没有执行上面的 SQL，也不计算营业条件能筛掉多少家店、排序和页缓存。比较第三行时务必同时看失败与未完成量，少数成功请求的延迟只能描述幸存部分。</p>
 <h2 id="面试追问怎样从地理检索走到派单">面试追问怎样从地理检索走到派单</h2>
 <p><a href="https://leetcode.com/discuss/post/7407389/">一位候选人回忆的附近餐厅题</a>从 SQL 和包围盒问到地理索引与 PostGIS。可以再试一道扩展题。如果全天都要统计不同街区的供需，是否还应该每次都画一个圆？</p>
 <p><a href="https://www.uber.com/blog/h3/">Uber 的 H3 工程介绍</a>展示了将地点归入层级网格的办法。固定区域的统计可以预先按格聚合，临近边界的点却可能落入另外一个格。做半径检索时要覆盖邻格并核验实际距离。做派单再把候选交给路网服务，记录无路可达和道路耗时。三个阶段分别回答在哪个区域、离我多远和多久能到。</p>
-</div><section class="sd-next">
+<h2 id="interview">面试练习</h2>
+<p class="sd-prompt">试着先口头回答，再展开示范。重点说清依据、取舍和验证方法。两道练习均由本站编写。</p>
+<section class="sd-round" aria-labelledby="round-1">
+<div class="sd-round-label">第一问</div>
+<h3 id="round-1">同一条附近检索在郊区很快，市中心却很慢。已经有空间索引，还要查什么？</h3>
+<details><summary aria-describedby="round-1"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>我会把两次搜索的半径、单位和执行计划放在一起。市中心同样大的范围内可能有十倍的店，索引初筛后要核验和排序的行也会多很多。我会对照实际扫描行数、营业条件筛掉的数量、排序开销和读取的页数，找出具体增加的工作。</p></details></section><section class="sd-round" aria-labelledby="round-2">
+<div class="sd-round-label">换个条件</div>
+<h3 id="round-2">把地理距离最近的十家交给导航引擎重排，就一定能找到最快到达的十家吗？</h3>
+<details><summary aria-describedby="round-2"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>不一定。隔河的十家可能把同岸第十一家全部挤掉。我会把半径内最近和路上最快分成两种承诺。若允许近似，就扩大候选后用 <a href="design-osrm.html">OSRM</a> 计算路程，抽样与更大范围的结果对照。若要求严格最优，就要证明没检查的店不可能更快，或者检查全部可行候选。</p></details></section></div><section class="sd-next">
 <h2 id="practice">把取舍带回画布</h2>
-<p>商圈密度和搜索半径一起放大候选量。直接把经纬度当米，或先截断到十家再过滤营业状态，都会漏掉合格门店。</p>
+<div class="sd-prediction">
+<p>半径还是一公里，周围门店密集十二倍，整条请求的 P95 也会变成十二倍吗？</p>
+<div class="sd-condition"><span>每平方公里 100 家</span>
+<svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg><span>每平方公里 1,200 家</span></div>
+<details><summary>核对两轮模拟结果 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<div class="sd-measure">入口 P95</div>
+<dl><div><dt>原配置</dt><dd>3.38 ms</dd></div><div><dt>调整后</dt><dd>10.85 ms</dd></div></dl>
+<p>门店密度提高十二倍，粗筛后的核验也增加约十二倍。固定处理开销没有同比增长，整条路径的 P95 只从约 3 毫秒升到约 11 毫秒。</p></details></div>
 <div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=postgis"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
-<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
-<details><summary>已经有经纬度的 B 树索引，为什么加上半径条件还是很慢？</summary><p>分清度与米，检查表达式能否利用空间索引。在候选最密的区域看精查量，依照业务口径决定距离排序或路网复排。</p></details>
-<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<span>先运行原配置，再点画布上方的“每平方公里 1,200 家”。</span></div>
+<p class="sd-caption">数值来自本站预设模型。真实部署需要另外压测。公开面经为候选人自述，未经雇主核实。</p>
 <p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
 <div class="sd-related">
 <a href="system-design-cases.html#v2-1"><small>卷二 · 01</small>周边地点检索</a>
@@ -113,8 +141,9 @@
 <span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-maps"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
 <a href="system-design-lab.html?interview=maps"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
-<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#search"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>检索与分析</a>
-<a href="design-osrm.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>OSRM 怎样算出谁最快到达上车点</a></nav>
+<nav class="page-turns" aria-label="继续阅读">
+<a href="system-design-components.html#path-discovery"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 阅读路线 · 3 / 6</small>查找、排序与实时更新</a>
+<a href="design-osrm.html"><small>接着读 · OSRM 路由引擎 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>离得最近的司机也能最快到达吗？</a></nav>
 </main></div>
 <footer class="site-foot"><div class="wrap">
 <a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>

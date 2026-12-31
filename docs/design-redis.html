@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Redis 命中率只降了四个百分点，数据库怎么就过载了？ · myNotes</title>
-<meta name="description" content="活动页看起来仍有九成以上的请求命中缓存。只盯着这个大数字，容易错过数据库收到的请求已经翻了几倍。">
+<title>Redis 在内存里缓存热门数据，减少数据库查询 · myNotes</title>
+<meta name="description" content="Redis 是按键存取数据的内存数据库。票务平台可以让多台应用服务器共用一份热门演出介绍，省去反复查库的开销。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
-<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
+<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-ebdfff96c3530628.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -26,47 +26,80 @@
 <nav class="rail-end" aria-label="系统设计">
 <a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
 <a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
-<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#把监控图翻过来看">把监控图翻过来看</a><a href="#从一次回填看懂缓存的责任">从一次回填看懂缓存的责任</a><a href="#内存够放多少份和能接多少连接是两个问题">内存够放多少份，和能接多少连接是两个问题</a><a href="#再加几个分片哪部分工作会搬走">再加几个分片，哪部分工作会搬走</a><a href="#画布上复现五倍回源">画布上复现五倍回源</a><a href="#两个自拟追问">两个自拟追问</a><a href="#每台服务再放一份本地缓存就够了吗">每台服务再放一份本地缓存就够了吗？</a><a href="#practice">把取舍带回画布</a></nav></details>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#一场演出开票为什么每个观众都在查同一段介绍">一场演出开票，为什么每个观众都在查同一段介绍</a><a href="#把监控图翻过来看">从没命中的请求估计数据库压力</a><a href="#从一次回填看懂缓存的责任">从一次回填看懂缓存的责任</a><a href="#内存够放多少份和能接多少连接是两个问题">内存够放多少份，和能接多少连接是两个问题</a><a href="#再加几个分片哪部分工作会搬走">再加几个分片，哪部分工作会搬走</a><a href="#画布上复现五倍回源">画布上复现五倍回源</a><a href="#两个自拟追问">两个自拟追问</a><a href="#interview">面试练习</a><a href="#practice">把取舍带回画布</a></nav></details>
 <main id="main" class="reader sd-article">
 <header class="reader-head"><div class="kicker">组件笔记　/　缓存　/　Redis</div>
-<h1>Redis 命中率只降了四个百分点，数据库怎么就过载了？</h1><p class="subtitle">活动页看起来仍有九成以上的请求命中缓存。只盯着这个大数字，容易错过数据库收到的请求已经翻了几倍。</p>
-<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=redis,memcached&amp;experiment=redis&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 Memcached</a>
-<a href="system-design-lab.html?compare=redis,memcached&amp;experiment=redis&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<h1>Redis 在内存里缓存热门数据，减少数据库查询</h1><p class="subtitle">Redis 是按键存取数据的内存数据库。票务平台可以让多台应用服务器共用一份热门演出介绍，省去反复查库的开销。</p>
+<div class="sd-actions"><a class="sd-jump" href="#interview">面试自测</a><a href="system-design-lab.html?compare=redis,memcached&amp;experiment=redis&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 Memcached</a>
+<a href="system-design-lab.html?compare=redis,memcached&amp;experiment=redis&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>选型追问</a>
 <a href="system-design-lab.html?experiment=redis"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
 <a href="system-design-lab.html?compare=redis,memcached&amp;experiment=redis&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
-<div class="prose"><h2 id="把监控图翻过来看">把监控图翻过来看</h2>
-<p>假设一个票务平台每秒有 20,000 次演出详情读取，每次只取一份基础资料。票价和座位状态有单独的路径，这里只缓存演出介绍、演员和海报链接。每次读命中就直接返回，未命中就查一次数据库。先假定没有重试、合并或预热。</p>
+<div class="prose"><h2 id="一场演出开票为什么每个观众都在查同一段介绍">一场演出开票，为什么每个观众都在查同一段介绍</h2>
+<p>平时打开演出页，应用按演出编号从 MySQL 查出演员、介绍和海报链接就能返回。开票前两万人挤进来，大部分人在反复看同一段文字。只要介绍晚半分钟更新也可以接受，就有机会让这些人共用一次查询的结果。</p>
+<div id="walkthrough" class="sd-walk"><ol type="1">
+<li><strong>观众打开演出页</strong>小周访问演出 S18，应用把这份资料的名字定为 show-S18，后面按这个名字找它。</li>
+<li><strong>应用先向 Redis 读取</strong>它发出 GET show-S18，这一刻还没有人存过资料，Redis 返回空结果。</li>
+<li><strong>应用向 MySQL 查询</strong>资料表里 S18 的主演是林青，应用取回这份正式记录，准备把介绍发给小周。</li>
+<li><strong>应用把结果写回 Redis</strong>它用 SET 将 show-S18 对应的介绍存入内存，同时指定 30 秒有效期。</li>
+<li><strong>另一台应用服务器接到下一次访问</strong>它用同一个名字直接取到了林青的介绍，这次无须再读 MySQL。</li>
+</ol></div>
+<p>用来查找的名字叫作<strong>键</strong>，保存的内容叫作<strong>值</strong>。第二步没找到叫未命中，第三步去原始数据源读叫回源，第四步叫回填。第五步取到可用内容就是命中。演出介绍可以暂时沿用旧副本，余票和最终售价却要走各自的核验流程。可以接着看 <a href="design-mysql.html">MySQL 怎样防止两人占到同一个座位</a>。</p>
+<h2 id="把监控图翻过来看">从没命中的请求估计数据库压力</h2>
+<p><strong>命中率只降了四个百分点，数据库怎么就过载了？</strong> 同样是每秒 20,000 次详情读取，假设一次没命中只触发一次查库，没有重试，也没有合并查询。需要从总量里扣掉 Redis 已经接住的请求，拿剩下的比例估计数据库的工作量。</p>
 <p>命中率 99% 时，数据库每秒处理 200 次。命中率降到 95%，数据库每秒处理 1,000 次。假如它还能稳定处理的详情读取只有每秒 400 次，忽略超时退出，每秒就积压 600 次。五秒过后，已有 3,000 次读取挤在这条路径上。即使命中率立刻恢复到原值，正常流量仍占用每秒 200 次能力，消化这五秒的积压还要约十五秒。</p>
-<p>这个算例把两个常见问题分开了。缓存为什么失效，决定怎样恢复命中。数据库还能承受多少额外工作，决定恢复期间允许多少请求继续往下走。增加 Redis 内存能帮助第一个问题，却不一定赶得上第二个问题。</p>
+<p>这个估算可以反过来用。数据库每秒最多稳定处理 400 次，除以每秒 20,000 次访问，只有 2% 能直接回源。命中率 98% 就把余量用完了。若其中还得给别的业务留位置，报警阈值应更早触发。此时先限制继续涌入数据库的工作，恢复命中率后也要等旧请求逐渐消化。</p>
 <h2 id="从一次回填看懂缓存的责任">从一次回填看懂缓存的责任</h2>
-<p>客户端请求某场演出的介绍。应用先找 Redis，找不到才读数据库，再把读到的内容连同有效期写回。这种由应用决定何时读源和填充的方式可见 <a href="https://redis.io/docs/latest/develop/use-cases/cache-aside/">Redis 的旁路缓存指南</a>。假设此时同一场演出每秒有 4,000 次访问，读源加填充需要 50 毫秒。若碰巧一起等到过期，首个新值写好前，约有 200 次访问可能发现键不存在。</p>
-<p>可以让同一进程中最先到的请求负责读取，后来的请求共享它的结果。若有二十台应用实例，每台独立合并，仍可能有二十次回源。跨机器协调能进一步合并，也引入协调服务故障、持有者超时和等待上界。对允许短时间过旧的演出介绍，可保留旧版本，先响应再刷新。座位是否售出需要另一份明确的判定，不能把介绍页的容忍度借过来。</p>
+<p>这种由应用决定何时查库、何时回填的办法叫<a href="https://redis.io/docs/latest/develop/use-cases/cache-aside/">旁路缓存</a>。假设 S18 每秒有 4,000 次访问，回源加回填要 50 毫秒。刚过期的第一个人还没取回资料，随后约 200 人都可能发现缓存为空。只看一分钟平均命中率，很难发现这五十毫秒的集中读取。</p>
+<p>可以把同一进程里的请求按键合在一起。先到的人开始查库，后到的人等同一份结果。二十台应用服务器各做一次合并，仍可能有二十次回源。跨机器协调能进一步合并，却要规定领到任务的机器失联后谁接手、别人最多等多久。演出介绍也可以趁旧值仍可用时提前刷新。</p>
 <p>再想一步。所有详情都在整点过期，给有效期加一些随机偏移，可以分散不同键的回填时刻。最热的一场演出只对应一个键，给它抽一次随机时间仍会让所有用户在同一时刻看到它过期。对这个键，要单独做合并、提前刷新或降级。</p>
+<p>还有一种容易遗漏的旧值。甲读到林青，主办方随后把演员更正为郭禾并清掉缓存，甲却在这时才把林青写回去。给它 30 秒有效期，只能限制这次写入能维持多久，不能保证前 30 秒永远正确。需要立即更正时，可以把资料版本带进键，并让应用从可信来源取得当前版本。若每次查版本和查全文一样昂贵，就要重新衡量缓存的收益。</p>
 <h2 id="内存够放多少份和能接多少连接是两个问题">内存够放多少份，和能接多少连接是两个问题</h2>
 <p>抽样时按值类型和大小分组。若测得热点资料平均每键占 1,280 字节，八十万个活跃键就约占 977 MiB。<a href="https://redis.io/docs/latest/commands/memory-usage/">MEMORY USAGE 的定义</a>把数据和管理开销都计入键级估值。还要另外看进程常驻、分配器碎片、连接缓冲、复制和持久化的开销。上线时比较整批数据载入前后的内存变化，看看抽样有没有漏掉很少见的大对象。</p>
-<p>内存到顶后发生什么，取决于<a href="https://redis.io/docs/latest/develop/reference/eviction/">驱逐策略</a>。按近似最近使用情况淘汰，部分对象被赶走，后续读取转向数据库。若选择 <code>noeviction</code>，可能仍能读出旧键，却无法写入需要更多空间的新数据。应用若忽略回填错误，同一份新演出资料可能每次都回源。此时驱逐计数很安静，填充失败才是关键线索。</p>
+<p>到期时间通常称为 TTL，决定一个键多久以后失效。<strong>驱逐</strong>则是内存紧张时，按策略提前腾出空间。S18 即使还剩 25 秒也可能被赶走。按<a href="https://redis.io/docs/latest/develop/reference/eviction/">驱逐策略说明</a>，选择近似最近最少使用的策略会优先淘汰较久没有被访问的键。</p>
+<p>选择 <code>noeviction</code> 时，读现有资料可能仍成功，需要更多内存的回填却会报错。驱逐次数很低、同一场新演出每次都查库，就该查应用有没有忽略写入错误。</p>
 <p><a href="https://redis.io/docs/latest/develop/reference/clients/">客户端连接文档</a>给出常见默认上限 10,000，还会受到系统文件描述符限制。连接能同时存在，并不说明能同时运行相同数量的命令。<a href="https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/latency/">Redis 延迟诊断指南</a>解释了常规命令执行以单线程为主。若客户端耗时很高而 <a href="https://redis.io/docs/latest/commands/slowlog/">Slow Log</a>很干净，还得看先前命令造成的等待、客户端连接池和大响应传输，慢日志计的是命令执行时间。</p>
 <h2 id="再加几个分片哪部分工作会搬走">再加几个分片，哪部分工作会搬走</h2>
-<p><a href="https://github.blog/engineering/infrastructure/how-we-scaled-github-api-sharded-replicated-rate-limiter-redis/">GitHub 的限流器改造记录</a>描述了客户端分片和带副本的 Redis 后端。先问清由谁维护键到节点的映射，才能讨论节点变动时请求会去哪里。该团队的做法不能直接套用原生 Redis Cluster 的迁移流程。</p>
-<p>在 <a href="https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/">Redis Cluster 规范</a>中，键被分到 16,384 个哈希槽。需要一起操作的键可以用相同的哈希标签安排到同一槽。若把一个大租户的所有键都绑在一起，局部操作方便了，负载也更集中。把一个计数拆成多个分桶能分散写入，但读取总量时要合并，多处同时扣减还要重新证明不会超额。异步复制在故障切换时也可能丢失已确认写入。缓存一段介绍和对最后一张票做承诺，承担的损失完全不同。</p>
+<p>把不同键交给不同机器存放，叫作分片。<a href="https://github.blog/engineering/infrastructure/how-we-scaled-github-api-sharded-replicated-rate-limiter-redis/">GitHub 的限流器改造记录</a>描述了由客户端决定访问哪个分片、后端配有副本的做法。排查一台机器停机后流量去了哪里，先确认是谁在维护这张路由表。</p>
+<p><a href="https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/">Redis Cluster 规范</a>规定先把键映射到 16,384 个哈希槽，再给各机器分配槽。需要一起操作的键可用相同的哈希标签放在同一槽里。若把一家演出公司的所有场次都绑在一起，局部操作方便了，最热门的场次也更容易挤在一台机器上。</p>
+<p>想分散 S18 一个计数键的写入，可以把点赞拆成几份，展示时求和。要是同样做法用在最后一张票上，两个分桶各自看见还有余票就可能都批准购买。副本异步跟随时，故障切换还可能丢掉已确认写入。必须重新说明谁有权决定最后一张票卖给谁。</p>
 <h2 id="画布上复现五倍回源">画布上复现五倍回源</h2>
-<p>依次连接 HTTP 请求、自定义服务、Redis 和 MySQL。平稳流量每秒 20,000 次，等间隔输入 10 秒。为避免前两站先饱和，服务保留两个实例，每次用 0.2 毫秒，Redis 用一个实例，每次 0.02 毫秒。MySQL 用一个实例、一个并发槽，只做 2.5 毫秒的点查，写入和扫描比例设为零。所有处理耗时的变异系数设为零。这些是为隔离瓶颈选的练习参数。</p>
-<p>Redis 的有效工作集和数据内存上限都设为 1,000 MiB，命中率填 99%。下一轮只降到 95%，保持随机种子不变。预计十秒内数据库到达量从约 2,000 次涨到约 10,000 次，默认等待上限 1,000 条会被填满。对照排队和失败，思考为什么不会像开头那个无限缓冲算例一样积下全部请求。</p>
+<p>依次连接 HTTP 请求、自定义服务、Redis 和 MySQL。平稳流量每秒 20,000 次，等间隔输入 10 秒。为避免前两站先饱和，服务保留两个实例，每次用 0.2 毫秒，Redis 用一个实例，每次 0.02 毫秒。</p>
+<p>MySQL 用一个实例、一个并发槽，只做 2.5 毫秒的点查，写入和扫描比例设为零。所有处理耗时的变异系数设为零。这些是为隔离瓶颈选的练习参数。</p>
+<p>这张图的 Redis 到 MySQL 连线只用来统计未命中带来的查询量。真实程序里拿到空值、决定查库并写回的仍然是应用。</p>
+<p>Redis 的有效工作集和数据内存上限都设为 1,000 MiB，命中率填 99%。下一轮只降到 95%，保持随机种子 42 不变。预计十秒内数据库到达量从约 2,000 次涨到约 10,000 次。</p>
+<p>从页首的“复现实验”打开，得到 1,918 次和 9,753 次。哪些请求未命中由随机抽样决定。自己重新拖入节点时，节点编号可能变化，同一个种子也可能产生另一组样本。</p>
+<p>第二轮数据库的默认等待上限 1,000 条被填满，9,753 次回源里有 5,000 次完成、4,753 次遭到拒绝。对照开头假设队列无限长的算例，超过上限的工作这次变成了用户可见的失败。</p>
 <p>恢复原始命中率，再只把内存上限减半。实验按均匀访问把设定命中率乘以可容纳的比例，预计有效命中约 49.5%。实际常有少量热门资料吸收大部分读取，应以回放的访问序列验证。模型把单实例命令处理简化为一个执行位置，拒绝填充的危险会在诊断里提示，没有逐键运行驱逐或回填协调。</p>
 <h2 id="两个自拟追问">两个自拟追问</h2>
 <p><a href="https://leetcode.com/discuss/post/6349651/Google-or-L5-or-Bangalore-or-Selected-or-Interview-Experience/">一份候选人自述</a>提到针对特定任务优化分布式缓存，未经雇主核实，未要求采用这里的票务方案。也可以对照 <a href="https://www.hellointerview.com/learn/system-design/problem-breakdowns/distributed-cache">Hello Interview 的分布式缓存练习</a>思考下面的取舍。</p>
-<p><strong>缓存宕机，可不可以直接绕过？</strong> 先拿数据库仍有余力的每秒读取数做预算。把额度留给不可缺少的请求，其他请求展示可接受的旧介绍或短暂降级。恢复时先填最常访问的键，同时限制预热和正常未命中的合计流量。</p>
-<p><strong>怎样证明方案保护了数据库？</strong> 除了看命中率，演练冷启动、同键同时过期和单节点丢失，分别记录每个业务请求触发的源查询数、数据库峰值并发、用户拿到的版本和恢复时间。若回源下降只是因为大量请求提前失败，也不能算通过。</p>
-<h2 id="每台服务再放一份本地缓存就够了吗">每台服务再放一份本地缓存就够了吗？</h2>
+<p><strong>缓存宕机，直接绕过能撑多久？</strong> 即使只有一秒钟，20,000 次查询也远超每秒 400 次的稳定能力。可以留一部分额度给重要请求，其余访问展示仍可接受的旧介绍或提示稍后刷新。恢复时先预热最热门的演出，并限制预热与正常回源的合计流量。</p>
+<p><strong>怎样证明方案保护了数据库？</strong> 演练冷启动、同键同时过期和单节点丢失，分别记录源查询数、数据库峰值并发、用户看到的资料版本和恢复时间。若查库少了只是因为大量请求提前失败，也不算通过。</p>
+<h2 id="interview"><span id="每台服务再放一份本地缓存就够了吗">面试练习</span></h2>
 <p>发帖者回忆，给出 Redis 集群方案后，面试官继续问整个集群都不可用时怎么办。这份<a href="https://leetcode.com/discuss/post/8388984/moodys-software-engineer-backend-intervi-0gyy/">缓存故障追问</a>是候选人自述，未经雇主核实。下面用本文的场景继续推演。</p>
-<p>准备一份全局流量预算，标出允许读旧值的字段和绝对不能靠旧值决定的动作。进程缓存能挡住部分读，但新实例启动时缓存仍是空的。清空共享层并同时重启一批进程，观察数据库峰值和拒绝的请求类型。</p>
-</div><section class="sd-next">
+<p class="sd-prompt">试着先口头回答，再展开示范。重点说清依据、取舍和验证方法。两道练习均由本站编写。</p>
+<section class="sd-round" aria-labelledby="round-1">
+<div class="sd-round-label">第一问</div>
+<h3 id="round-1">有二十台应用服务器，每台都在本机保留热门演出介绍，Redis 整个集群不可用时就安全了吗？</h3>
+<details><summary aria-describedby="round-1"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>我会先按所有机器都冷启动来验算，再把本地命中当作额外收益。假设数据库每秒能给详情页 400 次查询，二十台平均分配，每台每秒最多 20 次，平时还得留余量。如果每台机器都自己放行 400 次，故障时最多会涌入 8,000 次。</p>
+<p>本地有旧介绍的页面可以继续展示，但要标出资料版本，库存判断仍走售票系统。演练时我会同时让一部分实例重启，检查新实例空缓存带来的负载，并把限额内实际成功的查库量和用户还能打开多少页面一起报出来。</p></details></section><section class="sd-round" aria-labelledby="round-2">
+<div class="sd-round-label">换个条件</div>
+<h3 id="round-2">主办方临时取消了演出 S18，要求所有页面一分钟内停止售票宣传。故障中的本地缓存该怎么办？</h3>
+<details><summary aria-describedby="round-2"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>我会把停售状态从介绍里拆出来，给它单独的版本和最后核实时间。已知取消就立即隐藏售票入口，超过允许期限还拿不到可信状态，也先隐藏入口并提示正在核实。这样可能暂时影响其他正常演出，但不会靠一份过期介绍继续宣传。最终下单接口也必须自行检查。</p>
+<p>我会故意让一台机器漏收取消通知，再重放一份旧介绍，检查它能否在截止前停止展示按钮。若业务要求离线时仍始终准确地显示每场状态，就得补一条可靠的状态查询路径，并明确失联多久后开始保守处理。</p></details></section></div><section class="sd-next">
 <h2 id="practice">把取舍带回画布</h2>
-<p>一百万个键可以分散，一篇热门文章的同一个计数键却始终集中。只增加分片数量，可能几乎没有分走最忙节点的写入。</p>
+<div class="sd-prediction">
+<p>十秒钟里有二十万次访问，命中率少四个百分点，应用要多查多少次库？</p>
+<div class="sd-condition"><span>命中率 99%</span>
+<svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg><span>命中率降到 95%</span></div>
+<details><summary>核对两轮模拟结果 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<div class="sd-measure">本段发起回源</div>
+<dl><div><dt>原配置</dt><dd>1,918 次</dd></div><div><dt>调整后</dt><dd>9,753 次</dd></div></dl>
+<p>没命中的比例从 1% 升到 5%，数据库收到的调用约为原来的五倍。第二轮的 9,753 次里有 4,753 次被拒。此时入口 P95 几乎没变，光看延迟会漏报。</p></details></div>
 <div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=redis"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
-<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
-<details><summary>原本命中率为百分之九十九，降到百分之九十五仍很高。若数据库只留了两倍余量，怎样恢复又不把它压垮？</summary><p>未命中从百分之一升到百分之五，回源变成五倍。先合并同键回填并限定回源并发，再分批恢复热点，观察真实数据库吞吐。</p></details>
-<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<span>先运行原配置，再点画布上方的“命中率降到 95%”。</span></div>
+<p class="sd-caption">数值来自本站预设模型。真实部署需要另外压测。公开面经为候选人自述，未经雇主核实。</p>
 <p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
 <div class="sd-related">
 <a href="system-design-cases.html#v1-1"><small>卷一 · 01</small>从零扩展到百万用户</a>
@@ -81,8 +114,9 @@
 <span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-feed"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
 <a href="system-design-lab.html?interview=feed"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
-<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#cache"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>缓存</a>
-<a href="design-memcached.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>Memcached 已经删掉旧值，为什么用户又看见了旧头像？</a></nav>
+<nav class="page-turns" aria-label="继续阅读">
+<a href="system-design-components.html#path-request"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 阅读路线 · 4 / 6</small>从一次下单开始</a>
+<a href="design-rabbit.html"><small>接着读 · RabbitMQ <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>顾客申请退货后，仓库怎样领到打印任务？</a></nav>
 </main></div>
 <footer class="site-foot"><div class="wrap">
 <a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>

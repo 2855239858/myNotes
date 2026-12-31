@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WebSocket 连接还活着，群里的最后一条消息为什么不见了？ · myNotes</title>
-<meta name="description" content="服务器能收到心跳，也把消息交给了发送缓冲。接收者却在切换网络后少看到一条。要沿途确认哪一步真正完成。">
+<title>WebSocket 怎样让聊天消息实时到达手机？ · myNotes</title>
+<meta name="description" content="WebSocket 是让客户端和服务器在同一条连接上随时双向发送消息的协议。群里出现新消息时，服务端可以主动推送，手机不用每隔几秒发请求询问。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
-<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
+<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-ebdfff96c3530628.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -26,17 +26,26 @@
 <nav class="rail-end" aria-label="系统设计">
 <a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
 <a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
-<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#追踪群消息-g83-的最后几十毫秒">追踪群消息 G83 的最后几十毫秒</a><a href="#协议能替应用做多少事">协议能替应用做多少事</a><a href="#同一条消息跨几台机器">同一条消息跨几台机器</a><a href="#一个慢接收者能拖住整群吗">一个慢接收者能拖住整群吗</a><a href="#先复现资源压力再验证送达">先复现资源压力，再验证送达</a><a href="#面试追问从聊天设计转向连接恢复">面试追问从聊天设计转向连接恢复</a><a href="#显示在线能证明对方一定会立刻收到消息吗">显示在线能证明对方一定会立刻收到消息吗？</a><a href="#practice">把取舍带回画布</a></nav></details>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#等用户来问还是有消息就推给他">等用户来问，还是有消息就推给他？</a><a href="#追踪群消息-g83-的最后几十毫秒">追踪群消息 G83 的最后几十毫秒</a><a href="#协议能替应用做多少事">协议能替应用做多少事</a><a href="#同一条消息跨几台机器">同一条消息跨几台机器</a><a href="#一个慢接收者能拖住整群吗">一个慢接收者能拖住整群吗</a><a href="#先复现资源压力再验证送达">先复现资源压力，再验证送达</a><a href="#面试追问从聊天设计转向连接恢复">面试追问从聊天设计转向连接恢复</a><a href="#显示在线能证明对方一定会立刻收到消息吗">显示在线能证明对方一定会立刻收到消息吗？</a><a href="#interview">面试练习</a><a href="#practice">把取舍带回画布</a></nav></details>
 <main id="main" class="reader sd-article">
 <header class="reader-head"><div class="kicker">组件笔记　/　接入与路由　/　WebSocket</div>
-<h1>WebSocket 连接还活着，群里的最后一条消息为什么不见了？</h1><p class="subtitle">服务器能收到心跳，也把消息交给了发送缓冲。接收者却在切换网络后少看到一条。要沿途确认哪一步真正完成。</p>
-<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=socket,gateway&amp;experiment=socket&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 API 网关</a>
-<a href="system-design-lab.html?compare=socket,gateway&amp;experiment=socket&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<h1>WebSocket 怎样让聊天消息实时到达手机？</h1><p class="subtitle">WebSocket 是让客户端和服务器在同一条连接上随时双向发送消息的协议。群里出现新消息时，服务端可以主动推送，手机不用每隔几秒发请求询问。</p>
+<div class="sd-actions"><a class="sd-jump" href="#interview">面试自测</a><a href="system-design-lab.html?compare=socket,gateway&amp;experiment=socket&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 API 网关</a>
+<a href="system-design-lab.html?compare=socket,gateway&amp;experiment=socket&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>选型追问</a>
 <a href="system-design-lab.html?experiment=socket"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
 <a href="system-design-lab.html?compare=socket,gateway&amp;experiment=socket&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
-<div class="prose"><h2 id="追踪群消息-g83-的最后几十毫秒">追踪群消息 G83 的最后几十毫秒</h2>
-<p>设想一个球迷群。进球时，小林发送了「球进了」，服务把消息记为 G83。手机界面很快显示发送成功。群友小陈的电脑上看到了这条消息，手机却停留在 G82。值班人员查到手机刚在几秒前回应过心跳，第一反应是客户端渲染有问题。</p>
-<p>把日志再拆细。服务先保存了 G83，向电脑和手机所在的网关分别转发。手机网关把一段数据交给本机发送缓冲。此刻小陈正从家里的无线网络切到移动网络，旧连接失效。电脑回传了收到 G83 的业务确认，手机没有。若服务器只保存账户最近收到的位置，小陈的新手机连接可能从 G84 开始订阅，G83 就掉进了空隙。</p>
+<div class="prose"><h2 id="等用户来问还是有消息就推给他">等用户来问，还是有消息就推给他？</h2>
+<p>如果用 <a href="design-http.html">HTTP</a> 做最简单的群聊，手机可以每 5 秒问一次“G82 后面还有消息吗”。这种定期询问叫轮询。球赛有了进球，群友可能要过几秒才知道。没人在说话时，十万台手机仍会平均每秒发两万次请求。现在试试让手机保持连接。</p>
+<div id="walkthrough" class="sd-walk"><ol type="1">
+<li><strong>手机先连上网关</strong>小陈登录后建立 WebSocket 连接。应用核对群成员资格，记下这台设备订阅了球迷群，已经保存到 G82。</li>
+<li><strong>发送者发一条消息</strong>小林在自己的连接上发出“球进了”。群聊服务把它保存为 G83，接着给小林回复“发送成功”。这一步的含义由应用约定。</li>
+<li><strong>网关主动推给设备</strong>群聊服务找到在线成员所在的网关。网关把 G83 送上小陈手机现有的连接，无需等手机发起一次新的查询。</li>
+<li><strong>手机确认收到</strong>手机将 G83 保存到本地，再发一条带 G83 的确认。小陈打开聊天窗口后，客户端还可以另发已读回执。</li>
+</ol></div>
+<p>连接负责传递消息。群成员、聊天历史、连续收到的位置和已读规则都由应用维护。如果只需要服务器单向推送比分，也可以考虑 <a href="https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events">Server-Sent Events</a>，由浏览器持续接收一条 HTTP 响应中的事件。选择之前要看两个方向各有多少消息。</p>
+<h2 id="追踪群消息-g83-的最后几十毫秒">追踪群消息 G83 的最后几十毫秒</h2>
+<p>现在重放刚才的进球，只改变小陈手机的网络。小林的界面依然很快显示发送成功。群友小陈的电脑上看到了这条消息，手机却停留在 G82。值班人员查到手机刚在几秒前回应过心跳（用来检查连接是否仍有响应的小消息），第一反应是客户端渲染有问题。</p>
+<p>把日志再拆细。服务先保存了 G83，向电脑和手机所在的网关分别转发。手机网关把一段数据交给本机发送缓冲，也就是操作系统暂存待发字节的地方。此刻小陈正从家里的无线网络切到移动网络，旧连接失效。电脑回传了收到 G83 的业务确认，手机没有。若服务器只保存账户最近收到的位置，小陈的新手机连接可能从 G84 开始订阅，G83 就掉进了空隙。</p>
 <p>这里有三份不同的承诺。发送者关心消息是否被平台保存，接收设备关心能否连续补齐本机历史，账户级已读则是另一种业务状态。要让不同端共享已读进度完全合理，但一台设备读过某条消息，不代表另一台设备已经把它存到了本地。</p>
 <h2 id="协议能替应用做多少事">协议能替应用做多少事</h2>
 <p>以经典的 HTTP/1.1 升级过程为例，客户端先请求切换协议，服务同意后返回状态码 101。代理要正确传递升级所需的头，之后才建立双向传输通道。<a href="https://nginx.org/en/docs/http/websocket.html">NGINX 的 WebSocket 代理说明</a>还指出，上游在默认 60 秒内没有发回数据时，代理会关闭连接。这个时限属于该代理配置，不能把它当成所有 WebSocket 服务的协议常量。</p>
@@ -44,14 +53,17 @@
 <p>为什么不把所有确认都加进发送者的等待路径？假如群里有台设备正进电梯，等它恢复可能要几分钟。对普通群聊，可以先向发送者确认平台已保存，再分别更新设备送达状态。若业务要求全部在线目标都完成转发才算成功，必须明确如何处理发送过程中离线的设备，不能事后把失败目标从名单删掉。</p>
 <h2 id="同一条消息跨几台机器">同一条消息跨几台机器</h2>
 <p><a href="https://slack.engineering/real-time-messaging/">Slack 的实时消息架构</a>区分维护用户连接和订阅的网关服务，以及按频道组织工作的频道服务。分开这两类状态，能按频道寻找需要转发的网关，也能让网关就近把消息送给连接着的设备。下面的数字用于估算，不是该团队的实测数据。</p>
-<p>假设群里有 600 个在线接收连接，分布在 8 台网关上。每秒有 20 条新消息，每条应用数据约 1 KiB。若频道服务按网关合并，同一条消息先跨机传 8 份，合计每秒约 160 KiB。网关最终仍要发送 12,000 份，合计每秒约 11.72 MiB。减少内部流量以后，最忙网关的出口仍可能成为瓶颈，还要看这 600 条连接是否均匀分布。</p>
-<p>空闲成本则是另一道题。<a href="https://websockets.readthedocs.io/en/15.0/topics/memory.html">Python websockets 15 的内存说明</a>给出了 asyncio 实现的示例基线，默认每连接约 64 KiB，关闭压缩约 14 KiB。若一台机器保持 50,000 条连接，按前一个口径粗算约 3.05 GiB，还没有加入应用会话、积压消息和操作系统缓冲。关闭压缩可能减少连接内存，却会增加部分消息的传输字节，需要用自己的消息内容测量。</p>
+<p>假设群里有 600 个在线接收连接，分布在 8 台网关上。一条输入变成多份输出的过程叫扇出。每秒有 20 条新消息，每条应用数据约 1 KiB。</p>
+<p>若频道服务按网关合并，同一条消息先跨机传 8 份，合计每秒约 160 KiB。网关最终仍要发送 12,000 份，合计每秒约 11.72 MiB。减少内部流量以后，最忙网关的出口仍可能成为瓶颈，还要看这 600 条连接是否均匀分布。</p>
+<p>空闲成本则是另一道题。<a href="https://websockets.readthedocs.io/en/15.0/topics/memory.html">Python websockets 15 的内存说明</a>给出了 asyncio 实现的示例基线，默认每连接约 64 KiB，关闭压缩约 14 KiB。</p>
+<p>若一台机器保持 50,000 条连接，按前一个口径粗算约 3.05 GiB，还没有加入应用会话、积压消息和操作系统缓冲。关闭压缩可能减少连接内存，却会增加部分消息的传输字节，需要用自己的消息内容测量。</p>
 <h2 id="一个慢接收者能拖住整群吗">一个慢接收者能拖住整群吗</h2>
-<p>若程序顺序遍历连接，并且每次都等对方的发送缓冲有空位再继续，排在慢设备后面的群友也要等。把发送改成独立任务，又可能在持续拥塞时堆出越来越多的待发数据。<a href="https://websockets.readthedocs.io/en/15.0/topics/broadcast.html">websockets 关于广播与反压的讨论</a>说明了这种矛盾。</p>
+<p>若程序顺序遍历连接，并且每次都等对方的发送缓冲有空位再继续，排在慢设备后面的群友也要等。把发送改成独立任务，又可能在持续拥塞时堆出越来越多的待发数据。当发送端因为接收端跟不上而被迫放慢，这种作用叫反压。<a href="https://websockets.readthedocs.io/en/15.0/topics/broadcast.html">websockets 关于广播与反压的讨论</a>说明了这种矛盾。</p>
 <p>先区分可覆盖的状态和需要保留的历史。「正在输入」的旧状态可以被新状态替代，聊天正文则需要保留可恢复的顺序。可以给每个连接设待发字节上限。慢设备超过上限时暂停实时推送或断开，恢复后从持久历史补齐。上限越小，峰值内存越可控，重连与补读压力也可能越大。</p>
 <p>如果设备已经收到 G84，却缺少 G83，不能简单把最大的已见序号当作连续确认点。可保存连续前缀 G82，并暂存乱序到达的 G84。等 G83 补回再推进。这个策略还要求序列定义明确。若存在对该设备不可见的消息或永久跳号，就要由服务端给出可继续读取的位置，不能无限等待一个本就不存在的编号。</p>
 <h2 id="先复现资源压力再验证送达">先复现资源压力，再验证送达</h2>
-<p>在实验室依次连接业务事件、WebSocket 和自定义服务，末端代表接收端处理工作。平稳等间隔输入每秒 100 条，每条 4 KiB，持续 5 秒。把 WebSocket 放到一台 2 核、8 GiB 的自建服务器，文件描述符上限填 65,536，每连接基线内存 64 KiB。每实例常驻连接从零增加到 50,000，内存预算增加约 3,125 MiB，句柄也增加约五万。再只把末段连线调用次数从一次改为三次，接收端到达量从 500 增至 1,500，观察发送带宽如何改变。</p>
+<p>在实验室依次连接业务事件、WebSocket 和自定义服务，末端代表接收端处理工作。平稳等间隔输入每秒 100 条，每条 4 KiB，持续 5 秒。把 WebSocket 放到一台 2 核、8 GiB 的自建服务器，操作系统需要用文件描述符跟踪打开的连接，给这台主机的描述符上限填 65,536，每连接基线内存 64 KiB。</p>
+<p>每实例常驻连接从零增加到 50,000，内存预算增加约 3,125 MiB，句柄也增加约五万。再只把末段连线调用次数从一次改为三次，接收端到达量从 500 增至 1,500，观察发送带宽如何改变。</p>
 <p>画布不保存真实的订阅表、设备游标或聊天内容。把下游调用次数设成三次，只能验证三次工作的成本，不能证明三个不同的人收到了消息。验收 G83 要在真实测试端切断连接，分别覆盖保存前、保存后确认前和确认后重连，核对设备记录与缺口。</p>
 <h2 id="面试追问从聊天设计转向连接恢复">面试追问从聊天设计转向连接恢复</h2>
 <p><a href="https://leetcode.com/discuss/post/7501191/">一篇候选人自述</a>提到类似 WhatsApp 或 Slack 的聊天应用，未经雇主核实。它没有指定传输协议。<a href="https://www.hellointerview.com/learn/system-design/problem-breakdowns/whatsapp">公开的消息应用练习</a>讨论了接收确认，以下问题围绕前面的设备切换自拟。</p>
@@ -59,14 +71,30 @@
 <p><strong>新版本发布能否直接逐台重启？</strong> 先让旧实例停止接新连接，分批引导现有客户端重连，保留随机间隔，并监控新建连接、鉴权和补读速率。平时能维持的连接数，无法说明一分钟内能重新建立多少条连接。</p>
 <h2 id="显示在线能证明对方一定会立刻收到消息吗">显示在线能证明对方一定会立刻收到消息吗？</h2>
 <p>一道在线状态设计题中，发帖者使用 WebSocket 和发布订阅，并比较轮询与服务端推送。这份<a href="https://leetcode.com/discuss/post/8329173/">在线状态设计记录</a>是候选人自述，未经雇主核实。下面用本文的场景继续推演。</p>
-<p>连接还在、最后一次心跳很近和设备能及时处理消息，是三个判断。给状态记录租期和设备代次，迟到的旧连接关闭事件只能清理自己的记录。用两台设备交错上线、断网和重连，核对是否错误地把仍在线的联系人标成离线。</p>
-</div><section class="sd-next">
+<p>连接还在、最后一次心跳很近和设备能及时处理消息，是三个判断。为在线状态设有效期，每次连接再用一个新编号，迟到的旧连接关闭事件只能清理自己的记录。用两台设备交错上线、断网和重连，核对是否错误地把仍在线的联系人标成离线。</p>
+<h2 id="interview">面试练习</h2>
+<p class="sd-prompt">试着先口头回答，再展开示范。重点说清依据、取舍和验证方法。两道练习均由本站编写。</p>
+<section class="sd-round" aria-labelledby="round-1">
+<div class="sd-round-label">第一问</div>
+<h3 id="round-1">用户切换网络后，电脑看到了群消息 G83，手机只收到下一条 G84。你会让手机从哪里恢复？</h3>
+<details><summary aria-describedby="round-1"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>我会从手机最后连续保存的位置 G82 恢复。可以先订阅并暂存新推送，再从服务端取 G82 之后的历史。手机把两条路径上的同一消息按编号合并，补齐后才更新本机进度。我还会看断线期间服务端保存了哪些记录，不能拿电脑的确认代替手机的确认。</p></details></section><section class="sd-round" aria-labelledby="round-2">
+<div class="sd-round-label">换个条件</div>
+<h3 id="round-2">如果 G83 是只给管理员看的通知，普通成员岂不是永远补不齐？</h3>
+<details><summary aria-describedby="round-2"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>这说明群的全局编号和设备可见的历史不是同一条序列。历史接口需要按权限过滤并返回下一次读取位置。普通成员可以从服务器给的位置继续，无需猜测缺口的内容。我会分别用管理员和普通成员重连，验证既不漏掉该看的消息，也不泄露受限内容。</p></details></section></div><section class="sd-next">
 <h2 id="practice">把取舍带回画布</h2>
-<p>发送调用返回只表示本地完成了相应操作。连接断开时，最后一条消息可能已到达，也可能只停在某个缓冲区。</p>
+<div class="sd-prediction">
+<p>消息数量没变，五万条保持在线的连接会多占多少内存？</p>
+<div class="sd-condition"><span>无空闲长连接</span>
+<svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg><span>加五万条常驻连接</span></div>
+<details><summary>核对两轮模拟结果 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<div class="sd-measure">主机内存峰值</div>
+<dl><div><dt>原配置</dt><dd>0 MiB</dd></div><div><dt>调整后</dt><dd>3,125 MiB</dd></div></dl>
+<p>这里只给新增的常驻连接算内存。每条按 64 KiB，五万条合计 3,125 MiB。基线的零来自简化模型，真实进程和网络栈本身也需要内存。</p></details></div>
 <div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=socket"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
-<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
-<details><summary>同一个人同时开着手机和电脑。电脑已经收到消息，手机断线后才连回来。服务端应该按谁的进度开始补发？</summary><p>先分清账户已读与设备收到两个目标。给每台设备保留可恢复的接收位置，账户级已读另行合并，补发按消息标识去重。</p></details>
-<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<span>先运行原配置，再点画布上方的“加五万条常驻连接”。</span></div>
+<p class="sd-caption">数值来自本站预设模型。真实部署需要另外压测。公开面经为候选人自述，未经雇主核实。</p>
 <p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
 <div class="sd-related">
 <a href="system-design-cases.html#v1-12"><small>卷一 · 12</small>聊天系统</a>
@@ -77,8 +105,9 @@
 <span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-nearby"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
 <a href="system-design-lab.html?interview=nearby"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
-<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#edge"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>接入与路由</a>
-<a href="design-gateway.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>API 网关限了每秒请求数，为什么导出报表还能挤垮全站？</a></nav>
+<nav class="page-turns" aria-label="继续阅读">
+<a href="system-design-components.html#path-discovery"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 阅读路线 · 6 / 6</small>查找、排序与实时更新</a>
+<a href="design-gateway.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>API 网关怎样为多个后端提供统一入口？</a></nav>
 </main></div>
 <footer class="site-foot"><div class="wrap">
 <a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>

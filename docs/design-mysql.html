@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MySQL 明明只卖一张票，为什么别的座位也在等锁？ · myNotes</title>
-<meta name="description" content="同样是找出一个座位，普通查票、锁住座位和提交售票记录，会走出三条不同的等待路径。先弄清哪一步有权决定归属。">
+<title>MySQL 用表和事务管理订单与座位归属 · myNotes</title>
+<meta name="description" content="MySQL 是把相关数据组织成表的关系数据库。票务系统可以用它记录座位和预订，在多人同时抢票时决定哪次购买能成功。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
-<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
+<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-ebdfff96c3530628.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -26,48 +26,80 @@
 <nav class="rail-end" aria-label="系统设计">
 <a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
 <a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
-<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#第十二排的两位买家">第十二排的两位买家</a><a href="#查一行会不会锁一行">查一行，会不会锁一行</a><a href="#用两个会话检验架构图上的承诺">用两个会话检验架构图上的承诺</a><a href="#三种容量不要混成一个数字">三种容量不要混成一个数字</a><a href="#画布上的两轮对照">画布上的两轮对照</a><a href="#两轮自拟面试追问">两轮自拟面试追问</a><a href="#在事务里先查一次再写两个并发调用会自动合成一个吗">在事务里先查一次再写，两个并发调用会自动合成一个吗？</a><a href="#practice">把取舍带回画布</a></nav></details>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#顾客在网页选中座位票就归他了吗">顾客在网页选中座位，票就归他了吗</a><a href="#第十二排的两位买家">第十二排的两位买家</a><a href="#查一行会不会锁一行">查一行，会不会锁一行</a><a href="#用两个会话检验架构图上的承诺">用两个会话检验架构图上的承诺</a><a href="#三种容量不要混成一个数字">三种容量不要混成一个数字</a><a href="#画布上的两轮对照">画布上的两轮对照</a><a href="#两轮自拟面试追问">两轮自拟面试追问</a><a href="#interview">面试练习</a><a href="#practice">把取舍带回画布</a></nav></details>
 <main id="main" class="reader sd-article">
 <header class="reader-head"><div class="kicker">组件笔记　/　数据库　/　MySQL</div>
-<h1>MySQL 明明只卖一张票，为什么别的座位也在等锁？</h1><p class="subtitle">同样是找出一个座位，普通查票、锁住座位和提交售票记录，会走出三条不同的等待路径。先弄清哪一步有权决定归属。</p>
-<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=mysql,postgres&amp;experiment=mysql&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 PostgreSQL</a>
-<a href="system-design-lab.html?compare=mysql,postgres&amp;experiment=mysql&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<h1>MySQL 用表和事务管理订单与座位归属</h1><p class="subtitle">MySQL 是把相关数据组织成表的关系数据库。票务系统可以用它记录座位和预订，在多人同时抢票时决定哪次购买能成功。</p>
+<div class="sd-actions"><a class="sd-jump" href="#interview">面试自测</a><a href="system-design-lab.html?compare=mysql,postgres&amp;experiment=mysql&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 PostgreSQL</a>
+<a href="system-design-lab.html?compare=mysql,postgres&amp;experiment=mysql&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>选型追问</a>
 <a href="system-design-lab.html?experiment=mysql"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
 <a href="system-design-lab.html?compare=mysql,postgres&amp;experiment=mysql&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
-<div class="prose"><h2 id="第十二排的两位买家">第十二排的两位买家</h2>
-<p>一场演出开始售票。小林打开座位图，看到十二排七号可选。小陈几乎同时也看到了它。两个人点击购买，程序各自查了一次座位状态，结果都是空闲，于是分别写入自己的订单编号。最后座位表里只剩一个编号，为什么客服收到了两份成功回执？</p>
-<p>问题出在成功的定义。如果两次更新都只按座位编号匹配，后到者等前一位写完，仍可以覆盖对方。数据库把两次写入排成先后，应用却没有要求后一次重新检查座位还在不在。先写下要守住的条件，一场演出的一个座位，在同一时刻最多只能归属一份有效预订。</p>
-<p>给每场演出的每个物理座位预建记录，用场次编号和座位编号组成主键。一次占座更新同时匹配这个主键与空闲状态，并把状态改为已保留，写入预订编号。只有更新成功且事务提交后才能确认。后到的更新若不再满足条件，就不能发出第二份成功回执。如果它恰好是同一预订的重试，还要查原预订的结果，不能把所有未更新都解释为别人抢走了票。</p>
+<div class="prose"><h2 id="顾客在网页选中座位票就归他了吗">顾客在网页选中座位，票就归他了吗</h2>
+<p>一场演出的座位图很少变化，直接给网页一份静态文件就能画出来。真正会变的是谁占了哪个座位。两名顾客都在刷新前看到十二排七号空闲，他们的浏览器各有一份旧图，得有一个大家都承认的地方做最后判定。</p>
+<div id="walkthrough" class="sd-walk"><ol type="1">
+<li><strong>票务系统提前建好座位表</strong>场次 S8 的十二排七号对应一行，座位编号 R12-07，状态为空闲，尚未关联任何预订。</li>
+<li><strong>小林提交预订请求</strong>应用为这次操作分配编号 B52，把场次 S8 和座位 R12-07 一起交给 MySQL。</li>
+<li><strong>数据库执行有条件的更新</strong>应用要求只在这行仍空闲时把状态改成已保留并写入 B52，这次恰好改动一行。</li>
+<li><strong>应用保存预订明细并提交</strong>它让座位变更与 B52 的预订明细一起生效，收到数据库提交成功的答复后才通知小林。</li>
+<li><strong>小陈也来预订同一个座位</strong>他用另一个编号请求占座，此时空闲条件已经不成立，应用看到受影响行数为 0，提示他重新选座。</li>
+</ol></div>
+<p>第四步把几项改动包在同一个<strong>事务</strong>里。提交表示让整组改动生效，中途出错时可以回滚，撤销还没提交的改动。表里用来唯一识别一行的字段叫主键。别的场次也有十二排七号，所以这里用场次编号和座位编号共同做主键。只看其中一个，可能对应许多行。</p>
+<p>演出简介晚更新几秒，可以交给 <a href="design-redis.html">Redis</a> 缓存。七号座位的归属却需要有一处能同时判断“仍空闲”和“分给我”。即使缓存里显示空闲，最终也要看这次数据库更新的结果。</p>
+<h2 id="第十二排的两位买家">第十二排的两位买家</h2>
+<p>让两个人再试一次。这次应用先各查一遍，两人都看到空闲，就各自提交一条「把这行的预订编号改成我的」的指令。小陈等小林提交后再写，数据库确实把两次更新分出了先后，第二条指令却仍然满足座位编号条件。最终表里只留一个编号，两个人都收到了成功回执。</p>
+<p>要守住「同一场次一个座位至多归属一份有效预订」，就把空闲条件放在修改座位的动作里。再检查受影响的行数，只有改动了一行并且事务成功提交，才能声称拿到座位。若没改动，还得分辨是别人已占座，还是上次 B52 已经成功、客户端没收到答复又来了一次。</p>
 <h2 id="查一行会不会锁一行">查一行，会不会锁一行</h2>
-<p>以 MySQL 8.4 的 InnoDB 和默认可重复读为例。普通 <code>SELECT</code> 通常是非锁定的一致性读。同一事务里，第一次这样的读取建立快照，之后的普通读取通常继续使用它。另一个会话即便已完成占座，旧快照也可能还显示空闲。<a href="https://dev.mysql.com/doc/refman/8.4/en/innodb-consistent-read.html">一致性读文档</a>说明了快照建立的时机。这里讨论的是行记录上的读写竞争，表结构变更涉及的元数据锁另算。</p>
-<p>如果改成 <code>SELECT ... FOR UPDATE</code>，或直接执行带条件的更新，问题就变成当前要修改哪些记录。根据 <a href="https://dev.mysql.com/doc/refman/8.4/en/innodb-locks-set.html">InnoDB 各类语句的锁定规则</a>，完整唯一键精确命中已存在的记录时，可以只锁找到的索引记录，不锁它前面的空隙。查找不存在的记录、只使用联合唯一索引的一部分、按非唯一范围寻找余票，都不能直接搬用这个结论。</p>
-<p>假设查询要找某一场某一排最靠前的空位。只按场次建索引，即使最终只返回一个座位，也可能经过许多已经卖掉的记录。默认隔离级别下，范围操作还可能锁住记录间的空隙，影响插入。若锁定更新找不到合适的索引，被迫遍历全表，干扰可能更大。反过来，跑一条普通统计查询扫描整张表，常见问题是读盘和挤走热门数据，不能仅凭全表扫描就断言每行都上了排他锁。</p>
+<p><strong>明明只卖一张票，为什么别的座位也在等锁？</strong> 先弄清程序在做哪一种读。下面以 MySQL 8.4 的常用存储引擎 InnoDB、默认的可重复读隔离级别为准。隔离级别决定并发操作之间能看见哪些改动。</p>
+<p>普通 <code>SELECT</code> 通常读一份快照，也就是对当前事务可见的数据版本。<a href="https://dev.mysql.com/doc/refman/8.4/en/innodb-consistent-read.html">一致性读文档</a>说明，同一事务中第一次这样读取会建立快照，之后的同类读取通常继续使用它。小林已经占座并提交，小陈仍在原事务里刷座位图，可能依然看到空闲。这种读取一般不会为了展示结果就锁住座位，阻止别人购买。</p>
+<p>若程序要先检查再修改，可以在事务里用 <code>SELECT ... FOR UPDATE</code> 锁定读取，让其他冲突修改等待。直接做有条件的更新也要找记录、取得相应的锁。数据库用索引来快速定位记录，<strong>实际查找经过哪些索引记录</strong>会影响谁得等待。</p>
+<p>根据 <a href="https://dev.mysql.com/doc/refman/8.4/en/innodb-locks-set.html">InnoDB 的锁定规则</a>，按完整主键精确命中已存在的 S8、R12-07 时，可以锁住找到的索引记录，不必再锁它前面的空隙。若通过另一个唯一索引找座位，取得排他锁时还会去锁对应的主键记录。InnoDB 里存放整行数据的这套主索引叫聚簇索引。即使只改一行，也不能据此承诺底层只加了一把锁。</p>
+<p>改成「找这一排最靠前的空位」，即使最后只返回一个座位，若只有场次索引，仍可能经过许多已售记录。范围内的锁还可能覆盖记录之间的空隙，让插入操作等待。若锁定更新需要扫完整张表，影响会更广。反过来，普通快照读做全表统计，主要代价可能是读盘和挤走热门页，不能因此断言所有行都被锁住。</p>
 <h2 id="用两个会话检验架构图上的承诺">用两个会话检验架构图上的承诺</h2>
-<p>在隔离的测试库准备两场演出，每场多排座位，预先填入不同售出比例。会话甲通过完整主键锁住已存在的七号座位，保持事务未提交。会话乙先改八号，接着尝试改七号。记录哪条语句在等，等谁，甲提交后乙究竟更新了几行。再让甲改用按排寻找可用座位的条件，重复相同试验。</p>
-<p>对比计划时先看访问路径、采用的索引及估计扫描量。在可控测试数据上用 <a href="https://dev.mysql.com/doc/refman/8.4/en/explain.html#explain-analyze">EXPLAIN ANALYZE</a>核对实际行数和循环次数，它会真正执行被分析的语句。再对照 <a href="https://dev.mysql.com/doc/refman/8.4/en/performance-schema-data-lock-waits-table.html">Performance Schema 的锁等待表</a>，把等待方和持有锁的事务串起来。若等待根本没有进入数据库，先检查应用连接池的借出和排队时间。</p>
+<p>在独立测试库准备两场演出，每场多排座位，填入不同比例的已售记录。用两个独立数据库连接。甲按完整主键锁定七号并改成已保留，先不提交。乙在短事务里改八号并提交，再开事务按空闲条件尝试改七号。八号应能完成，七号要等，甲提交后乙的条件更新应影响零行。</p>
+<p>把数据复原，再让甲按排寻找可用座位。重复检查八号这次会不会等。先查数据库选了哪个索引、估计要访问多少行，再在可控环境用 <a href="https://dev.mysql.com/doc/refman/8.4/en/explain.html#explain-analyze">EXPLAIN ANALYZE</a>核对查询真正读了几行、循环几次。这个工具会实际执行被分析的语句。出现等待就用 <a href="https://dev.mysql.com/doc/refman/8.4/en/performance-schema-data-lock-waits-table.html">Performance Schema 的锁等待表</a>找出谁在等谁。若请求还没拿到数据库连接，先看应用连接池。</p>
 <p>要一次买相邻两座，两个事务若按相反顺序逐个加锁，可能互相等住。可按稳定的座位编号顺序申请，缩短事务，并按 <a href="https://dev.mysql.com/doc/refman/8.4/en/innodb-deadlocks-handling.html">InnoDB 的死锁处理建议</a>准备重试整个已回滚的事务。把支付网络调用留在持锁区间里，会把外部系统的尾延迟转成所有争抢者的等待。通常先提交有截止时间的保留，再按预订编号和当前状态完成确认或释放。</p>
 <h2 id="三种容量不要混成一个数字">三种容量不要混成一个数字</h2>
 <p>假设有一百万行，每行有效数据 512 字节，完整扫一遍约 488 MiB。若有效读取带宽为每秒 250 MiB，一次就要约 1.95 秒。每秒 100 次请求里仅有一次这种扫描，也已超过这块独占介质的持续读取能力。这是按每次都要实际读取全部字节的假设估计。若读的是更小的覆盖索引，或数据已经在内存里，应重新测量。</p>
-<p>再看点查。MySQL 8.4 的 <a href="https://dev.mysql.com/doc/refman/8.4/en/innodb-parameters.html#sysvar_innodb_buffer_pool_size">InnoDB 缓冲池默认值</a>为 128 MiB，<a href="https://dev.mysql.com/doc/refman/8.4/en/innodb-parameters.html#sysvar_innodb_page_size">常见默认页大小</a>为 16 KiB。假设反复访问的页合计 512 MiB，分布均匀，且每次只需要一张目标页。用容量比例粗估，约四分之三的点查要额外取页，平均每次约 12 KiB。实际还要考虑索引层级、热点分布和操作系统缓存。</p>
+<p>再看按主键定位一行的点查。InnoDB 把磁盘数据分成一页页，常用页留在内存里的缓冲池。MySQL 8.4 的<a href="https://dev.mysql.com/doc/refman/8.4/en/innodb-parameters.html#sysvar_innodb_buffer_pool_size">缓冲池默认值</a>为 128 MiB，<a href="https://dev.mysql.com/doc/refman/8.4/en/innodb-parameters.html#sysvar_innodb_page_size">常见默认页大小</a>为 16 KiB。</p>
+<p>假设反复访问的页合计 512 MiB，均匀访问，每次只需一张目标页。按容量比例粗估，四分之三的点查要额外取页，平均每次约 12 KiB。实际还要考虑索引层级、热点分布和操作系统缓存。</p>
 <p>最后看同一行的排队。若一条热门汇总记录每次被独占 5 毫秒，这一处理想上界约每秒 200 次更新。把 <a href="https://dev.mysql.com/doc/refman/8.4/en/server-system-variables.html#sysvar_max_connections">默认 151 个连接的上限</a>调大，未必能减少这 5 毫秒。若主要耗时在提交，先确认是否已经计入日志刷盘。<a href="https://dev.mysql.com/doc/refman/8.4/en/innodb-parameters.html#sysvar_innodb_flush_log_at_trx_commit">事务日志配置</a>显示，降低刷盘要求可能在崩溃后丢掉已对外确认的写入。售票系统需要先定义能接受的损失。</p>
 <h2 id="画布上的两轮对照">画布上的两轮对照</h2>
-<p>依次连接 HTTP 请求、自定义服务和 MySQL，平稳等间隔每秒 250 次，持续 10 秒。数据库一个实例、并发 6、变异系数为零，点查 1 毫秒，写入 5 毫秒。点查热数据 512 MiB，缓冲池 128 MiB。扫描行数一百万，每行 512 字节，单实例带宽每秒 250 MiB，实测扫描均值留零。先只做点查，再把扫描比例升至 1%，对照磁盘排队。若改用整次扫描的实测耗时，别再重复加入理论扫描时间。</p>
+<p>依次连接 HTTP 请求、自定义服务和 MySQL，平稳等间隔每秒 250 次，持续 10 秒。数据库一个实例、并发 6、变异系数为零，点查 1 毫秒，写入 5 毫秒。点查热数据 512 MiB，缓冲池 128 MiB。</p>
+<p>扫描行数一百万，每行 512 字节，单实例带宽每秒 250 MiB，实测扫描均值留零。先只做点查，再把扫描比例升至 1%，对照磁盘排队。若改用整次扫描的实测耗时，别再重复加入理论扫描时间。</p>
+<p>这次输入里预计每秒有 2.5 次扫描，每次约读 488 MiB，远超每秒 250 MiB 的带宽。保留随机种子 42，第 10 秒末全点查的数据库等待队列为空，混入扫描后达到了 1,000 条的上限。</p>
 <p>第二组把扫描归零，写入设为 100%。只把「写入中争用同一键」从零改到 100%，观察第 10 秒末未完成数。此时每秒到达 250 次，而同一个键只能做约 200 次，十秒后应有约 500 次尚未完成。</p>
+<p>同一轮模拟中，系统未完成数为 502，其中 495 条还在数据库队列里，其他请求已经开始执行或还在路上。对照只看排队条数和统计整条请求路径，两个数可以同时正确。</p>
 <p>模型用一处共享的串行写入来表现热点，不运行真实 SQL，也没有索引间隙和隔离级别。真正的锁范围要靠前面的双会话实验验证。另一个容易遗漏的判断是哪些读取可转到副本。<a href="https://github.blog/engineering/infrastructure/context-aware-mysql-pools-via-haproxy/">GitHub 的 MySQL 读池实践</a>讨论了如何按复制状态和服务器职责挑选后端。介绍页可以容忍短暂延迟，刚刚提交的预订结果需要从能证明已经看见那次提交的地方读取。</p>
 <h2 id="两轮自拟面试追问">两轮自拟面试追问</h2>
 <p><a href="https://leetcode.com/discuss/post/8441150/jiostar-interview-experience-by-anonymou-n97r/">一份候选人自述</a>提到类似 Ticketmaster 的订票设计，未经雇主核实。<a href="https://www.hellointerview.com/learn/system-design/problem-breakdowns/ticketmaster">Hello Interview 的售票练习</a>采用 PostgreSQL 讲解售票竞争。这里用 MySQL 追问相同的业务约束，具体锁行为以 InnoDB 为准。</p>
-<p><strong>可以给所有可用座位加缓存，让购买完全不查表吗？</strong> 缓存能帮助展示。最终分配依然需要一个能原子决定归属的记录。如果改由另一个服务授予名额，必须说清它如何持久化、故障时谁接管、两边如何核账。</p>
-<p><strong>提交时连接断了，客户端应该重买一次吗？</strong> 原提交结果未知。用原预订编号查状态，必要时用同一编号重试，并让唯一约束和状态转换阻止第二份预订。测试时专门丢弃成功响应，最后对账检查每个座位的有效预订和客户收到的回执。</p>
-<h2 id="在事务里先查一次再写两个并发调用会自动合成一个吗">在事务里先查一次再写，两个并发调用会自动合成一个吗？</h2>
+<p><strong>可以把全部空位放在缓存里，让购买完全不查表吗？</strong> 缓存能帮助展示。最终分配依然需要一个能原子决定归属的记录。若改用另一个服务授予名额，就要解释它如何持久化、故障时谁接管、与订单表怎样核账。</p>
+<p><strong>提交时连接断了，客户端应该再买一次吗？</strong> 原提交结果未知。我会保留 B52，先查询能看到刚才提交的数据库，再决定是否以同一编号重试。测试时专门丢弃成功响应，最后对照每个座位的有效预订和客户收到的回执。</p>
+<h2 id="interview"><span id="在事务里先查一次再写两个并发调用会自动合成一个吗">面试练习</span></h2>
 <p>两个并发请求都查不到相同幂等键怎么办？双方讨论了 MySQL 锁，面试官在复盘时补充了复合唯一索引等解法。这份<a href="https://leetcode.com/discuss/post/8568617/interview-experience-sde-3-backend-java-f109g/">相关面经</a>是候选人自述，未经雇主核实。下面用本文的场景继续推演。</p>
-<p>让两个会话都停在检查完成的一刻，再同时插入。以租户和操作号的组合唯一约束作为最终仲裁，让冲突方取回先提交的业务结果。若相同操作号携带不同金额，应返回明确冲突。若还要驱动外部支付，再为外部调用建立独立的恢复步骤。</p>
-</div><section class="sd-next">
+<p class="sd-prompt">试着先口头回答，再展开示范。重点说清依据、取舍和验证方法。两道练习均由本站编写。</p>
+<section class="sd-round" aria-labelledby="round-1">
+<div class="sd-round-label">第一问</div>
+<h3 id="round-1">手机网络不稳，同一笔 B52 预订同时发到了两台服务器。两边都开事务查过，订单表里都没有它，如何让它们得到同一个结果？</h3>
+<details><summary aria-describedby="round-1"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>我会让客户端重试时带回同一个操作编号，给订单表加上商家和操作编号的组合唯一约束。查不到只能说明这一刻没看见，两边都可以尝试插入，由数据库决定谁先拿到这次操作的处理权。拿到的一方在同一事务里尝试占座、登记结果，再提交。</p>
+<p>另一方遇到唯一性冲突时，先结束旧事务，从能看见结果的连接查询已提交记录。若场次和座位相同就返回原结果，若同一编号这回变成八号，就明确报告请求冲突。我会让两台服务器都停在第一次查完的地方，再同时放行，核对最终只有一份记录。</p></details></section><section class="sd-round" aria-labelledby="round-2">
+<div class="sd-round-label">换个条件</div>
+<h3 id="round-2">现在小林和小陈都想一次买七号、八号两张相邻票，但他们用的是不同预订编号，刚才的唯一约束还能解决竞争吗？</h3>
+<details><summary aria-describedby="round-2"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>两个不同编号都可以成功插入。我要保护的是这两个座位成组归属，所以让所有请求按同一顺序先拿七号再拿八号，两行都满足条件才提交。若八号已售，就回滚这次占座，不能留下半张订单。即使这样也会为其他冲突导致的死锁准备整笔重试。</p>
+<p>我会专门让一位顾客先点八号、另一位先点七号，核对数据库实际取得锁的顺序，再让八号预先被别人占住，检查七号仍然空闲。付款慢时用有期限的保留记录衔接，避免一直占着两把座位锁等外部付款答复。</p></details></section></div><section class="sd-next">
 <h2 id="practice">把取舍带回画布</h2>
-<p>用先查再无条件写来卖最后一张票，两位读者都可能看到空位。增加只读副本或提高连接上限无法替你判定谁买到。</p>
+<div class="sd-prediction">
+<p>每秒 250 个查询，只把其中 1% 改为全表扫描，数据库最多会排多少个请求？</p>
+<div class="sd-condition"><span>全是索引点查</span>
+<svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg><span>1% 全表扫描</span></div>
+<details><summary>核对两轮模拟结果 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<div class="sd-measure">数据库最大排队</div>
+<dl><div><dt>原配置</dt><dd>0 条</dd></div><div><dt>调整后</dt><dd>1,000 条</dd></div></dl>
+<p>大扫描让短查询开始排队。1,000 是配置的队列上限。第二轮 2,500 次请求最后有 1,387 次成功、731 次失败、382 次仍未完成。队列见顶后还要看这三项。</p></details></div>
 <div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=mysql"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
-<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
-<details><summary>表上已经建了索引，更新结果也只有一行，为什么仍会挡住旁边的座位？怎样证明改动真的缩小了锁定范围？</summary><p>看条件能否按完整唯一键命中已有记录，再用两个会话并发更新相邻座位，对照实际锁等待。返回行数无法说明查找经过多少记录。</p></details>
-<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<span>先运行原配置，再点画布上方的“1% 全表扫描”。</span></div>
+<p class="sd-caption">数值来自本站预设模型。真实部署需要另外压测。公开面经为候选人自述，未经雇主核实。</p>
 <p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
 <div class="sd-related">
 <a href="system-design-cases.html#v2-7"><small>卷二 · 07</small>酒店预订</a>
@@ -82,8 +114,9 @@
 <span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-partition"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
 <a href="system-design-lab.html?interview=partition"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
-<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#db"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>数据库</a>
-<a href="design-postgres.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>PostgreSQL 在同一个事务里数出十份文档，怎么列出了十一份？</a></nav>
+<nav class="page-turns" aria-label="继续阅读">
+<a href="system-design-components.html#path-request"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 阅读路线 · 3 / 6</small>从一次下单开始</a>
+<a href="design-redis.html"><small>接着读 · Redis <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>哪些信息可以缓存，哪些决定还要回到数据库？</a></nav>
 </main></div>
 <footer class="site-foot"><div class="wrap">
 <a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>

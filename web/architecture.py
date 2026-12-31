@@ -14,6 +14,7 @@ from .layout import current, library_layout, pathlinks, shell
 from .library import Article
 from .playground import CATEGORIES, read
 from .reader import H2, clean_text, render, toc
+from .reading_paths import PATHS
 
 SOURCES = Path(__file__).resolve().parents[1] / 'architecture'
 CATALOG = re.findall(r"^  add\('([a-z0-9]+)','([a-z]+)','([^']+)'", read('model.js'), re.M)
@@ -24,12 +25,15 @@ GROUPS = dict(zip(('source','edge','app','cache','db','broker','stream','store',
 SYLLABUS = json.loads(read('syllabus.json'))
 PAIRINGS = json.loads(read('pairings.json'))
 EVIDENCE = json.loads(read('interview-evidence.json'))
+OBSERVATIONS = json.loads(read('note-results.json'))
 QUESTIONS = dict(re.findall(r"^  (?:add|task)\('([a-z]+)','([^']+)'",
                            read('interviews.js')+'\n'+read('course.js'), re.M))
 LAB = 'system-design-lab.html'
 BOOK = 'system-design-cases.html'
 INDEX = 'system-design-components.html'
 INTRO = ('intro','contract','design','risk','size','diagnosis','ask','answer')
+PATH_BY_KEY = {key: (ident, title, steps, index)
+               for ident, title, steps in PATHS for index, (key, _) in enumerate(steps)}
 
 
 @lru_cache(maxsize=None)
@@ -103,11 +107,95 @@ def related(key):
 {actions(s["id"])}</div>""" for s in rows[:3])
 
 
+def guided_body(key, html):
+    """Format the first successful interaction and the two interview rounds.
+
+    Pandoc has already rendered the lists, code and links in the Markdown.
+    The published HTML keeps the answers inside native, keyboard-operable
+    details elements, including when scripts or storage are disabled.
+    """
+    for tag in ("journey", "/journey", "oral", "follow", "/oral"):
+        assert html.count(f"<!-- {tag} -->") == 1, (key, tag)
+    intro, path = html.split('<!-- journey -->')
+    steps, rest = path.split('<!-- /journey -->')
+    body, oral = rest.split('<!-- oral -->')
+    assert body.count('<h2 id="interview">') == 1, key
+    first, follow = oral.split('<!-- follow -->')
+    second, tail = follow.split('<!-- /oral -->')
+    assert not tail.strip() and 3 <= steps.count('<li>') <= 5, key
+    assert len(re.findall(r'<li>\s*<strong>', steps)) == steps.count('<li>'), key
+    assert steps.strip().startswith('<ol') and steps.strip().endswith('</ol>'), key
+    steps = steps.replace('<ol>', '<ol role="list">', 1)
+    steps = re.sub(r'(<li><strong>.*?</strong>)[。　 ]*', r'\1', steps)
+    expanded = []
+    for n, (label, section) in enumerate([('第一问', first), ('换个条件', second)], 1):
+        question, markup, answer = section.strip().partition('</p>')
+        assert markup and question.startswith('<p>') and answer.strip().startswith('<p>'), key
+        question = question[3:]
+        assert clean_text(question).endswith('？') and '<h2' not in answer, key
+        expanded.append(f"""<section class="sd-round" aria-labelledby="round-{n}">
+<div class="sd-round-label">{label}</div>
+<h3 id="round-{n}">{question}</h3>
+<details><summary aria-describedby="round-{n}"><span>查看回答示范</span><span>收起回答</span>{icon('chevron')}</summary>
+{answer.strip()}</details></section>""")
+    return f"""{intro.strip()}
+<div id="walkthrough" class="sd-walk">{steps.strip()}</div>
+{body.strip()}
+<p class="sd-prompt">试着先口头回答，再展开示范。重点说清依据、取舍和验证方法。两道练习均由本站编写。</p>
+{''.join(expanded)}"""
+
+
+def path_cards():
+    blocks = []
+    for ident, title, steps in PATHS:
+        rows = ''.join(f"""<li><a href="{post_link(k)}"><b>{escape(TITLES[k])}</b>
+<span>{escape(question)}</span>{icon('arrow')}</a></li>""" for k, question in steps)
+        opened = ' open' if not blocks else ''
+        blocks.append(f"""<details id="path-{ident}" class="sd-path"{opened}>
+<summary><b>{escape(title)}</b><small>{len(steps)} 篇</small>{icon('chevron')}</summary>
+<ol role="list">{rows}</ol></details>""")
+    return f"""<section class="sd-paths" id="paths">
+<h2>第一次读，从一个问题开始</h2>
+<p>会写接口，却没用过这些组件？可以从下单流程里常用的技术读起。每篇借一个独立场景解释一项能力，有些技术可以互相替代。</p>
+{''.join(blocks)}</section>"""
+
+
+def next_note(key, peer):
+    ident, title, steps, index = PATH_BY_KEY[key]
+    if index < len(steps) - 1:
+        k, question = steps[index + 1]
+        link = f'<a href="{post_link(k)}"><small>接着读 · {escape(TITLES[k])} {icon("arrow")}</small>{escape(question)}</a>'
+    else:
+        link = f'<a href="{post_link(peer)}"><small>对照阅读 {icon("arrow")}</small>{escape(article(peer)[0]["title"])}</a>'
+    return f"""<nav class="page-turns" aria-label="继续阅读">
+<a href="{INDEX}#path-{ident}"><small>{icon('back')} 阅读路线 · {index+1} / {len(steps)}</small>{escape(title)}</a>
+{link}</nav>"""
+
+
+def prediction(key):
+    """These are the same two cases executed by tests/study.test.cjs."""
+    row = OBSERVATIONS[key]
+    unit = escape(row['unit'])
+    before, after = row['values']
+    space = '' if unit == '%' else ' '
+    return f"""<div class="sd-prediction">
+<p>{escape(row["question"])}</p>
+<div class="sd-condition"><span>{escape(row["initial"])}</span>
+{icon('arrow')}<span>{escape(row["action"])}</span></div>
+<details><summary>核对两轮模拟结果 {icon('chevron')}</summary>
+<div class="sd-measure">{escape(row['metric'])}</div>
+<dl>{''.join(f'<div><dt>{what}</dt><dd>{n:,}{space}{unit}</dd></div>'
+             for what, n in [('原配置', before), ('调整后', after)])}</dl>
+<p>{escape(row['why'])}</p></details></div>"""
+
+
 def post(key):
     card, note = article(key)
     group = FAMILIES[key]
-    body, _ = render(note,0,0)
-    terms = clean_text(body)
+    body, _ = render(note,0,0,markdown_format="gfm+attributes")
+    body = guided_body(key, body)
+    example = prediction(key)
+    terms = clean_text(body+' '+example)
     heads = H2.findall(body)
     peer = next(b if a==key else a for a,b,*_ in PAIRINGS if key in (a,b))
     assert group == FAMILIES[peer], key
@@ -115,13 +203,13 @@ def post(key):
     demo = f'{LAB}?experiment={key}'
     crumbs = pathlinks(('index.html','笔记库'),('system-design.html','系统设计'),
                        (INDEX,'组件笔记'),('',TITLES[key]))
+    practice = '<a class="sd-jump" href="#interview">面试自测</a>'
     after = f"""<section class="sd-next">
 <h2 id="practice">把取舍带回画布</h2>
-<p>{escape(card['risk'])}</p>
+{example}
 <div class="sd-actions"><a class="sd-run" href="{demo}">{icon('play')}复现实验</a>
-<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
-<details><summary>{escape(card['ask'])}</summary><p>{escape(card['answer'])}</p></details>
-<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<span>先运行原配置，再点画布上方的“{escape(OBSERVATIONS[key]['action'])}”。</span></div>
+<p class="sd-caption">数值来自本站预设模型。真实部署需要另外压测。公开面经为候选人自述，未经雇主核实。</p>
 <p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
 {related(key)}</section>"""
     heads.append(('practice','把取舍带回画布'))
@@ -130,13 +218,12 @@ def post(key):
 <main id="main" class="reader sd-article">
 <header class="reader-head"><div class="kicker">组件笔记　/　{GROUPS[group]}　/　{escape(TITLES[key])}</div>
 <h1>{escape(note.title)}</h1><p class="subtitle">{escape(note.subtitle)}</p>
-<div class="sd-actions"><a class="sd-run" href="{pair}&amp;topic=architect">{icon('network')}对比 {escape(TITLES[peer])}</a>
-<a href="{pair}&amp;topic=oral">{icon('edit')}口述练习</a>
+<div class="sd-actions">{practice}<a href="{pair}&amp;topic=architect">{icon('network')}对比 {escape(TITLES[peer])}</a>
+<a href="{pair}&amp;topic=oral">{icon('edit')}选型追问</a>
 <a href="{demo}">{icon('play')}复现实验</a>
 <a href="{pair}&amp;topic=measure">{icon('labs')}对照试跑</a></div></header>
 <div class="prose">{body}</div>{after}
-<nav class="page-turns" aria-label="继续阅读"><a href="{INDEX}#{group}"><small>{icon('back')}回到目录</small>{GROUPS[group]}</a>
-<a href="{post_link(peer)}"><small>对照阅读 {icon('arrow')}</small>{escape(article(peer)[0]['title'])}</a></nav>
+{next_note(key,peer)}
 </main></div>"""
     page=shell(note.title, content, description=note.subtitle, scope='article-view design-reading')
     entry=[post_link(key),note.title,'组件笔记 · '+GROUPS[group],
@@ -151,6 +238,8 @@ def guide_header(lead, title, desc):
 
 
 def index_page():
+    assert PATH_BY_KEY.keys() == TITLES.keys() and sum(len(s) for _, _, s in PATHS)==len(TITLES)
+    assert OBSERVATIONS.keys() == TITLES.keys()
     tabs=''.join(f'<a href="#{k}">{label}</a>' for k,label in GROUPS.items())
     blocks=[]
     for group,label_ in GROUPS.items():
@@ -166,10 +255,13 @@ def index_page():
         blocks.append(f'<section class="sd-section" id="{group}"><h2>{label_} <small>{len(rows)} 篇</small></h2>'
                       f'<div class="sd-posts">{"".join(rows)}</div></section>')
     title='系统设计组件笔记'
-    intro='从一个具体故障或业务问题出发，学会解释接口承诺、容量和恢复路径。每篇附工程资料、追问和动手实验。'
+    intro='先跟着一条数据看懂组件做什么，再动手改参数、推演故障。文末有两轮面试练习，可以先答再核对。'
     content=f"""{guide_header(f'架构选型　/　{len(TITLES)} 篇',title,intro)}
-<div class="sd-actions"><a class="sd-run" href="{LAB}">{icon('network')}打开实验室</a>
+<div class="sd-actions"><a class="sd-run" href="#components">{icon('list')}按组件查找</a>
+<a href="{LAB}">{icon('network')}打开实验室</a>
 <a href="{BOOK}">{icon('book')}两卷案例导读</a></div>
+{path_cards()}
+<h2 id="components">按组件查找</h2>
 <nav aria-label="组件分类" class="sd-jumps">{tabs}</nav>
 <p class="sd-caption">按页面顶部的搜索可查全文。文中的公开面经为发帖者自述，不代表雇主确认。练习中的追问、负载与答案由本站编写。</p>
 {''.join(blocks)}"""
@@ -226,7 +318,7 @@ def publish(pages,search):
     assert {k for s in SYLLABUS for k in (s['id'],s.get('extra')) if k} == QUESTIONS.keys()
     pages[INDEX] = index_page()
     pages[BOOK] = case_guide()
-    search.extend([[INDEX,'系统设计组件笔记','系统设计 · 38 篇','组件 选型 容量估算 故障 面经 架构师'],
+    search.extend([[INDEX,'系统设计组件笔记','系统设计 · 38 篇','组件 入门 阅读路线 选型 容量估算 故障 面经 架构师 '+' '.join(name for _,name,_ in PATHS)],
                    [BOOK,'系统设计面试案例','系统设计 · 两卷导读','System Design Interview Alex Xu ByteByteGo 训练 练习']])
     for c in SYLLABUS:
         terms = [c['text'],c['ask'],c['answer'],c['architecture'],c['verify'],*(TITLES[t] for t in c['parts'])]

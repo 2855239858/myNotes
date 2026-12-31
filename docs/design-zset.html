@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>用 Redis 有序集合做排行榜，重试和同分怎么算 · myNotes</title>
-<meta name="description" content="玩家明明只赢了一场，重试后却加了两次分。先拆开结算事实、榜单投影和展示规则，再决定如何更新全服名次。">
+<title>Redis 有序集合怎样维护实时排行榜？ · myNotes</title>
+<meta name="description" content="有序集合是 Redis 的一种数据结构，也叫 Sorted Set 或 ZSET。每个成员有一个分数，集合按分数保持顺序。它适合频繁改分、查看前几名或查自己的位置。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
-<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
+<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-ebdfff96c3530628.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -26,32 +26,42 @@
 <nav class="rail-end" aria-label="系统设计">
 <a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
 <a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
-<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#三个人都是一百分第三个算第几">三个人都是一百分，第三个算第几</a><a href="#队列重放后分数会不会倒退">队列重放后，分数会不会倒退</a><a href="#多开十个节点能不能分摊全服榜">多开十个节点能不能分摊全服榜</a><a href="#一段大范围读取怎样阻塞结算">一段大范围读取怎样阻塞结算</a><a href="#面试最后讲出一条纠错路径">面试最后讲出一条纠错路径</a><a href="#practice">把取舍带回画布</a></nav></details>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#给三名玩家排一次名">给三名玩家排一次名</a><a href="#三个人都是一百分第三个算第几">三个人都是一百分，第三个算第几</a><a href="#队列重放后分数会不会倒退">队列重放后，分数会不会倒退</a><a href="#多开十个节点能不能分摊全服榜">多开十个节点能不能分摊全服榜</a><a href="#一段大范围读取怎样阻塞结算">一段大范围读取怎样阻塞结算</a><a href="#面试最后讲出一条纠错路径">面试最后讲出一条纠错路径</a><a href="#interview">面试练习</a><a href="#practice">把取舍带回画布</a></nav></details>
 <main id="main" class="reader sd-article">
 <header class="reader-head"><div class="kicker">组件笔记　/　检索与分析　/　Redis 有序集合</div>
-<h1>用 Redis 有序集合做排行榜，重试和同分怎么算</h1><p class="subtitle">玩家明明只赢了一场，重试后却加了两次分。先拆开结算事实、榜单投影和展示规则，再决定如何更新全服名次。</p>
-<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=zset,elastic&amp;experiment=zset&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 Elasticsearch</a>
-<a href="system-design-lab.html?compare=zset,elastic&amp;experiment=zset&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<h1>Redis 有序集合怎样维护实时排行榜？</h1><p class="subtitle">有序集合是 Redis 的一种数据结构，也叫 Sorted Set 或 ZSET。每个成员有一个分数，集合按分数保持顺序。它适合频繁改分、查看前几名或查自己的位置。</p>
+<div class="sd-actions"><a class="sd-jump" href="#interview">面试自测</a><a href="system-design-lab.html?compare=zset,elastic&amp;experiment=zset&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 Elasticsearch</a>
+<a href="system-design-lab.html?compare=zset,elastic&amp;experiment=zset&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>选型追问</a>
 <a href="system-design-lab.html?experiment=zset"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
 <a href="system-design-lab.html?compare=zset,elastic&amp;experiment=zset&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
-<div class="prose"><h2 id="三个人都是一百分第三个算第几">三个人都是一百分，第三个算第几</h2>
+<div class="prose"><h2 id="给三名玩家排一次名">给三名玩家排一次名</h2>
+<p>用普通字典保存 <code>玩家 → 分数</code>，查某个人很方便。要频繁展示全服前十名，每次把所有分数读出来再排序，工作就大了。可以让 <a href="design-redis.html">Redis</a> 在每次修改分数时把顺序也维护好。</p>
+<div id="walkthrough" class="sd-walk"><ol type="1">
+<li><strong>建一张榜</strong>把榜单取名 <code>season:42</code>。这个名字是一个 Redis 键，键里面装着许多成员。在空榜执行 <code>ZADD season:42 120 alice 80 bob 90 chen</code>，给三个人设置初始分数。这里成员名统一用小写。</li>
+<li><strong>更新一个成员</strong>Bob 结算后变成 105 分。用 <code>ZADD season:42 105 bob</code> 写入新总分。成员名相同会更新旧成员，榜上仍是三个人。</li>
+<li><strong>读出前两人</strong>分数从高到低看，现在是 Alice、Bob、Chen。从 Redis 6.2 起，<code>ZRANGE season:42 0 1 REV</code> 表示倒序读取位置 0 到 1，得到前两人。</li>
+<li><strong>查自己的位置</strong><code>ZREVRANK season:42 bob</code> 得到 1。位置从零开始，在普通按位置编号的界面上会显示第二名。</li>
+</ol></div>
+<p>这个结构替我们解决了按分数排序的问题。谁有权改分、同一局能否重复结算、同分能否都拿奖励，仍然是产品和业务代码要回答的。下面给五人的练习另开一张空榜 <code>season:43</code>。</p>
+<h2 id="三个人都是一百分第三个算第几">三个人都是一百分，第三个算第几</h2>
 <p>假设榜单依次有 120 分、一百分、一百分、一百分和 90 分。按位置编号，90 分排第五。并列名次采用竞赛排名时，前面三人并列第二，90 分依旧第五。若只数不同的分数档，90 分变成第三。三种定义都可以合理，奖励发放必须选定一种。</p>
 <p>Redis 有序集合把一个成员和一个数值分数关联起来。同一分数下按成员字节的字典顺序排列，倒序读取也会反转这个次序。把玩家编号存成十进制字符串时，字符顺序甚至可能和数字大小不一致。若产品要求先到该分数的人优先，还得单独维护可比较且稳定的先后顺序。</p>
-<pre class="text"><code>ZADD season:42 120 alice 100 bob 100 chen 100 dana 90 ellie
-ZRANGE season:42 0 2 REV WITHSCORES
-ZREVRANK season:42 bob
-ZCOUNT season:42 (100 +inf</code></pre>
-<p><a href="https://redis.io/docs/latest/commands/zrange/">ZRANGE 的下标</a>从零开始，末尾包含在内。第二行只返回前三个位置，可能在一组并列分数中间截断。第三行得到 Bob 在倒序中的零基位置。第四行数严格高于一百分的人，加一就是竞赛排名。读取个人分数和统计高分人数之间若发生更新，还要说明允许怎样的时间偏差。</p>
+<pre class="text"><code>ZADD season:43 120 alice 100 bob 100 chen 100 dana 90 ellie
+ZRANGE season:43 0 2 REV WITHSCORES
+ZREVRANK season:43 bob
+ZCOUNT season:43 (100 +inf</code></pre>
+<p><a href="https://redis.io/docs/latest/commands/zrange/">ZRANGE 的下标</a>从零开始，末尾包含在内。第二行按倒序返回 <code>alice 120、dana 100、chen 100</code>。Bob 同样是 100 分，却没有出现在前三个位置里。</p>
+<p>第三行得到 <code>3</code>，Bob 按位置排第四。第四行里的左括号表示不含 100，严格高于 100 分的只有一人，按竞赛规则 Bob 就是并列第二。读取个人分数和统计高分人数之间若发生更新，还要说明允许怎样的时间偏差。</p>
 <h2 id="队列重放后分数会不会倒退">队列重放后，分数会不会倒退</h2>
 <p>一场对局把玩家分数从 80 改为 90。消费者完成榜单更新，尚未确认消息就崩溃。恢复后再执行一次加十分，分数变成 100。对同一个事件反复执行加法会改变结果。</p>
 <p>改用 <a href="https://redis.io/docs/latest/commands/zadd/">ZADD</a> 写入赛后分数 90，重放同一条消息时更容易保持结果。接着再来一场，玩家升到 105。第一场的旧消息此刻才到达，又可能把人改回 90。只允许分数增加可以保护历史最高分榜，但真实竞技积分还会因输掉比赛下降。</p>
-<p>一种设计是在结算事务中保存唯一对局标识、玩家赛后分数和递增版本。榜单更新器在同一个原子步骤里比较已应用版本并写入分数与版本。跨键操作若部署到 Redis Cluster，需要满足<a href="https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/">哈希槽约束</a>。同槽方便原子更新，也把这一组键的负载集中到同一处。保留账本才能在故障后重新投影和核对。</p>
+<p>一种设计是在结算事务中保存唯一对局标识、玩家赛后分数和递增版本。榜单更新器在同一个原子步骤里比较已应用版本并写入分数与版本。跨键操作若部署到 Redis Cluster，就要把相关键放在同一个负责这组数据的分区里，满足<a href="https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/">哈希槽约束</a>。同槽方便原子更新，也把这一组键的负载集中到同一处。保留账本才能在故障后按结算结果重建榜单并逐个核对。</p>
 <h2 id="多开十个节点能不能分摊全服榜">多开十个节点能不能分摊全服榜</h2>
 <p>单个有序集合是一个键。往集群里加入机器可以迁移它，却不会让十个主节点同时分别更新这个键的一部分。<a href="https://aws.amazon.com/blogs/database/building-a-real-time-gaming-leaderboard-with-amazon-elasticache-for-redis/">AWS 的实时游戏排行榜案例</a>可以作为理解榜单访问方式的起点。扩展时先区分全服榜、好友榜和分区榜分别需要多新。</p>
 <p>若每个玩家只属于一个区，所有分区使用同一个全序和一致的快照时刻，想要全服前十可以先取每区前十再合并。一个人若连本区前十都进不了，全球已有至少十人排在他前面。若奖励规则要求第十名同分者全部入选，还要根据边界分数再补查。查询任意个人的全球位置也不能只靠每区前十。</p>
 <h2 id="一段大范围读取怎样阻塞结算">一段大范围读取怎样阻塞结算</h2>
 <p>打开“实时游戏排行榜”示例。把每榜成员从十万调到五百万，平均每人 128 字节，单榜成员预算从约 12.2 MiB 升到 610.4 MiB。这个系数可以用 <a href="https://redis.io/docs/latest/commands/memory-usage/">MEMORY USAGE</a> 对代表性键多次采样，用增量除以新增人数。别忘了另外记录复制、碎片与重建期间的峰值。</p>
-<p>在自由实验里保持五百万成员和同一批尖峰输入，改有序集合命令，观察串行入口。这里用一次查找或返回一微秒作演示，查找步数按向上取整的二进制对数近似。</p>
+<p>在自由实验里保持五百万成员和同一批尖峰输入，改有序集合命令，观察同一节点依次执行这些命令时，后面的请求要等多久。这里用一次查找或返回一微秒作演示，查找步数按向上取整的二进制对数近似。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
@@ -82,21 +92,38 @@ ZCOUNT season:42 (100 +inf</code></pre>
 <h2 id="面试最后讲出一条纠错路径">面试最后讲出一条纠错路径</h2>
 <p><a href="https://leetcode.com/discuss/post/7620235/">一份在线国际象棋设计面经</a>讨论了全球和本地榜单，候选人提到了 Elo 评分与 Redis 有序集合。可以把问题再往前推进一步。结算后半小时发现一批作弊对局，要怎样撤销排名？</p>
 <p>先在权威记录上按规则冲正，产生新版本并重新计算相关玩家。用新榜单核对边界名次，完成后再切换读取。若奖品已经发放，补偿也要有独立的业务记录。一张界面上看起来排序正确的榜单，无法替团队决定应当怎样处理这些后果。</p>
-</div><section class="sd-next">
+<h2 id="interview">面试练习</h2>
+<p class="sd-prompt">试着先口头回答，再展开示范。重点说清依据、取舍和验证方法。两道练习均由本站编写。</p>
+<section class="sd-round" aria-labelledby="round-1">
+<div class="sd-round-label">第一问</div>
+<h3 id="round-1">结算消息可能重复，也可能乱序。用一次原子加分能解决吗？</h3>
+<details><summary aria-describedby="round-1"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>一次加分不会被另一条命令从中间打断，但同一条消息执行两次仍会加两次。我会先用唯一对局号在结算记录里去重，再发布玩家总分和递增的结算版本。更新榜单时把判断版本和写入放在一起，只接收更新的版本。旧消息重放也不会让总分倒退。</p></details></section><section class="sd-round" aria-labelledby="round-2">
+<div class="sd-round-label">换个条件</div>
+<h3 id="round-2">有人输了一局，分数真的应该下降。只保留更高的分数会怎样？</h3>
+<details><summary aria-describedby="round-2"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>这会把当前积分榜变成历史最高分榜。我会构造一个例子，先得到版本 8 的 105 分，再得到版本 9 的 95 分，最后重放版本 8。最终应保留版本 9 的 95 分。如果再遇到同分，我会按产品约定验证显示位置和获奖资格。</p></details></section></div><section class="sd-next">
 <h2 id="practice">把取舍带回画布</h2>
-<p>相同分数按成员字节排列。重复增量会多算，旧的绝对值又可能覆盖新结果。事件去重和版本顺序都要处理。</p>
+<div class="sd-prediction">
+<p>榜单从十万名玩家扩大到五百万名。每人按 128 字节估，每个实例要多留多少内存？</p>
+<div class="sd-condition"><span>10 万名玩家</span>
+<svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg><span>增到 500 万名玩家</span></div>
+<details><summary>核对两轮模拟结果 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<div class="sd-measure">每实例静态内存预算</div>
+<dl><div><dt>原配置</dt><dd>12.2 MiB</dd></div><div><dt>调整后</dt><dd>610.4 MiB</dd></div></dl>
+<p>按每人 128 字节，人数增加五十倍，成员占用也增加五十倍。单次改分并不需要重新遍历五百万人。还要分别衡量查前十和一次取一万名的耗时。</p></details></div>
 <div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=zset"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
-<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
-<details><summary>已经改成 ZADD 写绝对分数，为什么玩家刚赢完又掉回昨天的分数？</summary><p>一条延迟到达的旧结算可能最后执行。将版本比较与写入放在同一原子操作内，保留可回放的结算记录来校正和重建。</p></details>
-<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<span>先运行原配置，再点画布上方的“增到 500 万名玩家”。</span></div>
+<p class="sd-caption">数值来自本站预设模型。真实部署需要另外压测。公开面经为候选人自述，未经雇主核实。</p>
 <p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
 <div class="sd-related">
 <a href="system-design-cases.html#v2-10"><small>卷二 · 10</small>实时游戏排行榜</a>
 <span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-board"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
 <a href="system-design-lab.html?interview=board"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
-<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#search"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>检索与分析</a>
-<a href="design-elastic.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>Elasticsearch 写入成功了，为什么还搜不到</a></nav>
+<nav class="page-turns" aria-label="继续阅读">
+<a href="system-design-components.html#path-discovery"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 阅读路线 · 5 / 6</small>查找、排序与实时更新</a>
+<a href="design-socket.html"><small>接着读 · WebSocket <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>怎样把消息推给在线用户，断线后怎样补回？</a></nav>
 </main></div>
 <footer class="site-foot"><div class="wrap">
 <a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>

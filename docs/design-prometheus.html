@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Prometheus 为什么会被一个新标签撑满 · myNotes</title>
-<meta name="description" content="订单量没涨，监控主机先没了空间。把一条请求、一个样本和一条时间序列分开计算，就能解释这次容量变化。">
+<title>Prometheus 怎样发现接口正在出故障？ · myNotes</title>
+<meta name="description" content="Prometheus 是监控和告警系统。应用把运行情况表示成数字，Prometheus 定期采集并按时间保存这些数字。开发者可以查看变化趋势，也可以制定规则，在故障持续时发出告警。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
-<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
+<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-ebdfff96c3530628.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -26,19 +26,29 @@
 <nav class="rail-end" aria-label="系统设计">
 <a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
 <a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
-<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#一行指标怎样变成几十万条序列">一行指标怎样变成几十万条序列</a><a href="#两笔容量账要分开算">两笔容量账要分开算</a><a href="#新的-pod-出现以后谁去看它">新的 Pod 出现以后，谁去看它</a><a href="#从第一个坏样本到值班人员接到通知">从第一个坏样本到值班人员接到通知</a><a href="#复现一个吞吐正常却装不下历史数据的方案">复现一个吞吐正常却装不下历史数据的方案</a><a href="#practice">把取舍带回画布</a></nav></details>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#跟着订单接口上的一个计数器走">跟着订单接口上的一个计数器走</a><a href="#一行指标怎样变成几十万条序列">一行指标怎样变成几十万条序列</a><a href="#两笔容量账要分开算">两笔容量账要分开算</a><a href="#新的-pod-出现以后谁去看它">新的 Pod 出现以后，谁去看它</a><a href="#从第一个坏样本到值班人员接到通知">从第一个坏样本到值班人员接到通知</a><a href="#复现一个吞吐正常却装不下历史数据的方案">复现一个吞吐正常却装不下历史数据的方案</a><a href="#interview">面试练习</a><a href="#practice">把取舍带回画布</a></nav></details>
 <main id="main" class="reader sd-article">
 <header class="reader-head"><div class="kicker">组件笔记　/　检索与分析　/　Prometheus</div>
-<h1>Prometheus 为什么会被一个新标签撑满</h1><p class="subtitle">订单量没涨，监控主机先没了空间。把一条请求、一个样本和一条时间序列分开计算，就能解释这次容量变化。</p>
-<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=prometheus,click&amp;experiment=prometheus&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 ClickHouse</a>
-<a href="system-design-lab.html?compare=prometheus,click&amp;experiment=prometheus&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<h1>Prometheus 怎样发现接口正在出故障？</h1><p class="subtitle">Prometheus 是监控和告警系统。应用把运行情况表示成数字，Prometheus 定期采集并按时间保存这些数字。开发者可以查看变化趋势，也可以制定规则，在故障持续时发出告警。</p>
+<div class="sd-actions"><a class="sd-jump" href="#interview">面试自测</a><a href="system-design-lab.html?compare=prometheus,click&amp;experiment=prometheus&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 ClickHouse</a>
+<a href="system-design-lab.html?compare=prometheus,click&amp;experiment=prometheus&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>选型追问</a>
 <a href="system-design-lab.html?experiment=prometheus"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
 <a href="system-design-lab.html?compare=prometheus,click&amp;experiment=prometheus&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
-<div class="prose"><h2 id="一行指标怎样变成几十万条序列">一行指标怎样变成几十万条序列</h2>
-<p>设想一个支付接口，给每次完成的请求累加一次计数。指标名相同，标签不同，就会产生不同时间序列。同一个组合每十五秒被抓取一次，则持续向已有序列追加点。</p>
+<div class="prose"><h2 id="跟着订单接口上的一个计数器走">跟着订单接口上的一个计数器走</h2>
+<p>你想知道过去五分钟订单接口有没有开始大量报错。每次翻几百万行请求日志很费劲。可以让程序在处理请求时顺手计数，把成功与失败分开记。先看一个实例。</p>
+<div id="walkthrough" class="sd-walk"><ol type="1">
+<li><strong>应用更新数字</strong>一个记录服务端错误的计数器原来是 42，又有一次请求返回 500，应用把它加成 43。计数器通常只增不减，进程重启时可能归零。</li>
+<li><strong>采集端定时来读</strong>应用可以在 <code>/metrics</code> 暴露当前数字。Prometheus 每隔一段时间来取一次，称为抓取。这里假设相邻两次采到 42 和 43，每个带时间的读数就是一个样本。</li>
+<li><strong>把相关读数放在一起</strong>指标名加上路由、状态码、实例等整套标签，确定一条时间序列。<a href="https://prometheus.io/docs/concepts/jobs_instances/">实例标签</a>通常由采集端附上。42 和 43 可以是同一条线上的两个点。换成 200 状态码就是另一条线。</li>
+<li><strong>用一段时间判断异常</strong>用查询语言 PromQL 的 <a href="https://prometheus.io/docs/prometheus/latest/querying/functions/#rate"><code>rate</code></a> 估计每秒新增量。先对各计数器算速率，再汇总，能分别处理各实例的重启。用错误速率除以总请求速率，就能在有流量时观察错误占比。</li>
+</ol></div>
+<p>手算一次。假设没有重启，所有请求的累计数从 100 增到 120，错误累计数从 42 增到 43。这一段新来的 20 次请求里有一次错误，错误率就是 <code>1 ÷ 20 = 5%</code>。直接用 <code>43 ÷ 120</code> 算到的是启动以来的累计比例。</p>
+<p>如果两次抓取之间发生了十次错误，计数器可以记下增长量，却不会还原十笔订单各自的请求参数和发生时刻。排查某一笔订单仍要回到日志或调用追踪。若要按订单编号追查几次状态变化，可以先保留逐笔的<a href="design-event.html">业务事件</a>。可对照 <a href="https://prometheus.io/docs/concepts/data_model/">Prometheus 数据模型</a> 复习样本和标签。</p>
+<h2 id="一行指标怎样变成几十万条序列">一行指标怎样变成几十万条序列</h2>
+<p>下面是应用暴露的一行读数。它告诉我们，按订单编号查询的 GET 接口已经累计返回 4,231 次成功。花括号内的 <code>route</code> 用模板表示，订单 17 和 18 都对同一项计数。</p>
 <pre class="text"><code>http_requests_total{route=&quot;/orders/{id}&quot;,method=&quot;GET&quot;,status=&quot;200&quot;} 4231</code></pre>
 <p>若有 50 个路由模板、4 种方法、5 个状态值、30 个实例，并且每种组合都出现，这一个计数器最多形成 30,000 条这样的序列。把路由换成实际订单路径后，同一个接口可能每天都引入几百万个新值。即便请求总数完全没变，样本背后的索引结构也会改变。</p>
-<p><a href="https://www.robustperception.io/cardinality-is-key/">Robust Perception 的基数分析</a>建议从各标签可能的取值及其组合入手。算乘积给出的是一种上界，生产中应查看实际出现的组合，还要检查实例轮换造成的序列更替。请求级详情保留在有访问控制的日志和追踪里，聚合指标只保留支持运维决策的维度。</p>
+<p>不同标签组合的数量常叫基数（cardinality）。<a href="https://www.robustperception.io/cardinality-is-key/">Robust Perception 的基数分析</a>建议从各标签可能的取值及其组合入手。算乘积给出的是一种上界，生产中应查看实际出现的组合，还要检查实例轮换造成的序列更替。请求级详情保留在有访问控制的日志和追踪里，聚合指标只保留支持运维决策的维度。</p>
 <h2 id="两笔容量账要分开算">两笔容量账要分开算</h2>
 <p>假设每十五秒抓取一次，持续保留十五天，期间活跃序列相对稳定。先按每个样本压缩后两个字节做教学预算。Prometheus 的<a href="https://prometheus.io/docs/prometheus/latest/storage/">本地存储说明</a>给出平均约一到两个字节的粗估，并说明了保留策略及预写日志。实际大小还会受数据变化和存储结构影响。</p>
 <div class="scroll"><table>
@@ -65,33 +75,51 @@
 </tr>
 </tbody>
 </table></div>
-<p>右栏的三 KiB 是本次假设。在隔离环境逐批增加具有代表性的序列，保持查询负载稳定，记录进程内存、Head 序列数及垃圾回收前后的差值，才能得到更合适的系数。还要为查询临时分配、块压缩、索引、WAL 和进程重启时的回放留空间。</p>
+<p>右栏的三 KiB 是本次假设。在隔离环境逐批增加具有代表性的序列，保持查询负载稳定，记录进程内存、最近仍在写入的数据区（Head）里有多少条序列及垃圾回收前后的差值，才能得到更合适的系数。还要为查询临时分配、块压缩、索引、记录近期写入以便崩溃恢复的预写日志（WAL）和进程重启时的回放留空间。</p>
 <p>把保留期从十五天缩到五天，可以让稳定状态的历史数据下降约三分之二。活跃标签没有消失，内存压力可能仍在。反过来，缩掉维度会失去相应的定位能力。删除区域标签之前要先确认值班团队能否判断故障只发生在某个区域。</p>
 <h2 id="新的-pod-出现以后谁去看它">新的 Pod 出现以后，谁去看它</h2>
-<p>在 Kubernetes 中可以配置<a href="https://prometheus.io/docs/prometheus/latest/configuration/configuration/#kubernetes_sd_config">服务发现与重标记</a>，发现候选目标，再按命名空间、端口和预期用途筛选。线上排查要逐层追问。目标有没有被发现？是否被重标记规则丢弃？地址能否访问？返回的数据里有没有所需的指标？</p>
-<p>抓取已知目标失败可以从 <code>up</code> 看出端倪。但某个目标从发现结果彻底消失后，查询可能只剩其他正常实例。此时还要核对期望副本数、实际抓取数量和关键序列缺失。用独立的外部探针从用户入口走一次，可以防止只在同一个监控故障域内互相证明健康。</p>
+<p>在 Kubernetes 中，一个运行应用的 Pod 可能随时被替换，地址也会变。可以配置<a href="https://prometheus.io/docs/prometheus/latest/configuration/configuration/#kubernetes_sd_config">服务发现与重标记</a>，发现候选目标，再按命名空间、端口和预期用途筛选。线上排查要逐层追问。目标有没有被发现？是否被重标记规则丢弃？地址能否访问？返回的数据里有没有所需的指标？</p>
+<p>已知目标这次抓取成功，<code>up</code> 记为 1，失败则记为 0。一次成功抓取只能说明采集通路可用，订单接口仍可能在报错。但某个目标从发现结果彻底消失后，查询可能只剩其他正常实例。此时还要核对期望副本数、实际抓取数量和关键序列缺失。用独立的外部探针从用户入口走一次，可以防止只在同一个监控故障域内互相证明健康。</p>
 <h2 id="从第一个坏样本到值班人员接到通知">从第一个坏样本到值班人员接到通知</h2>
 <p>假设抓取每十五秒一次，规则每三十秒评估一次，告警要求条件持续两分钟。一次故障恰好错过抓取，随后又错过评估，进入等待状态前可能多花接近四十五秒。根据<a href="https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/">告警规则的状态转换</a>，同一个标签组合需要继续满足条件，才会进入触发状态。</p>
-<p>若表达式本身还在看五分钟的错误比例，跨过阈值另需时间。后面还有 Alertmanager 分组、抑制和外部通知延迟。给团队承诺两分钟内收到电话前，应该把这些阶段一次走完，并刻意让通知链路失效，观察谁能发现。</p>
+<p>若表达式本身还在看五分钟的错误比例，跨过阈值另需时间。告警触发后，还可以交给 Alertmanager 把相关通知合并、在大范围故障时抑制重复告警，再通过外部服务发送。给团队承诺两分钟内收到电话前，应该把这些阶段一次走完，并刻意让通知链路失效，观察谁能发现。</p>
 <h2 id="复现一个吞吐正常却装不下历史数据的方案">复现一个吞吐正常却装不下历史数据的方案</h2>
-<p>打开“服务监控与告警”示例。保留 320 GiB 磁盘，先把监控采集的活跃序列从十五万提高到一百五十万。两轮都完成 1,535 个请求，P95 约 4.7 毫秒。入口定义的是本次传入的样本批次，历史容量参数不会偷偷生成十倍新请求。</p>
+<p>打开“服务监控与告警”示例。保留 320 GiB 磁盘，先把监控采集的活跃序列从十五万提高到一百五十万。两轮都完成 1,535 个请求，P95 约 4.7 毫秒，也就是约 95% 的成功请求在这段时间内完成。</p>
+<p>为什么时间几乎没变？入口定义的是传入的样本批次。调高活跃序列数会改变容量估算，入口的批次数仍然相同。</p>
 <p>保持一百五十万条序列，单独把监控主机的磁盘容量改成 100 GiB。查看主机的存储诊断。练习按保留期已经装满来检查启动条件，这时预算超过可用空间，主机无法按这个配置运行。实际系统从空盘开始会逐渐增长，还可能提前触发保留策略。</p>
 <p><a href="https://leetcode.com/discuss/post/6023577/dream11-sde-2-interview-experience-offer/">一份监控告警设计面经</a>提到容量、时序数据和新 Pod 的发现。延伸练习可以加一个约束，保证发现故障的时间不变，同时把磁盘减半。先选择保留期、标签和分层存储，再给出验证计划。只把抓取周期翻倍，必须说明会牺牲哪些短暂故障的可见性。</p>
-</div><section class="sd-next">
+<h2 id="interview">面试练习</h2>
+<p class="sd-prompt">试着先口头回答，再展开示范。重点说清依据、取舍和验证方法。两道练习均由本站编写。</p>
+<section class="sd-round" aria-labelledby="round-1">
+<div class="sd-round-label">第一问</div>
+<h3 id="round-1">为了方便排障，能把每笔订单的编号加到指标标签里吗？</h3>
+<details><summary aria-describedby="round-1"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>我先问要回答的是错误率有没有上升，还是某一笔为什么失败。前者按路由模板、状态类别和区域分组就能看。把订单号放进去后，每个新订单都可能新建序列，即便每秒请求数没变，索引和内存开销也会增加。具体订单我会放进受控的日志和追踪，再按故障时段去查。</p></details></section><section class="sd-round" aria-labelledby="round-2">
+<div class="sd-round-label">换个条件</div>
+<h3 id="round-2">监控图上没有失败的实例，用户却说服务不可用。有哪些解释？</h3>
+<details><summary aria-describedby="round-2"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>我会让外部探针走一次真实请求，再看预期实例数、发现的目标数和抓取成功数。实例若从发现列表里消失，查询可能只显示幸存者。即便所有目标都能抓取，也要看业务错误率。最后我会分别演练采不到指标、业务请求失败、通知发不出去这三种故障。</p></details></section></div><section class="sd-next">
 <h2 id="practice">把取舍带回画布</h2>
-<p>高基数会抬高活跃序列和长期块开销。目标从发现列表消失后，缺少错误样本也可能暂时让告警安静下来。</p>
+<div class="sd-prediction">
+<p>采集间隔和保留天数都不变，活跃序列增加十倍，存样本的磁盘得留多大？</p>
+<div class="sd-condition"><span>15 万条活跃序列</span>
+<svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg><span>增到 150 万条序列</span></div>
+<details><summary>核对两轮模拟结果 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<div class="sd-measure">每实例存储预算</div>
+<dl><div><dt>原配置</dt><dd>24.1 GiB</dd></div><div><dt>调整后</dt><dd>241.4 GiB</dd></div></dl>
+<p>采集间隔和保留期没变，序列变成十倍就要多存十倍样本。两轮入口请求数仍相同，监控磁盘却可能先于应用耗尽。</p></details></div>
 <div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=prometheus"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
-<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
-<details><summary>为什么把采集周期从十五秒改成一分钟，内存仍可能很高？</summary><p>同一批序列仍然活跃，标签和每条序列的元数据没有相应减少。检查标签组合与更新频度，再比较磁盘增速和告警滞后。</p></details>
-<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<span>先运行原配置，再点画布上方的“增到 150 万条序列”。</span></div>
+<p class="sd-caption">数值来自本站预设模型。真实部署需要另外压测。公开面经为候选人自述，未经雇主核实。</p>
 <p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
 <div class="sd-related">
 <a href="system-design-cases.html#v2-5"><small>卷二 · 05</small>指标监控与告警</a>
 <span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-metrics"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
 <a href="system-design-lab.html?interview=metrics"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
-<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#search"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>检索与分析</a>
-<a href="design-click.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>ClickHouse 查广告点击量，为什么只返回一行也会很慢</a></nav>
+<nav class="page-turns" aria-label="继续阅读">
+<a href="system-design-components.html#path-traffic"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 阅读路线 · 6 / 6</small>流量突然涨了十倍</a>
+<a href="design-click.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>ClickHouse 怎样从大量明细中快速算出报表？</a></nav>
 </main></div>
 <footer class="site-foot"><div class="wrap">
 <a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>

@@ -57,7 +57,7 @@
     try { target = document.getElementById(decodeURIComponent(location.hash.slice(1))); }
     catch { return; }
     if (!target) return;
-    const details = target.closest('.catalog');
+    const details = target.closest('.catalog, .sd-path');
     if (details) {
       details.open = true;
       requestAnimationFrame(()=>target.scrollIntoView({block:'start'}));
@@ -77,8 +77,26 @@
   if (scrollAreas.length && 'ResizeObserver' in window) {
     const observer = new ResizeObserver(entries=>{
       for (const {target:el} of entries) {
-        if (el.scrollWidth > el.clientWidth) el.tabIndex=0;
+        const clipped = el.scrollWidth > el.clientWidth;
+        if (clipped) el.tabIndex=0;
         else el.removeAttribute('tabindex');
+        if (!el.matches('.sd-article .scroll')) continue;
+        const tip = el.previousElementSibling;
+        const needsTip = el.scrollWidth - el.clientWidth > 4;
+        if (needsTip && !tip?.matches('.sd-table-tip')) {
+          const hint = document.createElement('div');
+          const count = el.querySelectorAll('thead tr:first-child th').length;
+          const name = count ? '表格共 ' + count + ' 列' : '表格';
+          hint.className = 'sd-table-tip';
+          hint.textContent = name + '，可左右滑动或按方向键查看';
+          el.before(hint);
+          el.setAttribute('role','region');
+          el.setAttribute('aria-label',hint.textContent);
+        } else if (!needsTip && tip?.matches('.sd-table-tip')) {
+          tip.remove();
+          el.removeAttribute('role');
+          el.removeAttribute('aria-label');
+        }
       }
     });
     scrollAreas.forEach(el=>observer.observe(el));

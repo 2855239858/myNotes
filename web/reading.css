@@ -187,3 +187,80 @@ pre span[id] { scroll-margin-top:8px; }
   .sd-actions,.sd-tags { gap:7px 10px; }
   .sd-actions a,.sd-jumps a { padding:7px 10px; font-size:13px; }
 }
+
+/* Guided component articles. The first ordered list is the data path. */
+.sd-article .reader-head {border:0;margin-bottom:0;padding-bottom:0}
+.sd-article .reader-head h1 {font-size:clamp(26px,2.55vw,36px);margin:12px 0 14px}
+.sd-article .subtitle {font-size:1em;line-height:1.85;color:var(--text)}
+.sd-article .reader-head .sd-actions {gap:2px 17px;margin:10px 0 8px;font-size:13px}
+.sd-article .reader-head .sd-actions a {border:none;background:none;gap:5px;padding:7px 0}
+.sd-article .reader-head .sd-actions a:hover {text-decoration:underline}
+.sd-article .reader-head .sd-jump {color:var(--warm)}
+.sd-article .prose>h2:first-child {margin-top:14px}
+.sd-article .prose h2 {line-height:1.5}
+.sd-table-tip {color:var(--muted);font-size:.85em;line-height:1.55;margin-top:1.15em}
+.sd-table-tip+.scroll {margin-top:.5em}
+.sd-article .scroll:focus-visible {outline:2px solid var(--link);outline-offset:3px}
+.sd-article #practice {padding-top:1em;line-height:1.55}
+.sd-prediction>p {margin:.55em 0;font-size:.96em}
+.sd-condition {display:flex;align-items:center;gap:8px 16px;color:var(--heading);font-size:15px;margin:.8em 0 1em}
+.sd-condition .icon {flex:none;width:18px;height:18px;color:var(--muted)}
+.sd-condition span:last-child {color:var(--link);font-weight:600}
+.sd-prediction summary {display:flex;justify-content:space-between;align-items:center;color:var(--link)}
+.sd-prediction summary::-webkit-details-marker {display:none}
+.sd-measure {margin-top:14px;border-top:1px solid var(--line);padding-top:12px;font-weight:650}
+.sd-prediction dl {display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:6px 0 14px}
+.sd-prediction dt {font-size:13px;color:var(--muted)}
+.sd-prediction dd {font-size:clamp(16px,2vw,21px);font-variant-numeric:tabular-nums;margin:0;font-weight:650}
+.sd-prediction details p {font-size:16px}
+.sd-walk {margin:1.4em 0 1.65em}
+.sd-walk ol {padding:0;list-style:none;counter-reset:walk}
+.sd-walk ol li {position:relative;margin:0;padding:0 0 1.1em 46px;counter-increment:walk;line-height:1.8}
+.sd-walk li:before {content:counter(walk);display:grid;place-items:center;position:absolute;inset:0 auto auto 0;width:31px;height:31px;background:var(--tint);color:var(--link);font:600 15px/1 var(--mono);border-radius:50%}
+.sd-walk li:not(:last-child):after {content:"";position:absolute;inset:36px auto 6px 15px;border-left:1px solid var(--edge)}
+.sd-walk li:last-child {padding-bottom:0}
+.sd-walk li>strong:first-child {display:block;margin-bottom:3px;line-height:1.8}
+.sd-walk li>strong:first-child,.sd-walk li a {color:var(--link)}
+.sd-prompt {color:var(--muted);font-size:.91em}
+.sd-round {margin:16px 0;border:1px solid var(--line);background:var(--control);border-radius:12px;padding:16px 20px}
+.sd-round-label {font-size:13px;font-weight:650;color:var(--warm)}
+.sd-round h3 {font-size:1.05em;line-height:1.65;margin:.24em 0 .5em}
+.sd-round summary,.sd-path summary {display:flex;align-items:center;gap:7px;color:var(--link);font-size:14px;font-weight:620;padding:5px 0}
+.sd-round summary::-webkit-details-marker,.sd-path summary::-webkit-details-marker {display:none}
+.sd-round details[open] summary span:first-child,.sd-round details:not([open]) summary span:nth-child(2) {display:none}
+.sd-round details[open] .icon,.sd-path[open] summary .icon {transform:rotate(180deg)}
+.prose .sd-round details:not(.catalog) {border:0;padding:0;margin:0;background:none}
+.prose .sd-round details[open] summary {margin:0}
+.sd-round details p {margin:.6em 0 0}
+.sd-round summary,.sd-path summary {cursor:pointer}
+.sd-round summary:focus-visible,.sd-path summary:focus-visible {outline:2px solid var(--link);outline-offset:3px;border-radius:5px}
+.sd-round summary .icon,.sd-path .icon {width:16px;height:16px;flex:none}
+.sd-paths {margin:32px 0 36px}
+.sd-paths>p {color:var(--muted);margin:7px 0 18px}
+.sd-paths h2 {margin:0}
+.sd-path {border-top:1px solid var(--line)}
+.sd-path:last-child {border-bottom:1px solid var(--line)}
+.sd-path summary {padding:13px 5px;gap:12px;font-size:16px}
+.sd-path summary small {color:var(--muted);margin-left:auto;white-space:nowrap;font-size:13px;font-weight:500}
+.sd-path ol {padding:8px 0;margin:0 0 15px;border-radius:12px;background:var(--panel);list-style:none;counter-reset:lesson}
+.sd-path li {counter-increment:lesson}
+.sd-path a {display:grid;grid-template-columns:28px minmax(124px,24%) 1fr 19px;gap:6px 9px;align-items:baseline;padding:9px 18px;font-size:15px;line-height:1.5;border-radius:8px}
+.sd-path a:before {content:counter(lesson,decimal-leading-zero);font:13px var(--mono);color:var(--muted)}
+.sd-path a span {color:var(--text)}
+.sd-path a .icon {align-self:center}
+.sd-path a:hover,.sd-path a:focus-visible {background:var(--tint);color:var(--link)}
+.sd-path:target summary {color:var(--warm)}
+#components+.sd-jumps {margin-top:14px}
+@media(max-width:760px) {
+  .sd-article .reader-head .sd-actions {gap:0 14px;margin:8px 0 4px}
+  .sd-walk ol li {padding-left:36px}
+  .sd-walk li:before {width:26px;height:26px;font-size:14px}
+  .sd-walk li:not(:last-child):after {top:31px;left:12px}
+  .sd-round {padding:14px 15px}
+  .sd-round summary {min-height:40px}
+  .sd-path a {grid-template-columns:22px 1fr 16px;padding:12px 14px;gap:3px 7px}
+  .sd-path a span {grid-column:2}
+  .sd-path a .icon {grid-row:1/3;grid-column:3}
+  .sd-path summary {gap:7px}
+}
+@media print {.sd-article .reader-head .sd-actions,.sd-table-tip {display:none} .sd-round {break-inside:avoid}}

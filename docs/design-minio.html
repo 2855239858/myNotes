@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MinIO 十六块盘坏了四块，为什么有的文件能读，有的读不了？ · myNotes</title>
-<meta name="description" content="判断能否读回一份文件，先找它属于哪一个纠删组。整套集群剩下多少块好盘，无法单独回答这份文件是否还有足够的分片。">
+<title>MinIO 怎样把文件分散到多块磁盘上？ · myNotes</title>
+<meta name="description" content="MinIO 是可以自己部署的对象存储软件。应用用兼容 S3 的接口按键存取内容，运维团队管理背后的机器和磁盘。理解它要分清文件怎样写入、坏盘后怎样读回，以及何时恢复了保护能力。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
-<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
+<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-ebdfff96c3530628.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -26,24 +26,34 @@
 <nav class="rail-end" aria-label="系统设计">
 <a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
 <a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
-<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#先给标题里的问题补上条件">先给标题里的问题补上条件</a><a href="#一份十二兆字节的文件去了哪里">一份十二兆字节的文件去了哪里</a><a href="#把磁盘画回机柜里">把磁盘画回机柜里</a><a href="#换上新盘什么时候才算恢复">换上新盘，什么时候才算恢复</a><a href="#画布里多四份校验写入速度掉了多少">画布里多四份校验，写入速度掉了多少</a><a href="#面试里的共享文件还差什么">面试里的共享文件还差什么</a><a href="#practice">把取舍带回画布</a></nav></details>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#为什么不把文件原样写到一块盘">为什么不把文件原样写到一块盘</a><a href="#先给标题里的问题补上条件">同样坏四块盘，哪些照片还能读</a><a href="#一份十二兆字节的文件去了哪里">一份十二兆字节的文件去了哪里</a><a href="#把磁盘画回机柜里">把磁盘画回机柜里</a><a href="#换上新盘什么时候才算恢复">换上新盘，什么时候才算恢复</a><a href="#画布里多四份校验写入速度掉了多少">画布里多四份校验，写入速度掉了多少</a><a href="#面试里的共享文件还差什么">面试里的共享文件还差什么</a><a href="#interview">面试练习</a><a href="#practice">把取舍带回画布</a></nav></details>
 <main id="main" class="reader sd-article">
 <header class="reader-head"><div class="kicker">组件笔记　/　文件与对象　/　MinIO</div>
-<h1>MinIO 十六块盘坏了四块，为什么有的文件能读，有的读不了？</h1><p class="subtitle">判断能否读回一份文件，先找它属于哪一个纠删组。整套集群剩下多少块好盘，无法单独回答这份文件是否还有足够的分片。</p>
-<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=minio,s3&amp;experiment=minio&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 Amazon S3</a>
-<a href="system-design-lab.html?compare=minio,s3&amp;experiment=minio&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<h1>MinIO 怎样把文件分散到多块磁盘上？</h1><p class="subtitle">MinIO 是可以自己部署的对象存储软件。应用用兼容 S3 的接口按键存取内容，运维团队管理背后的机器和磁盘。理解它要分清文件怎样写入、坏盘后怎样读回，以及何时恢复了保护能力。</p>
+<div class="sd-actions"><a class="sd-jump" href="#interview">面试自测</a><a href="system-design-lab.html?compare=minio,s3&amp;experiment=minio&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 Amazon S3</a>
+<a href="system-design-lab.html?compare=minio,s3&amp;experiment=minio&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>选型追问</a>
 <a href="system-design-lab.html?experiment=minio"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
 <a href="system-design-lab.html?compare=minio,s3&amp;experiment=minio&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
-<div class="prose"><h2 id="先给标题里的问题补上条件">先给标题里的问题补上条件</h2>
-<p>如果十六块盘确实属于同一个纠删组，所有对象都按十二份数据和四份校验完整写入，剩下的十二份对每个对象也都完好，那么只坏四块盘，理论上这些对象仍能读出。要解释为什么只有部分文件读不了，就得找出这个推断里哪一项假设不成立。</p>
+<div class="prose"><h2 id="为什么不把文件原样写到一块盘">为什么不把文件原样写到一块盘</h2>
+<p>实验室要把仪器生成的照片留在自己的机房。一张照片只写一块盘，这块盘损坏就可能丢照片。完整复制多份很容易理解，但每多一份都要再花一张照片的空间。MinIO 可以用另一种办法，<strong>纠删码</strong>。</p>
+<div id="walkthrough" class="sd-walk"><ol type="1">
+<li><strong>应用提交照片</strong>程序像访问 <a href="design-s3.html">Amazon S3</a> 一样，选好桶和对象键，提交整张照片。应用无需指定磁盘编号。</li>
+<li><strong>系统选择一组盘</strong>同一对象的一组分片会放在一组配合工作的盘上，叫作纠删组。先假设照片足够大，采用普通的分片存放方式。</li>
+<li><strong>切分并计算冗余</strong>存储层把内容分成数据分片，另算出若干校验分片。校验分片包含能帮助还原数据的信息。可以把它想成已知两数之和与其中一个数，就能推出另一个。实际编码能处理多份缺失。</li>
+<li><strong>按键取回原图</strong>读取时从这组盘取得足够多的有效分片，按需还原缺失部分。应用读到的仍是一张照片。</li>
+</ol></div>
+<p>现在有十六块盘，坏了四块，为什么有的照片还能读、有的却打不开？先画出每张照片所在的组，再数它还剩多少有效分片。</p>
+<h2 id="先给标题里的问题补上条件">同样坏四块盘，哪些照片还能读</h2>
+<p>先做三个假设。十六块盘属于同一组。每张照片都完整写入十二份数据、四份校验。坏盘之外的分片都完好。此时每个对象还剩十二份，都应该能读出。要解释为什么只有部分文件读不了，就得找出这个推断里哪一项假设不成立。</p>
 <p>一种可能是有些对象写入时只用了两份校验。另一种可能是十六块盘实际分成两个八盘组，每组各有两份校验。若两组各坏两块，它们仍各有六份。若四块都坏在第一组，第二组即使完好，也无法替第一组提供缺失的数据。还要确认剩余磁盘上的分片是否真的有效，设备在线和每份数据完好是两件事。</p>
 <p><a href="https://github.com/minio/minio/blob/master/docs/erasure/README.md">MinIO 开源项目的纠删码说明</a>介绍了如何把对象拆成数据和校验分片来抵御损坏。<a href="https://github.com/minio/minio">开源仓库</a>已经归档，下文涉及具体读写门槛、修复方式的部分，采用单独标明的 MinIO AIStor 文档。维护旧集群时应查运行版本与对象已有布局，不能把商业版本的行为或某份旧示例当成所有部署的默认值。</p>
 <h2 id="一份十二兆字节的文件去了哪里">一份十二兆字节的文件去了哪里</h2>
-<p>用十六块盘组成一个纠删组，设四份校验，便有十二份数据。理想化地把一个 12 MiB 对象平均切开，每份数据约 1 MiB，另生成四份同样大小的校验。总共写出约 16 MiB。留下任意足够的完整分片，就能利用冗余恢复缺失内容。校验分片本身也提供恢复所需的信息，不能只数还剩几块原始数据盘。</p>
+<p>用十六块盘组成一个纠删组，设四份校验，便有十二份数据。理想化地把一个 12 MiB 对象平均切开，每份数据约 1 MiB，另生成四份同样大小的校验。总共写出约 16 MiB。在这个例子里，留下同一版本的任意十二份有效分片，就能利用冗余恢复缺失内容。校验分片本身也提供恢复所需的信息，不能只数还剩几块原始数据盘。</p>
 <p>若把校验增加到八份，数据只剩八份。相同的 12 MiB 对象每份约 1.5 MiB，十六份合计约 24 MiB。保护能力提高了，同样的业务输入却需要多写约一半字节。这个比例适合估算较大的完整对象，实际还要考虑对象元数据、分块和存储对齐，小文件多时更要按实际文件大小分布测量。</p>
 <p><a href="https://docs.min.io/aistor/operations/core-concepts/erasure-coding/">AIStor 纠删码与读写门槛说明</a>还区分了尝试写多少和至少成功多少。十六盘、四份校验的例子会尝试写全部十六份，至少十二份成功才能达到写入门槛。若校验恰好占一半，读回完整对象需要至少八份完好的分片，写入则需要九份成功。两边各有八块盘的网络中断下，若两边都能成功写同一个键，恢复之后就难以判定哪一版是已承诺的当前状态。</p>
 <h2 id="把磁盘画回机柜里">把磁盘画回机柜里</h2>
-<p>假设四台服务器，每台贡献四块盘，共同组成刚才的十六盘组。使用四份校验时，一台离线就用掉全部四份余量。若另一台恰好还有一个分片损坏，受影响的对象可能只剩十一份有效分片。改成八台服务器各贡献两块盘，一台故障只影响两份。若八台都接在同一个供电点上，整排断电依然会一起消失。</p>
+<p>假设四台服务器，每台贡献四块盘，共同组成刚才的十六盘组。使用四份校验时，一台离线就用掉这批旧对象的全部四份余量。若另一台恰好还有一个分片损坏，受影响的对象可能只剩十一份有效分片。改成八台服务器各贡献两块盘，一台故障只影响两份。若八台都接在同一个供电点上，整排断电依然会一起消失。</p>
+<p>故障期间写入的新对象要单独看。按前面引用的 AIStor 说明，默认会在写入时根据离线盘数提高校验数量。比如十六盘组原设四份校验，两块盘离线时新对象可改用六份校验。实际采用的值记在对象元数据里。</p>
 <p>因此不能只报能容忍几块坏盘。要写出打算应对的事件，逐项标出一台主机重启、一个机柜断电、一次网络隔离各涉及同组的多少磁盘。再看这些盘离线时旧对象能否读取、新对象能否写入以及仍剩多少恢复余量。如果只有在完全健康时才能完成升级，运维人员就很难在故障期间继续替换机器。</p>
 <p>还有一个反例。误删文件的操作本身完全合法，纠删码会保护系统正确保存和更新数据，却不能推断操作者其实想保留旧版本。用户误删、应用写错内容和介质损坏需要不同的措施。文件版本、独立备份和按时恢复的演练，应当与磁盘冗余分开验收。</p>
 <h2 id="换上新盘什么时候才算恢复">换上新盘，什么时候才算恢复</h2>
@@ -52,19 +62,36 @@
 <p>现场先查是单盘超时、主机离线，还是整个纠删组不可用。接着选取不同大小、不同写入时期的已知对象，核对读取内容和恢复进度。若可读取对象变多，但新上传的尾延迟显著变差，就要同时测量修复速度和正常请求的最低保障，不能只追求重建尽早结束。</p>
 <h2 id="画布里多四份校验写入速度掉了多少">画布里多四份校验，写入速度掉了多少</h2>
 <p>让 HTTP 直接连接一个 MinIO 实例，每条 1,024 KiB，每秒 80 条，平稳等间隔写入 10 秒。把实例放到一台 4 核自建服务器，主机磁盘带宽和组件单实例带宽都填每秒 120 MiB。选择持续写入，固定开销 8 毫秒，耗时变异系数归零。纠删组盘数填 16，校验分片先填 4。</p>
-<p>这一轮每秒约需写 106.7 MiB，十秒接收的 800 MiB 原始内容最终约占 1,067 MiB。只把校验分片改为 8，每秒就需要写 160 MiB。实际带宽只能持续支撑约每秒 60 件，输入结束时仍有约两百次未完成。继续观察到排空，两轮都能成功写入 800 件，第二轮累计写盘约 1,600 MiB，成功请求的第九十五百分位延迟也从约 28 毫秒升到约 3.2 秒。</p>
+<p>第一轮每写 12 份数据就要落盘 16 份，磁盘每秒要写 <code>80 × 16 ÷ 12 ≈ 106.7</code> MiB，十秒接收的 800 MiB 原始内容最终约占 1,067 MiB。只把校验分片改为 8，每秒就需要写 <code>80 × 16 ÷ 8 = 160</code> MiB。</p>
+<p>实际带宽只能持续支撑约每秒 60 件，输入结束时仍有约两百次未完成。继续观察到排空，两轮都能成功写入 800 件，第二轮累计写盘约 1,600 MiB，成功请求的第九十五百分位延迟也从约 28 毫秒升到约 3.2 秒。</p>
 <p>画布把一组盘合并成一份总带宽预算，没有按盘放置分片、执行降级读取或修复。把整台模拟主机关掉不等于只拔掉一块盘。要验证开头的故障假设，应在隔离的存储测试环境核对具体布局和分片健康，再按故障范围逐项演练。</p>
 <h2 id="面试里的共享文件还差什么">面试里的共享文件还差什么</h2>
 <p><a href="https://leetcode.com/discuss/post/8543221/">一份候选人自述</a>称题目是类似 Google Drive 的文件系统，涉及分享、权限、版本和多人编辑，未经雇主核实。原帖没有指定 MinIO。下面把它作为对象存储层继续追问。</p>
 <p><strong>上传过程中编辑权限被收回，已经写入的内容怎么办？</strong> 文件块先放在尚未公开的独立位置。提交目录版本时重新检查权限与原版本，未经授权就拒绝发布，随后按保留策略处理无人引用的对象。</p>
 <p><strong>两位编辑者同时保存，增加校验分片可以避免覆盖吗？</strong> 校验保护底层内容，不能替上层决定编辑次序。让目录更新带上各自读取的起始版本，冲突时保留双方结果再合并。实时协作还要另设操作排序和冲突处理规则。</p>
-</div><section class="sd-next">
+<h2 id="interview">面试练习</h2>
+<p class="sd-prompt">试着先口头回答，再展开示范。重点说清依据、取舍和验证方法。两道练习均由本站编写。</p>
+<section class="sd-round" aria-labelledby="round-1">
+<div class="sd-round-label">第一问</div>
+<h3 id="round-1">四台机器各四块盘。产品要求能扛一台机器离线，配四份校验就能承诺吗？</h3>
+<details><summary aria-describedby="round-1"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>我会先问离线期间要读旧照片、上传新照片，还是还要再扛一次故障。假设这十六块盘同组且四份校验，健康时写全了，离线一台还剩十二份，正好满足这里的读写门槛。此时再有一个分片损坏就可能读不到。我会同时检查机柜和供电分布，给修复期间留余量。</p></details></section><section class="sd-round" aria-labelledby="round-2">
+<div class="sd-round-label">换个条件</div>
+<h3 id="round-2">换上新盘，控制台已经全绿，能马上下线另一台做升级吗？</h3>
+<details><summary aria-describedby="round-2"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>我会先查旧对象的修复进度。新盘在线只代表介质可用，历史分片可能仍在重建。要按纠删组确认恢复了预期冗余，抽检不同年代和大小的对象，再评估下一台下线后的读写余量。若还在修复，就先推迟升级。</p></details></section></div><section class="sd-next">
 <h2 id="practice">把取舍带回画布</h2>
-<p>把能容忍四块盘离线理解成任意四台服务器离线都无妨，忽略了每台机器可能为同一个纠删组贡献多块磁盘。</p>
+<div class="sd-prediction">
+<p>同样写入 800 MiB 文件，十六块盘里多留四份校验，要额外占多少空间？</p>
+<div class="sd-condition"><span>16 盘，4 个校验片</span>
+<svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg><span>改为 8 个校验片</span></div>
+<details><summary>核对两轮模拟结果 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<div class="sd-measure">主机存储峰值</div>
+<dl><div><dt>原配置</dt><dd>1,066.7 MiB</dd></div><div><dt>调整后</dt><dd>1,600 MiB</dd></div></dl>
+<p>原始数据同为 800 MiB。每组 16 份里，承载原始内容的从 12 份减到 8 份，所需空间就从原始数据的约 1.33 倍变为 2 倍。</p></details></div>
 <div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=minio"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
-<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
-<details><summary>十六块盘平均分成八份数据和八份校验。网络恰好分成各有八块的两边，为什么有机会读出旧文件，却不能各自接受写入？</summary><p>已写完整的对象可能还有八份有效分片可读。按这里引用的 AIStor 规则，校验占一半时写入需九份成功，避免两边各自承诺冲突写入。</p></details>
-<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<span>先运行原配置，再点画布上方的“改为 8 个校验片”。</span></div>
+<p class="sd-caption">数值来自本站预设模型。真实部署需要另外压测。公开面经为候选人自述，未经雇主核实。</p>
 <p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
 <div class="sd-related">
 <a href="system-design-cases.html#v2-9"><small>卷二 · 09</small>S3 型对象存储</a>
@@ -79,8 +106,9 @@
 <span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-drive"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
 <a href="system-design-lab.html?interview=drive"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
-<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#store"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>文件与对象</a>
-<a href="design-s3.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>Amazon S3 的分段都传完了，为什么文件还不能下载？</a></nav>
+<nav class="page-turns" aria-label="继续阅读">
+<a href="system-design-components.html#path-files"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 阅读路线 · 2 / 6</small>上传照片并通知用户</a>
+<a href="design-lambda.html"><small>接着读 · 函数处理器 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>图片上传后，谁来生成缩略图？</a></nav>
 </main></div>
 <footer class="site-foot"><div class="wrap">
 <a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>

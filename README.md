@@ -71,7 +71,9 @@
 
 [面试题库](https://notes.yunchuan.dev/system-design-lab.html?interview=library)提供 31 道练习。先在[短链跳转](https://notes.yunchuan.dev/system-design-lab.html?interview=short)中问清范围、估算流量，再添加中间组件、连接端点。提交后核对日常、高峰和故障或负载变化时的业务交付，再看每千次合格交付要用多少资源。每题有两种可试改的参考方案，复盘里另列需要口述和验证的业务约束。题目进度保存在当前浏览器，和自由画布分开。
 
-[组件笔记](https://notes.yunchuan.dev/system-design-components.html)收录九类 38 篇独立文章，每篇有可复现的实验。试着先回答[为什么 MySQL 只卖一张票也可能锁住别的座位](https://notes.yunchuan.dev/design-mysql.html)，再打开[和 PostgreSQL 的架构取舍](https://notes.yunchuan.dev/system-design-lab.html?compare=mysql,postgres&topic=architect)。同类组件的 76 种配对均可练习口述、查证原始资料和比较参数。公开面经来自候选人自述，本站题目、设定与参考解均为教学设计。
+[组件笔记](https://notes.yunchuan.dev/system-design-components.html)按六条阅读路线和九个技术类别整理了 38 篇文章。第一次接触这些技术，可以[从一次下单开始](https://notes.yunchuan.dev/system-design-components.html#path-request)，看看[手机怎么提交订单](https://notes.yunchuan.dev/design-http.html)、[两个人抢同一张票会发生什么](https://notes.yunchuan.dev/design-mysql.html)。每篇先走通一次完整流程，再改条件、算资源、追故障。面试前可以直接试答 [Kafka 两轮追问](https://notes.yunchuan.dev/design-kafka.html#interview)，或[预测一次缓存命中率下降的影响](https://notes.yunchuan.dev/design-redis.html#practice)，再打开画布核对。
+
+选型时可以打开 [MySQL 和 PostgreSQL 的架构取舍](https://notes.yunchuan.dev/system-design-lab.html?compare=mysql,postgres&topic=architect)。同类组件的 76 种配对均可练习口述、查证原始资料和比较参数。公开面经来自候选人自述，本站题目、设定与参考解均为教学设计。
 
 同样的流量高峰，扩容商品服务和减少全表扫描，哪一种更有效？打开[商品详情查询](https://notes.yunchuan.dev/system-design-lab.html?example=shop)，选 MySQL 的「参数对比」，把扫描从 3% 降到 1%。再把改动应用到画布，点「测容量」检查延迟与失败目标。
 

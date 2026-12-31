@@ -68,6 +68,13 @@ def check_system_design(docs, entries):
     assert posts == {p for p in docs if p.startswith('design-')}
     assert len(posts) == menu.classes['sd-post-card'] == 38
     assert posts <= set(menu.refs)
+    route_ids = [name for name, _, _ in a.PATHS]
+    routes = [key for _, _, steps in a.PATHS for key, _ in steps]
+    assert len(set(route_ids)) == menu.classes['sd-path'] == len(a.PATHS)
+    assert {'path-'+name for name in route_ids} | {'paths','components'} <= menu.ids
+    assert len(routes) == len(set(routes)) == len(posts) and set(routes) == set(a.TITLES)
+    assert a.OBSERVATIONS.keys() == a.TITLES.keys()
+    assert len({row['question'] for row in a.OBSERVATIONS.values()}) == len(posts)
     assert len(a.GROUPS) == 9 and set(a.GROUPS) <= menu.ids
     chapters = [f'v{vol}-{i}' for vol, count in [(1, 16), (2, 13)]
                 for i in range(1, count + 1)]
@@ -85,10 +92,24 @@ def check_system_design(docs, entries):
         assert a.LAB+'?example=study-'+q in guide.refs, q
         assert a.LAB+'?interview='+q in guide.refs, q
     cards = a.cards()
+    prompts = set()
     for k in a.TITLES:
         path = a.post_link(k)
         p = docs[path]
         assert p.classes['sd-article'] == 1 and p.tags['h2'] >= 5 and 'practice' in p.ids, k
+        raw = p.doc.read_text(encoding='utf8')
+        assert {'walkthrough','interview','round-1','round-2'} <= p.ids, k
+        assert p.classes['sd-walk'] == p.classes['sd-prediction'] == 1, k
+        assert p.classes['sd-round'] == 2 and p.refs.count('#interview') >= 2, k
+        assert not re.search(r'<!-- /?(journey|oral|follow)|\{#[^}]+\}</h2>', raw), k
+        qs = re.findall(r'<h3 id="round-\d">(.+?)</h3>', raw)
+        assert len(qs) == 2 and not set(qs).intersection(prompts), k
+        prompts.update(qs)
+        name, _, steps, index = a.PATH_BY_KEY[k]
+        assert a.INDEX+'#path-'+name in p.refs
+        if index + 1 < len(steps):
+            assert a.post_link(steps[index+1][0]) in p.refs
+        assert a.prediction(k) in raw and a.OBSERVATIONS[k]['question'].endswith('？'), k
         assert a.LAB+'?experiment='+k in p.refs, k
         for topic_name in ('architect', 'oral', 'measure'):
             assert any(r.startswith(a.LAB+'?compare='+k+',') and r.endswith('&experiment='+k+'&topic='+topic_name)
@@ -99,6 +120,7 @@ def check_system_design(docs, entries):
         assert evidence['url'] in sources and evidence['role'] and evidence['summary'], k
         assert a.INDEX in p.refs and a.BOOK in p.refs
         assert any(row[0] == path and a.TITLES[k] in row[3] for row in entries), k
+    assert len(prompts) == 2*len(posts)
 
 
 def main():

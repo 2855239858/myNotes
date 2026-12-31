@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Amazon SQS 里的视频任务消失了，为什么半分钟后又被领走？ · myNotes</title>
-<meta name="description" content="上传页面显示任务已接收，队列的可见数量也降了，后台却有两台机器在转同一段视频。先看领取、隐藏和删除分别发生在什么时候。">
+<title>Amazon SQS 托管后台任务队列，让空闲的处理程序来领取 · myNotes</title>
+<meta name="description" content="Amazon SQS 是由 AWS 维护的消息队列。视频平台可以把转码任务交给它排队，让用户上传后先离开，后台机器有空再做。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
-<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
+<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-ebdfff96c3530628.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -26,46 +26,76 @@
 <nav class="rail-end" aria-label="系统设计">
 <a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
 <a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
-<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#一条从队列里暂时看不见的消息">一条从队列里暂时看不见的消息</a><a href="#把超时调成一天就能避免重复吗">把超时调成一天，就能避免重复吗</a><a href="#什么时候值得为顺序付费">什么时候值得为顺序付费</a><a href="#从消息数估算还有多少能力">从消息数估算还有多少能力</a><a href="#让队列接得住也让工人做得完">让队列接得住，也让工人做得完</a><a href="#从一次项目追问继续推理">从一次项目追问继续推理</a><a href="#practice">把取舍带回画布</a></nav></details>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#视频上传完了用户还要等多久才能关掉网页">视频上传完了，用户还要等多久才能关掉网页</a><a href="#一条从队列里暂时看不见的消息">一条从队列里暂时看不见的消息</a><a href="#把超时调成一天就能避免重复吗">把超时调成一天，就能避免重复吗</a><a href="#什么时候值得为顺序付费">什么时候值得为顺序付费</a><a href="#从消息数估算还有多少能力">从消息数估算还有多少能力</a><a href="#让队列接得住也让工人做得完">让队列接得住，也让工人做得完</a><a href="#interview">面试练习</a><a href="#practice">把取舍带回画布</a></nav></details>
 <main id="main" class="reader sd-article">
 <header class="reader-head"><div class="kicker">组件笔记　/　队列与事件流　/　Amazon SQS</div>
-<h1>Amazon SQS 里的视频任务消失了，为什么半分钟后又被领走？</h1><p class="subtitle">上传页面显示任务已接收，队列的可见数量也降了，后台却有两台机器在转同一段视频。先看领取、隐藏和删除分别发生在什么时候。</p>
-<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=sqs,rabbit&amp;experiment=sqs&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 RabbitMQ</a>
-<a href="system-design-lab.html?compare=sqs,rabbit&amp;experiment=sqs&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<h1>Amazon SQS 托管后台任务队列，让空闲的处理程序来领取</h1><p class="subtitle">Amazon SQS 是由 AWS 维护的消息队列。视频平台可以把转码任务交给它排队，让用户上传后先离开，后台机器有空再做。</p>
+<div class="sd-actions"><a class="sd-jump" href="#interview">面试自测</a><a href="system-design-lab.html?compare=sqs,rabbit&amp;experiment=sqs&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 RabbitMQ</a>
+<a href="system-design-lab.html?compare=sqs,rabbit&amp;experiment=sqs&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>选型追问</a>
 <a href="system-design-lab.html?experiment=sqs"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
 <a href="system-design-lab.html?compare=sqs,rabbit&amp;experiment=sqs&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
-<div class="prose"><h2 id="一条从队列里暂时看不见的消息">一条从队列里暂时看不见的消息</h2>
-<p>视频上传完成，原片已经存到对象存储。后台给队列发一条简短的工作说明，里面有原片版本、目标清晰度和作业编号 V52。工人甲在第零秒领到它，队列设置了三十秒的可见性超时。正常转换只要十几秒，这次素材较长，实际需要四十五秒。</p>
-<p>第三十秒，甲没有退出，只是仍在工作。消息到期后重新具备被领取的条件，乙在第三十一秒取到了相同工作。第四十五秒甲写完文件，乙的转换已经跑了十四秒。两台机器都没有崩溃，系统却为一份结果做了两遍工作。</p>
-<p><a href="https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html">SQS 的可见性说明</a>把收到消息后到主动删除之间的阶段称为在途。可见性超时让其他消费者通常暂时看不到这条消息，并没有替甲完成工作，也无法给外部转码进程撤销权限。<a href="https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-queue-message-identifiers.html">消息标识与领取凭据文档</a>还提醒，同一条消息每次领取可以拿到不同的凭据，删除时要使用最近一次领取的凭据。把这份临时凭据当成业务作业号，恰好会让两次转换看起来毫无关系。</p>
+<div class="prose"><h2 id="视频上传完了用户还要等多久才能关掉网页">视频上传完了，用户还要等多久才能关掉网页</h2>
+<p>一台机器接收原片，顺手把它转成手机能播的格式，几行程序就能跑通。问题是上传只花几秒，转码可能花几分钟。要是网页已经告诉用户可以离开，机器却在转码时重启，谁还记得有一份视频没做完？</p>
+<div id="walkthrough" class="sd-walk"><ol type="1">
+<li><strong>上传服务保存原片</strong>它把视频 V52 的第 3 版写进对象存储，拿到以后可以再次读取的文件位置。</li>
+<li><strong>上传服务把任务交给 SQS</strong>消息写明原片位置、第 3 版和目标清晰度 720p，入队成功后页面显示正在处理。</li>
+<li><strong>转码程序甲主动领取</strong>SQS 返回消息和这次领取的凭据，随后三十秒内其他程序通常看不到这条消息。</li>
+<li><strong>甲发布可播放版本</strong>甲用十八秒完成转换，保存新文件，在视频目录中登记第 3 版的 720p 地址。</li>
+<li><strong>甲删除已办妥的消息</strong>甲用领取凭据通知 SQS 移除任务，用户此后仍能通过视频目录找到文件。</li>
+</ol></div>
+<p>应用里负责往队列送消息的程序叫生产者，领走并办理工作的叫消费者。SQS 替团队管理队列服务器，视频文件仍归<a href="design-s3.html">对象存储</a>保管，能不能播放由目录里的发布结果决定。</p>
+<p>如果每小时只有几份上传，用现有数据库的一张任务表配一个后台程序就可能更省事。选择 SQS 的理由可以是流量突发、转码机器频繁增减，或者团队希望把领取和失败后重新交付的机制交给托管服务。</p>
+<h2 id="一条从队列里暂时看不见的消息">一条从队列里暂时看不见的消息</h2>
+<p><strong>Amazon SQS 里的视频任务消失了，为什么半分钟后又被领走？</strong> 把上面第四步改慢。甲从第零秒领走任务，转码需要四十五秒。SQS 暂时隐藏消息的约定时长叫可见性超时，这里是三十秒。刚领取时，监控里可见消息数少了一条，文件却还没有生成。</p>
+<p>第三十秒，原来的隐藏期限已到，甲仍在工作。乙在第三十一秒领到 V52。第四十五秒甲写完文件，乙也已经花了十四秒做同一份转换。没有机器崩溃，发布者也只发过一条消息。SQS 可以重新开放领取，无法隔着网络叫停还在运算的甲。</p>
+<p>按 <a href="https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html">SQS 可见性说明</a>，已经投递给消费者、尚未删除且仍在隐藏期的消息称为在途。可见性超时也不能绝对保证隐藏期内永远不发生重复交付。</p>
+<p>再看<a href="https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-queue-message-identifiers.html">消息编号与领取凭据</a>，同一条消息每次被领走都会拿到新的凭据，删除要用最近一次领取的凭据。甲乙手里的凭据不同，业务上却都在处理「V52、第 3 版、720p」这个作业。用临时凭据给输出文件命名，恰好会让重复工作变成两个看似无关的结果。</p>
 <h2 id="把超时调成一天就能避免重复吗">把超时调成一天，就能避免重复吗</h2>
 <p>一次领取设不到一天。<a href="https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/best-practices-processing-messages-timely-manner.html">SQS 对可见性超时的限制</a>从这次领取请求开始计时，最长十二小时，延期不能重置起点。超过这个时长的任务可以分阶段保存进度，让后续任务从检查点接续。</p>
-<p>若工人刚领完任务就退出，后继者要等多久才有机会接手？过长的超时会把早已停摆的任务藏起来。过短则导致正常的长任务反复出现。一个可试验的策略是从实际任务时长分布选起始值，对仍能报告有效进度的任务按阶段延长可见时间。还要给续期设置总上限，避免一个只能发送心跳却不产生结果的进程永久占住工作。</p>
-<p>续期本身可能因为网络错误失败。即使甲发现自己已经失去任务，也可能刚好做完最后一次上传。可以让每次尝试先写独立的临时产物，最后用作业编号、原片版本与编码规格去条件更新发布记录。已经发布的同一版本可以直接复用，过期任务不能让旧原片重新上线。处理完发布结果，再删除这次领取的消息。</p>
-<p>若任务总在相同位置失败，先保存输入摘要和出错阶段。达到允许的尝试次数后，转到单独的故障队列供修复。<a href="https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html">SQS 的死信说明</a>特别提醒，若移走某条指令会破坏后续业务次序，就不能把死信队列当成无代价的跳过按钮。视频中的字幕替换若依赖前一条创建指令，先隔离整组操作比继续发布更安全。</p>
+<p>假如甲刚领完就断电，隐藏期限越长，下一台机器就越晚有机会接手。先按同一清晰度下不同素材的实际处理时长挑选起始值，统计从领取到删除的完整时间，包括下载和发布。对仍在推进的长任务，可以在到期前延长隐藏时间。若程序只会发心跳，处理进度却一直停在零，就应停止续期并报警。</p>
+<p>即使能续期，网络出错时仍可能出现两个处理者。让甲乙分别写自己的临时文件，再争取发布同一个版本。视频目录中只要有一笔成功写入「V52、第 3 版、720p 已就绪」，后到者便核对已发布结果，放弃自己的临时文件。如果用户已把原片换成第 4 版，发布条件还应要求当前原片仍是第 3 版。核对作业状态后，再处理队列里的删除。</p>
+<p>老是读到损坏原片怎么办？可以把多次失败的消息送到专门保存待查任务的死信队列，连同原因一起检查。<a href="https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html">SQS 的死信说明</a>提醒，移走消息可能破坏业务次序。若第二条字幕替换指令依赖第一条创建指令，应暂停这组后续发布，不能因故障消息离开队列就假定依赖已满足。</p>
 <h2 id="什么时候值得为顺序付费">什么时候值得为顺序付费</h2>
-<p><a href="https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues.html">标准队列</a>提供至少一次交付，顺序尽力维持。把一段原片转成手机和电视两种规格，彼此没有依赖，可以让空闲工人自由领取。若同一视频要依次执行发布、替换、撤销，才需要给这组变化一个明确的顺序依据。</p>
-<p>选用 FIFO 队列时，可以让视频编号成为消息组编号。不同视频仍可并发，同一组后续领取受到已有在途消息的约束。真实接口允许一次收取同组的多条消息，<a href="https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/FIFO-queues-understanding-logic.html">FIFO 投递逻辑</a>说明了批量领取与组内顺序。应用把整批扔进线程池后，仍要控制真正产生业务效果的先后次序。</p>
+<p><a href="https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues.html">标准队列</a>采用至少一次交付，应用得准备接到重复的消息，顺序也可能改变。把第 3 版转成手机和电视两种规格，先完成哪一份都可以，就适合独立领取。若同一视频要按提交次序执行发布、替换、撤销，才有必要进一步约束先后。</p>
+<p>先进先出队列常称 FIFO。可以把视频编号作为消息组编号，让 V52 的指令有序，V53 的指令独立推进。按 <a href="https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/FIFO-queues-understanding-logic.html">FIFO 的领取规则</a>，一次请求可能拿到同一组的多条消息。后续领取会受同组正在处理的消息限制。假如一个批次里恰好有 V52 的发布和撤销，应用把两条同时交给线程，撤销依然可能先完成。应按组内顺序应用业务结果，给不同组留出并行机会。</p>
 <p><a href="https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/FIFO-queues-exactly-once-processing.html">FIFO 的发送去重机制</a>针对五分钟去重窗口内相同去重标识的重复发送。开头的例子只发送了一次，出问题的是领取之后的执行。即使发送端完全没有重发，也要保留消费者侧的结果核验。再设想所有视频都共用一个消息组，或许很容易说清全局顺序，却让一段超长视频挡住了后面所有互不相干的操作。</p>
 <h2 id="从消息数估算还有多少能力">从消息数估算还有多少能力</h2>
 <p>若每秒平均领走 800 条，每条从领取到删除平均要 40 秒，稳定时约有 32,000 条在途。假设下游变慢，领取仍维持原速，平均占用增长到 160 秒，则需要约 128,000 个在途位置。标准队列常见在途上限约为 120,000 条，实际与流量和积压有关。此时再加接收进程，未必能拿到更多工作。</p>
 <p><a href="https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/quotas-messages.html">SQS 消息配额</a>还列出单条消息最大 1 MiB、单次批操作最多十条，以及非高吞吐 FIFO 每个分区每类接口每秒 300 次的限制。一次发十条能减少请求次数，不能让转码器多出十倍算力。默认保留期为四天，恢复计划还要对照最老任务还有多少时间，不宜把队列当永久视频目录。</p>
 <p><a href="https://aws.amazon.com/builders-library/avoiding-insurmountable-queue-backlogs/">AWS 工程团队关于积压恢复的文章</a>建议从消息年龄观察异步系统是否落后。结合 <a href="https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-available-cloudwatch-metrics.html">CloudWatch 队列指标</a>，把大致可见数量、不可见数量和最老消息年龄并排看。若可见消息突然变少，而不可见数量上升、完成文件数不动，更像是大量工作已经被领走，不能宣布恢复。</p>
 <h2 id="让队列接得住也让工人做得完">让队列接得住，也让工人做得完</h2>
-<p>在实验室从业务事件接到 Amazon SQS，再接后台 Worker。用等间隔平稳输入每秒 100 条，持续 10 秒，停发后最多再等 15 秒。选择非高吞吐 FIFO，消费者数 4，每消费者预取 4，开启入队成功就返回。Worker 一个实例、并发 8，每条 50 毫秒。两处耗时变异系数设为零。用短任务压缩实验时间，便于观察组内串行的影响。</p>
-<p>活跃消息组填 1，入口 1,000 次均能成功。第 10 秒结束时约有 802 条未确认，到第 25 秒观察结束仍有约 505 条没有完成。只把组数增到 8，停发时约有 5 条在途，很快全部完成。增到 16，这组输入几乎没有改善。</p>
-<p>模型每个活跃组同时只算一件工作，按单分区、逐条调用估算配额，没有执行真实的领取凭据、可见性续期或五分钟去重。要复现 V52，另在测试队列安排一个执行时间超过可见期的任务，记录每次领取，最后核对只出现一份可用的发布记录。</p>
-<h2 id="从一次项目追问继续推理">从一次项目追问继续推理</h2>
+<p>在实验室从业务事件接到 Amazon SQS，再接后台 Worker。用等间隔平稳输入每秒 100 条、每条 1 KiB，持续 10 秒，停发后最多再等 15 秒。选择非高吞吐 FIFO，消费者数 4，每消费者预取 4，开启入队成功就返回。</p>
+<p>Worker 一个实例、并发 8，每条 50 毫秒。两处耗时变异系数设为零。用短任务压缩实验时间，便于观察组内串行的影响。</p>
+<p>活跃消息组填 1，入口 1,000 次均能成功。第 10 秒结束时约有 802 条工作尚未完成，包括还没开始执行的任务。</p>
+<p>把数算细一点。用每秒 10 亿比特的默认链路传 1 KiB 要 0.008192 毫秒，固定延迟 0.4 毫秒，画布上一组逐条串行，每秒约完成 1,000 ÷ 50.408 ≈ 19.84 件。到第 25 秒，估算仍有 1,000 − 25 × 19.84 = 504 件没做完，实际画布考虑首条到达和整条完成，观察结束还剩 505 件。</p>
+<p>只把组数增到 8，停发时约剩 5 件，很快全部完成。增至 16，八个执行位置已经够接住这组输入，几乎没有新增收益。</p>
+<p>这里的每消费者预取是画布对应用提前领取的估算，单分区、每组一个处理位置、每次一条都是模型假设。802 条不能当成真实 SQS 的在途数。线上同组可以批量领取。要复现 V52，另在测试队列让一个任务超过可见期，按作业记录每次领取与删除的时间，最后确认只有一份目录结果生效。</p>
+<h2 id="interview"><span id="从一次项目追问继续推理">面试练习</span></h2>
 <p><a href="https://leetcode.com/discuss/post/8130539/intuit-software-engineer-1-interview-exp-hp82/">一位候选人的面试自述</a>提到数据管道项目为什么用 Kafka、为何没有选 SQS，未经雇主核实。以下用视频工作流展开，原帖没有给出这里的队列配置。</p>
-<p><strong>现在分析团队也要看每次转码事件，给他们加一个消费者就行吗？</strong> 若和转码工人从同一工作队列领取，他们可能分走工人的任务。要分别投递给独立队列，或保存可重放的事件日志，让分析有自己的进度。</p>
-<p><strong>积压期间应该先处理老片还是新上传？</strong> 先约定新上传的可见时限和旧任务的最晚交付时间。可以给新任务保留一部分能力，同时保证旧队列持续前进。验收时分别看新片能否及时播放、最老任务年龄是否回落，以及是否出现超过保留期的缺口。</p>
-</div><section class="sd-next">
+<p class="sd-prompt">试着先口头回答，再展开示范。重点说清依据、取舍和验证方法。两道练习均由本站编写。</p>
+<section class="sd-round" aria-labelledby="round-1">
+<div class="sd-round-label">第一问</div>
+<h3 id="round-1">每天只有一百段视频，已经有订单数据库和两台转码机。你会立刻引入 SQS 吗？</h3>
+<details><summary aria-describedby="round-1"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>我会先看任务是否需要跟业务记录一起提交，以及拥堵通常持续多久。每天一百段、处理方式单一时，我可以在创建视频记录的同一个数据库事务里写待办。两台机器按条件领取，记下领取者和失效时间，成功后更新状态。先模拟其中一台在领完任务时退出，确认另一台能接手，再测轮询有没有拖慢线上读写。</p>
+<p>如果每天的量虽小，却总在赛事结束后一齐到达，处理程序还经常临时扩容，我会比较维护超时回收、重试、告警的成本，再决定是否用 SQS。引入后仍要能找出视频已登记但消息没发成的记录，也要让任务能安全重做。</p></details></section><section class="sd-round" aria-labelledby="round-2">
+<div class="sd-round-label">换个条件</div>
+<h3 id="round-2">现在新增一个独立审计团队，要重放过去一个月每次转码的开始、成功和失败。让他们也到这条队列领取，可以吗？</h3>
+<details><summary aria-describedby="round-2"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>他们会跟转码机争抢同一份待办。更关键的是，队列里只有请求转换的指令，无法告诉我一次尝试究竟哪时开始、为什么失败，成功删除后也未必还有历史可读。我会让处理端保留带作业号和尝试编号的状态变更记录，审计团队只读这些记录。</p>
+<p>若有多支团队需要不同进度的回放，可以另建按期保留的事件日志，比如 Kafka，保留期要覆盖一个月再加补算时间。验收时让同一个转码任务 V52 被领取两次，一次失败、一次成功，核对审计看得到两次尝试，目录只有一个结果，并且重放审计不会重新启动转换。</p></details></section></div><section class="sd-next">
 <h2 id="practice">把取舍带回画布</h2>
-<p>把可见性超时设得很长，故障后无人接手的时间也变长。设得短于任务耗时，又可能让第二位消费者重复昂贵的转换。</p>
+<div class="sd-prediction">
+<p>任务在各自的组内串行执行。停止发送并等到观察结束，还有多少条没确认？</p>
+<div class="sd-condition"><span>1 个活跃消息组</span>
+<svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg><span>活跃组增至 8 个</span></div>
+<details><summary>核对两轮模拟结果 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<div class="sd-measure">截止未确认</div>
+<dl><div><dt>原配置</dt><dd>505 条</dd></div><div><dt>调整后</dt><dd>0 条</dd></div></dl>
+<p>同一组内的任务要依次办完。把互不依赖的任务分组，才有机会并行完成。第二轮停止发新任务时还有 5 条在途，到观察截止时才全部确认。</p></details></div>
 <div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=sqs"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
-<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
-<details><summary>先进先出队列有发送去重，同一段视频为什么依然会转换两次？如果第一次已经写成文件，哪一步最需要防重？</summary><p>发送去重覆盖限定时间里的重复发布。消费者写成文件后还可能来不及删除消息，需要按作业版本核对产物，并保护最后的发布动作。</p></details>
-<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<span>先运行原配置，再点画布上方的“活跃组增至 8 个”。</span></div>
+<p class="sd-caption">数值来自本站预设模型。真实部署需要另外压测。公开面经为候选人自述，未经雇主核实。</p>
 <p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
 <div class="sd-related">
 <a href="system-design-cases.html#v1-9"><small>卷一 · 09</small>网页抓取调度</a>
@@ -80,8 +110,9 @@
 <span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-vod"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
 <a href="system-design-lab.html?interview=vod"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
-<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#broker"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>队列与事件流</a>
-<a href="design-rabbit.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>RabbitMQ 已确认接收，退货标签为什么没有打印出来？</a></nav>
+<nav class="page-turns" aria-label="继续阅读">
+<a href="system-design-components.html#path-files"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 阅读路线 · 5 / 6</small>上传照片并通知用户</a>
+<a href="design-smtp.html"><small>接着读 · SMTP 投递 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>邮件被下一站接收，能证明收件人看到了吗？</a></nav>
 </main></div>
 <footer class="site-foot"><div class="wrap">
 <a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>

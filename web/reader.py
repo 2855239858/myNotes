@@ -57,8 +57,8 @@ def local_link(url, source):
     return dest + separator + fragment
 
 
-def render(article,n,i):
-    raw = subprocess.run(['pandoc', '-f', 'gfm', '-t', 'html5', '--wrap=none'],
+def render(article,n,i, *, markdown_format="gfm"):
+    raw = subprocess.run(['pandoc', '-f', markdown_format, '-t', 'html5', '--wrap=none'],
                          input=article.body, text=True, capture_output=True, check=True).stdout
     raw = re.sub(r'href="([^"]*)"',lambda m: 'href="'+local_link(m[1],article.source)+'"',raw)
     raw = re.sub(r'href="([\w.-]+\.cpp)"',r'href="\1" download',raw)

@@ -6,17 +6,9 @@ for(const name of ['model','traits','deployment','hardware','activities','experi
   require('../web/playground/'+name+'.js');
 const L=globalThis.DesignLab;
 const pairings=require('../web/playground/pairings.json');
-const fixtures={
-  http:[7.17,37.17],event:[96000,6000],iot:[63000,1000],lb:[2140,0],
-  gateway:[22.5,97.5],socket:[0,3125],limiter:[559,500],ring:[1331,2760],
-  service:[8272,9000],worker:[6,310],lambda:[158.83,508.83],snowflake:[1000,2000],
-  smtp:[38,100.9],redis:[1918,9753],memcached:[105,1200],cdn:[3935,13810],
-  mysql:[0,1000],postgres:[73.04,10.54],mongo:[0,120],objectdb:[8,20],
-  cassandra:[120,0],dynamo:[0,8999],sqlite:[1000,222],kafka:[480,3],rabbit:[711,3],
-  sqs:[505,0],pubsub:[0,560],flink:[51,2500],spark:[1000,50],s3:[0,100],
-  minio:[1066.7,1600],elastic:[0,65],vector:[3076.2,878.9],click:[0,39],
-  postgis:[3.38,10.85],osrm:[8.25,33.75],prometheus:[24.1,241.4],zset:[12.2,610.4]
-};
+// The article prints these values before opening the simulator. Keep the
+// checked-in predictions independent of the simulation being verified.
+const fixtures=require('../web/playground/note-results.json');
 test('Every technology has a baseline and a same-family study partner',()=>{
   const types=Object.keys(L.catalog);
   assert.deepEqual(Object.keys(fixtures).sort(),types.sort());
@@ -50,8 +42,13 @@ for(const [key,expected] of Object.entries(fixtures)){
       assert.equal(r.background.published,r.background.acked+r.background.pending+r.background.failed);
       return L.noteMetric(d,r,exercise);
     });
-    assert.equal(metrics[0].label,metrics[1].label);
-    assert.deepEqual(metrics.map(m=>Number(m.value.toFixed(m.places))),expected);
+    assert.equal(exercise.action,expected.action);
+    assert.ok(expected.initial.length && expected.why.length>30);
+    for (const m of metrics) {
+      assert.equal(m.label,expected.metric);
+      assert.equal(m.unit,expected.unit);
+    }
+    assert.deepEqual(metrics.map(m=>Number(m.value.toFixed(m.places))),expected.values);
   });
 }
 test('Experiments preserve unrelated changes and reject missing or replaced targets',()=>{

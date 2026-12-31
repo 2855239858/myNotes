@@ -15,6 +15,7 @@ LIBRARY = 'system-design-components.html'
 ROOT = Path(__file__).resolve().parents[1] / 'web' / 'playground'
 BOOK = json.loads((ROOT / 'syllabus.json').read_text(encoding='utf8'))
 PAIRS = json.loads((ROOT / 'pairings.json').read_text(encoding='utf8'))
+PREDICTIONS = json.loads((ROOT / 'note-results.json').read_text(encoding='utf8'))
 
 
 def draft(p, base):
@@ -73,6 +74,78 @@ def test_examples(b, base):
     print('31 examples to interviews and back, chapter questions, volume and keyword filters passed.', flush=True)
 
 
+def test_reading(b, base):
+    p = page(b, (390, 844), 'dark', True)
+    p.goto(base + LIBRARY)
+    routes = p.locator('.sd-path').evaluate_all("""paths=>paths.map(path=>[
+        path.id,[...path.querySelectorAll('a')].map(a=>a.getAttribute('href'))])""")
+    assert len(routes) == 6
+    seen = set()
+    for name, links in routes:
+        p.goto(base + LIBRARY + '#' + name)
+        p.wait_for_selector('#' + name + '[open]')
+        p.locator('#' + name + ' a').first.click()
+        for i, url in enumerate(links):
+            assert p.url.endswith('/' + url) and url not in seen, (p.url, url)
+            seen.add(url)
+            w,h = [(1366,840), (320,626), (390,844), (844,390)][len(seen) % 4]
+            p.set_viewport_size({'width':w, 'height':h})
+            p.emulate_media(color_scheme='dark' if len(seen) % 3 else 'light')
+            assert 3 <= p.locator('#walkthrough ol > li > strong:first-child').count() <= 5
+            assert p.locator('.sd-article details[open]').count() == 0
+            p.locator('.sd-jump').click()
+            assert p.url.endswith(url + '#interview')
+            assert p.locator('.sd-round').count() == 2
+            for j in range(2):
+                answer = p.locator('.sd-round details').nth(j)
+                answer.locator('summary').press('Enter')
+                assert answer.locator('p').first.is_visible()
+                assert len(answer.inner_text()) > 65
+                assert p.locator('.sd-round details[open]').count() == 1
+                answer.locator('summary').press('Space')
+                assert not answer.locator('p').first.is_visible()
+            row = PREDICTIONS[url[7:-5]]
+            panel = p.locator('.sd-prediction')
+            assert row['question'] in panel.inner_text() and not panel.locator('dl').is_visible()
+            panel.locator('summary').click()
+            assert row['why'] in panel.inner_text()
+            unit = (' ' if row['unit'] != '%' else '') + row['unit']
+            assert panel.locator('dd').all_inner_texts() == [f'{n:,}'+unit for n in row['values']]
+            check_width(p)
+            turns = p.locator('.page-turns a')
+            assert turns.first.get_attribute('href') == LIBRARY + '#' + name
+            if i+1 < len(links):
+                assert turns.last.get_attribute('href') == links[i+1]
+                turns.last.click()
+            else:
+                turns.first.click()
+                p.wait_for_selector('#' + name + '[open]')
+                assert p.url.endswith(LIBRARY + '#' + name)
+    assert len(seen) == 38 and project(p) is None
+    p.click('.search-open:visible')
+    p.fill('#search-box', '精确搜索 向量')
+    p.click('#results a[href="design-vector.html"]')
+    p.set_viewport_size({'width':320,'height':626})
+    scroll = p.locator('.sd-article .scroll').first
+    p.wait_for_selector('.sd-table-tip')
+    assert '5 列' in scroll.get_attribute('aria-label')
+    scroll.press('ArrowRight')
+    p.wait_for_function("()=>document.querySelector('.sd-article .scroll').scrollLeft>0")
+    p.set_viewport_size({'width':1440,'height':900})
+    p.wait_for_selector('.sd-table-tip', state='detached')
+    assert scroll.get_attribute('tabindex') is None and scroll.get_attribute('aria-label') is None
+    finish(p)
+
+    plain = b.new_page(java_script_enabled=False, viewport={'width':390, 'height':844})
+    plain.goto(base + 'design-kafka.html#interview')
+    plain.locator('.sd-round summary').first.click()
+    assert plain.locator('.sd-round details[open] p').first.is_visible()
+    plain.locator('.sd-prediction summary').click()
+    assert plain.locator('.sd-prediction dl').is_visible()
+    plain.close()
+    print('6 paths, 38 walks, 76 keyboard answers, predictions, responsive tables and no-script reading passed.', flush=True)
+
+
 def test_articles(b, base):
     p = page(b, (1366, 840))
     original = draft(p, base)
@@ -96,6 +169,7 @@ def test_articles(b, base):
         assert p.get_attribute('#case-bar a','href') == url
         value = p.locator('#case-bar .experiment-value')
         initial = value.text_content()
+        assert PREDICTIONS[name]['action'] in p.locator('#case-run').inner_text()
         assert initial and '基线' not in initial and 'NaN' not in initial
         p.click('#case-run')
         p.wait_for_function("()=>document.querySelector('.experiment-value')?.textContent.includes('→')",
@@ -103,11 +177,10 @@ def test_articles(b, base):
         complete(p)
         check_width(p)
         assert '基线' in value.text_content(), (name, value.text_content())
+        expected = ' → '.join(f'{x:,}' for x in PREDICTIONS[name]['values'])
+        assert expected in value.text_content(), (name, expected, value.text_content())
         assert p.locator('#case-run').get_attribute('data-action') == 'reset-case'
         if name in ('flink','smtp','elastic','sqs','vector'):
-            expected = {'flink':'51 → 2,500','smtp':'38 → 100.9','elastic':'0 → 65',
-                        'sqs':'505 → 0','vector':'3,076.2 → 878.9'}
-            assert expected[name] in value.text_content()
             focused(p, '#case-run')
             p.keyboard.press('Enter')
             p.wait_for_function("v=>document.querySelector('.experiment-value')?.textContent===v",
@@ -223,7 +296,7 @@ def test_trial_links(b, base):
 if __name__ == '__main__':
     with local_site() as site, sync_playwright() as pw:
         chromium = pw.chromium.launch(executable_path=os.environ.get('LAB_CHROME') or which('chromium'))
-        for test in (test_choices, test_examples, test_articles, test_trial_links):
+        for test in (test_reading, test_choices, test_examples, test_articles, test_trial_links):
             if len(sys.argv) == 1 or test.__name__[5:] in sys.argv[1:]:
                 test(chromium, site)
         chromium.close()

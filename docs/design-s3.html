@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Amazon S3 的分段都传完了，为什么文件还不能下载？ · myNotes</title>
-<meta name="description" content="上传进度刚到百分之百，队友点开链接却找不到文件。要区分最后一段到达、对象完整生成、共享目录可见这三个时刻。">
+<title>Amazon S3 怎样存文件，什么时候能安全分享？ · myNotes</title>
+<meta name="description" content="Amazon S3 是 AWS 托管的对象存储。应用给一份内容取一个键，上传后可以按键下载。它适合图片、视频和备份。云盘里谁能看到哪个版本，还要由应用管理。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
-<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
+<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-ebdfff96c3530628.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -26,23 +26,34 @@
 <nav class="rail-end" aria-label="系统设计">
 <a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
 <a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
-<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#百分之百是根据哪个分母算的">百分之百是根据哪个分母算的</a><a href="#多大的分段开几个并行请求">多大的分段，开几个并行请求</a><a href="#最后一段最像普通成功也最容易看错">最后一段最像普通成功，也最容易看错</a><a href="#对象已经可读目录为什么还是旧版本">对象已经可读，目录为什么还是旧版本</a><a href="#在画布分别碰一次请求上限和字节上限">在画布分别碰一次请求上限和字节上限</a><a href="#面试中再追问两件事">面试中再追问两件事</a><a href="#practice">把取舍带回画布</a></nav></details>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#先跟着一张头像走一遍">先跟着一张头像走一遍</a><a href="#百分之百是根据哪个分母算的">百分之百是根据哪个分母算的</a><a href="#多大的分段开几个并行请求">多大的分段，开几个并行请求</a><a href="#最后一段最像普通成功也最容易看错">分段都传完了，完成请求为什么还会失败</a><a href="#对象已经可读目录为什么还是旧版本">对象已经可读，目录为什么还是旧版本</a><a href="#在画布分别碰一次请求上限和字节上限">在画布分别碰一次请求上限和字节上限</a><a href="#面试中再追问两件事">面试中再追问两件事</a><a href="#interview">面试练习</a><a href="#practice">把取舍带回画布</a></nav></details>
 <main id="main" class="reader sd-article">
 <header class="reader-head"><div class="kicker">组件笔记　/　文件与对象　/　Amazon S3</div>
-<h1>Amazon S3 的分段都传完了，为什么文件还不能下载？</h1><p class="subtitle">上传进度刚到百分之百，队友点开链接却找不到文件。要区分最后一段到达、对象完整生成、共享目录可见这三个时刻。</p>
-<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=s3,minio&amp;experiment=s3&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 MinIO</a>
-<a href="system-design-lab.html?compare=s3,minio&amp;experiment=s3&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<h1>Amazon S3 怎样存文件，什么时候能安全分享？</h1><p class="subtitle">Amazon S3 是 AWS 托管的对象存储。应用给一份内容取一个键，上传后可以按键下载。它适合图片、视频和备份。云盘里谁能看到哪个版本，还要由应用管理。</p>
+<div class="sd-actions"><a class="sd-jump" href="#interview">面试自测</a><a href="system-design-lab.html?compare=s3,minio&amp;experiment=s3&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 MinIO</a>
+<a href="system-design-lab.html?compare=s3,minio&amp;experiment=s3&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>选型追问</a>
 <a href="system-design-lab.html?experiment=s3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
 <a href="system-design-lab.html?compare=s3,minio&amp;experiment=s3&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
-<div class="prose"><h2 id="百分之百是根据哪个分母算的">百分之百是根据哪个分母算的</h2>
+<div class="prose"><h2 id="先跟着一张头像走一遍">先跟着一张头像走一遍</h2>
+<p>网站只有一台机器时，把头像写到本机目录很方便。加了第二台，下一次请求落到另一台，文件可能就找不到了。可以让两台机器都访问同一个对象存储。以用户 42 更新头像为例。</p>
+<div id="walkthrough" class="sd-walk"><ol type="1">
+<li><strong>选个名字</strong>把存放对象的容器叫作桶（bucket）。在桶里选一个唯一的键（key），例如 <code>avatars/42/v3.jpg</code>。斜线是键的一部分，在普通通用桶里可以用开头相同的一段字来列出一批对象。</li>
+<li><strong>写入内容</strong>应用发起 <code>PUT</code>，上传图片字节和内容类型等描述信息。字节和这些信息一起构成对象。小图通常一次请求就能传完。</li>
+<li><strong>发布新版本</strong>写入确认后，应用把用户表里的头像键从 v2 改成 v3。上传失败就保留 v2。若改表失败，v3 还在桶里，只是暂时没有人引用。</li>
+<li><strong>从任意机器读回</strong>另一台机器查到用户的头像键，按键发起 <code>GET</code>，就能拿到图片。也可以给有权限的客户端签发短时有效的下载链接。</li>
+</ol></div>
+<p>要查“上周改过头像的用户”，可以给用户表中的更新时间建索引。要取其中一张图的原始字节，就用对象键。如果文件必须放在自己的机房，还可以评估 <a href="design-minio.html">MinIO</a>。应用都能用桶和键存取照片，自己部署时还要安排磁盘冗余、巡检和修复。下面把头像换成大文件。</p>
+<h2 id="百分之百是根据哪个分母算的">百分之百是根据哪个分母算的</h2>
 <p>设计一款团队云盘。设计师上传一份 600 MiB 的素材包，客户端切成一百份，每份 6 MiB。第一份到第九十九份都成功了，最后一份在网络波动后重试一次。客户端统计各个成功分段的字节，恰好等于文件大小，于是把进度条推到百分之百。</p>
 <p>此刻同事打开共享目录，应该看见新文件吗？如果应用还没把这些分段提交成完整对象，答案就不一定。更直观的界面会把「传输完成」「正在确认文件」「可以分享」分开。哪怕最后一个阶段只占很短时间，也要给它留一个能够失败、恢复和查询的状态。</p>
-<p>按 <a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html">Amazon S3 的分段上传流程</a>，发起上传后会得到上传编号。每次上传要指明该编号和分段序号，保存返回的实体标签等信息。完成时把编号和分段清单交给 S3，服务按分段序号升序拼接。若第八段先到、第五段后到，并不会因此交换文件里的顺序。重复上传相同序号会替换该段，所以重试时还要确保使用同一份原始文件。</p>
+<p>按 <a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html">Amazon S3 的分段上传流程</a>，发起上传后会得到上传编号 <code>UploadId</code>。每次传一段都要带上这个编号和段号 <code>PartNumber</code>，记下返回的实体标签 <code>ETag</code>，完成请求会用到它。</p>
+<p>完成时把编号和分段清单交给 S3，服务按分段序号升序拼接。若第八段先到、第五段后到，并不会因此交换文件里的顺序。重复上传相同序号会替换该段，所以重试时还要确保使用同一份原始文件。</p>
 <h2 id="多大的分段开几个并行请求">多大的分段，开几个并行请求</h2>
 <p><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/qfacts.html">S3 分段限制</a>规定一次上传最多一万段。通常每段至少 5 MiB、至多 5 GiB，最后一段不受最小值约束。前面的 6 MiB 只是方便手算。如果要上传 100 GiB，仍用每段 6 MiB，就需要约 17,067 段，超过这项限制。改为每段 16 MiB，只需 6,400 段。</p>
-<p>小段在网络中断后需要重传的字节少，但每段都有请求和回执。大段让开销更容易摊薄，也可能让一个慢请求占据执行位置更久。假设希望达到每秒 240 MiB，每段平均从发出到收到确认占 150 毫秒。每秒需要完成 40 段，稳定时平均约有六次请求在途。若实测单段耗时随并发增加而升高，就得重新估计，不能把六个并行请求当成任何链路都适用的设置。</p>
+<p>小段在网络中断后需要重传的字节少，但每段都有请求和回执。大段让开销更容易摊薄，也可能让一个慢请求占据执行位置更久。</p>
+<p>假设希望达到每秒 240 MiB，每段平均从发出到收到确认占 150 毫秒。每秒需要完成 <code>240 ÷ 6 = 40</code> 段，稳定时平均有 <code>40 × 0.15 = 6</code> 个请求正在等待确认。若实测单段耗时随并发增加而升高，就得重新估计，不能把六个并行请求当成任何链路都适用的设置。</p>
 <p><a href="https://blogs.halodoc.io/accelerating-file-uploads-performance-reliability-smart-optimization/">Halodoc 的上传优化记录</a>介绍了从后端转发、分段上传到客户端使用预签名地址的演进。直接上传能绕开应用服务器的大块数据转发，不过业务后端仍要确认谁有权写哪个对象、什么时候可以对外发布。<a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html">预签名地址文档</a>说明，地址有效期内可能重复使用，对同一个已有键发起上传也可能替换内容。可以为每次上传分配独立对象键，只让客户端写入本次允许的范围。</p>
-<h2 id="最后一段最像普通成功也最容易看错">最后一段最像普通成功，也最容易看错</h2>
+<h2 id="最后一段最像普通成功也最容易看错">分段都传完了，完成请求为什么还会失败</h2>
 <p>上传所有分段之后，客户端发出完成请求。<a href="https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html">CompleteMultipartUpload 接口说明</a>记录了一个容易忽略的情况。服务可以先发送 HTTP 成功状态，再继续处理，最终错误可能嵌在响应体里。若直接调用接口，必须检查完整响应。若使用 SDK，也要处理调用返回的错误和不确定结果。</p>
 <p>假设响应中途断开。重新打开上传任务时，先查本次独立对象键是否已经存在，比对预期字节数、上传元数据和约定的完整性校验。若对象已经正确生成，就可以补做目录发布。若仍在上传，查本地记录和服务端分段状态，确定哪些需要重传。不能把所有上传返回的实体标签一律当成完整文件的内容摘要，<a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/checking-object-integrity-upload.html">校验说明</a>与分段流程都区分了这些值。</p>
 <p>中途放弃的上传也要跟进。已经传上去的分段在完成或中止前会占用存储。可以按业务允许的续传期限配置<a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpu-abort-incomplete-mpu-lifecycle-config.html">清理未完成分段的生命周期规则</a>，另行处理已生成却没有被任何目录引用的完整对象。两者处在不同阶段，清理规则不能混用。</p>
@@ -51,19 +62,36 @@
 <p>假设甲乙都从目录版本 7 开始编辑。甲上传到独立键 A，乙上传到 B。乙先完成，目录成功切换到版本 8。甲随后完成，如果直接覆盖目录指针，乙的更新就会消失。可以把「目录仍为版本 7」作为发布条件，甲失败后保留独立副本供用户处理冲突。若目录清单也放在 S3，可评估<a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html">条件写入</a>来保护该清单。启用<a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/Versioning.html">对象版本管理</a>有利于找回旧版，但不能自动替两人合并编辑意图。</p>
 <h2 id="在画布分别碰一次请求上限和字节上限">在画布分别碰一次请求上限和字节上限</h2>
 <p>用 HTTP 请求直接连到 Amazon S3，模拟分段的数据传输。单条大小 6,144 KiB，平稳等间隔每秒 40 次，持续 10 秒。连线带宽 10,000 Mbps，存储选择 PUT，固定开销 8 毫秒，单实例带宽每秒 250 MiB，耗时变异系数归零。先用一个均匀分区前缀，客户端请求预算填零，400 次传输都可以完成。</p>
-<p>第二轮只把客户端预算改为每前缀每秒 30 次，约 100 次被拒。第三轮保留这项预算，把前缀数改成两个并假定均匀分布，400 次都能通过。最后只把带宽改成 1,000 Mbps，每秒约能传 20 个完整分段。输入停止时仍有约 200 次没有完成，之后才逐渐追上。</p>
+<p>第二轮只把客户端预算改为每前缀每秒 30 次，约 100 次被拒。第三轮保留这项预算，把前缀数改成两个并假定均匀分布，400 次都能通过。</p>
+<p>最后只把带宽改成 1,000 Mbps，忽略协议开销，每秒约能传 20 个完整分段。这里带宽用十进制的兆比特，文件用二进制的兆字节。每段占 <code>6 × 1,048,576 × 8</code> 比特。输入停止时仍有约 200 次没有完成，之后才逐渐追上。</p>
 <p>这里的 30 是自设应用预算。<a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html">AWS 的通用桶性能指南</a>给出的每个已分区前缀参考能力至少为每秒 3,500 次写类请求或 11,000 次读取类请求，服务会逐步扩容，过程中可能出现临时限流。画布没有把这些参考值设成硬上限，也没有实际创建上传会话。实验中的四百次传输无法证明四份素材包已经正确组装并发布。</p>
 <h2 id="面试中再追问两件事">面试中再追问两件事</h2>
 <p><a href="https://leetcode.com/discuss/post/6175036/">一份候选人自述</a>讨论类似 Dropbox 的设计，提到云存储和大文件分块上传，并以 S3 为例，未经雇主核实。下列故障为自拟。</p>
 <p><strong>手机断网两天，重新上传前最先要查什么？</strong> 核对原文件版本、会话有效性和已经完成的分段。若只过期了临时授权，重新校验权限后再签发需要的部分。若上传已被清理，则创建新会话，不能沿用旧编号。</p>
 <p><strong>为什么不直接把目录更新写在上传开始时？</strong> 可以提前登记待上传状态，便于展示进度和恢复，但可下载列表只能引用已经完成校验的对象。故障演练要分别打断分段传输、完成响应和目录提交，检查每个阶段留下的状态能否继续推进或安全清理。</p>
-</div><section class="sd-next">
+<h2 id="interview">面试练习</h2>
+<p class="sd-prompt">试着先口头回答，再展开示范。重点说清依据、取舍和验证方法。两道练习均由本站编写。</p>
+<section class="sd-round" aria-labelledby="round-1">
+<div class="sd-round-label">第一问</div>
+<h3 id="round-1">客户端报进度 100%，同事却打不开文件。你从哪里查起？</h3>
+<details><summary aria-describedby="round-1"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>我会先问进度条数的是已传字节，还是已经发布的文件。按上传编号核对分段清单，再确认完成请求的最终结果。若响应断了，我会按本次独立的键核对对象大小、校验值和版本。对象完整就查目录更新、读权限和下载链接，避免让用户重传整个文件。</p></details></section><section class="sd-round" aria-labelledby="round-2">
+<div class="sd-round-label">换个条件</div>
+<h3 id="round-2">如果上传过程中又有人改了同一份文件，怎样防止迟到的上传覆盖新版本？</h3>
+<details><summary aria-describedby="round-2"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>我会让两人分别写新键，更新目录时要求当前版本仍等于编辑开始时的版本。只有一个更新会成功，另一个保留冲突副本。测试时让先开始的人最后完成，再让同一次完成请求重试，检查目录、两份内容和操作记录是否一致。</p></details></section></div><section class="sd-next">
 <h2 id="practice">把取舍带回画布</h2>
-<p>存储能让同一对象的读取看到完整新旧版本，却无法让外部目录记录和文件同时提交。先展示链接可能把半成品暴露给读者。</p>
+<div class="sd-prediction">
+<p>每秒上传 40 个分段，给客户端加上每秒 30 次的预算，十秒内有多少次会被拒？</p>
+<div class="sd-condition"><span>不另设请求上限</span>
+<svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg><span>每秒只允许 30 次</span></div>
+<details><summary>核对两轮模拟结果 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<div class="sd-measure">入口失败</div>
+<dl><div><dt>原配置</dt><dd>0 次</dd></div><div><dt>调整后</dt><dd>100 次</dd></div></dl>
+<p>每秒发 40 段，客户端预算只给 30 次。十秒少了 100 次机会。这里测的是自设预算。增加传输带宽，仍然不会放宽这个请求数限制。</p></details></div>
 <div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=s3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
-<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
-<details><summary>客户端发出完成请求，收到成功状态行后连接断开。现在能否宣布发布成功？如果重传会覆盖同名文件，该怎样恢复？</summary><p>完成接口还需检查完整响应。结果未知时按上传记录核对目标对象、版本与校验信息，确认完整后才能条件更新目录，避免覆盖新版本。</p></details>
-<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<span>先运行原配置，再点画布上方的“每秒只允许 30 次”。</span></div>
+<p class="sd-caption">数值来自本站预设模型。真实部署需要另外压测。公开面经为候选人自述，未经雇主核实。</p>
 <p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
 <div class="sd-related">
 <a href="system-design-cases.html#v1-14"><small>卷一 · 14</small>YouTube 型视频点播</a>
@@ -78,8 +106,9 @@
 <span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-crawler"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
 <a href="system-design-lab.html?interview=crawler"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
-<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#store"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>文件与对象</a>
-<a href="design-minio.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>MinIO 十六块盘坏了四块，为什么有的文件能读，有的读不了？</a></nav>
+<nav class="page-turns" aria-label="继续阅读">
+<a href="system-design-components.html#path-files"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 阅读路线 · 1 / 6</small>上传照片并通知用户</a>
+<a href="design-minio.html"><small>接着读 · MinIO <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>自己管理存储时，怎样从故障硬盘恢复文件？</a></nav>
 </main></div>
 <footer class="site-foot"><div class="wrap">
 <a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>

@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ObjectDB 只查了一张维修单，为什么装进来一整车零件？ · myNotes</title>
-<meta name="description" content="代码里只按编号取了一次对象，详情页却随零件数变慢。顺着对象引用往下走，看看哪些访问真正触发了数据加载。">
+<title>ObjectDB 保存 Java 对象和它们之间的关联 · myNotes</title>
+<meta name="description" content="ObjectDB 是直接保存 Java 对象的数据库。维修系统可以先按编号找到一张工单，再沿工单里的关联取得每条明细用到的零件。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
-<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
+<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-ebdfff96c3530628.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -26,50 +26,80 @@
 <nav class="rail-end" aria-label="系统设计">
 <a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
 <a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
-<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#维修单上到底有几个对象">维修单上到底有几个对象</a><a href="#一次查找之后程序还做了什么">一次查找之后，程序还做了什么</a><a href="#同样叫缓存命中的东西不同">同样叫缓存，命中的东西不同</a><a href="#版本冲突保护哪份承诺">版本冲突保护哪份承诺</a><a href="#画布里怎样估这十二个引用">画布里怎样估这十二个引用</a><a href="#面试自拟追问">面试自拟追问</a><a href="#practice">把取舍带回画布</a></nav></details>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#八条维修明细都用了同一种螺母要复制八份资料吗">八条维修明细都用了同一种螺母，要复制八份资料吗</a><a href="#维修单上到底有几个对象">维修单上到底有几个对象</a><a href="#一次查找之后程序还做了什么">一次查找之后，程序还做了什么</a><a href="#同样叫缓存命中的东西不同">同样叫缓存，命中的东西不同</a><a href="#版本冲突保护哪份承诺">版本冲突保护哪份承诺</a><a href="#画布里怎样估这十二个引用">画布里怎样估这十二个引用</a><a href="#interview">面试练习</a><a href="#practice">把取舍带回画布</a></nav></details>
 <main id="main" class="reader sd-article">
 <header class="reader-head"><div class="kicker">组件笔记　/　数据库　/　ObjectDB</div>
-<h1>ObjectDB 只查了一张维修单，为什么装进来一整车零件？</h1><p class="subtitle">代码里只按编号取了一次对象，详情页却随零件数变慢。顺着对象引用往下走，看看哪些访问真正触发了数据加载。</p>
-<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=objectdb,mongo&amp;experiment=objectdb&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 MongoDB</a>
-<a href="system-design-lab.html?compare=objectdb,mongo&amp;experiment=objectdb&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<h1>ObjectDB 保存 Java 对象和它们之间的关联</h1><p class="subtitle">ObjectDB 是直接保存 Java 对象的数据库。维修系统可以先按编号找到一张工单，再沿工单里的关联取得每条明细用到的零件。</p>
+<div class="sd-actions"><a class="sd-jump" href="#interview">面试自测</a><a href="system-design-lab.html?compare=objectdb,mongo&amp;experiment=objectdb&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 MongoDB</a>
+<a href="system-design-lab.html?compare=objectdb,mongo&amp;experiment=objectdb&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>选型追问</a>
 <a href="system-design-lab.html?experiment=objectdb"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
 <a href="system-design-lab.html?compare=objectdb,mongo&amp;experiment=objectdb&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
-<div class="prose"><h2 id="维修单上到底有几个对象">维修单上到底有几个对象</h2>
-<p>设想一套 Java 维修系统。工单有编号、车辆、客户和多行维修明细，每行明细又指向零件与供应商。前台列表只显示工单编号和车辆牌照，技师详情要逐行显示零件名称，财务月底只想按供应商汇总支出。三种页面都从维修单出发，可它们需要加载的内容相差很大。</p>
-<p>ObjectDB 是面向 Java 对象的数据库。这里的对象有可识别的实体身份和引用关系，区别于按文件名存取整张图片的对象存储。两行明细可以引用同一个零件实体。修改零件目录中的名称后，下次重新读取引用时，历史工单是否也应该显示新名称？这个问题要在画连线前回答。</p>
-<p>一种做法是零件编号仍指向目录，成交时的名称和单价却复制到工单明细里。查看现货规格时沿引用找当前资料，重打旧发票时直接读历史字段。多存一份当时的数据，换来更清楚的业务语义。若只保留可变引用，后来改价就可能悄悄改掉历史账单的展示结果。</p>
+<div class="prose"><h2 id="八条维修明细都用了同一种螺母要复制八份资料吗">八条维修明细都用了同一种螺母，要复制八份资料吗</h2>
+<p>车间只有一张维修单时，把零件名称、规格、供应商和单价都抄到明细里很直观。几千张工单用了相同型号的螺母，厂家修正规格，逐张改就麻烦了。可月底重打发票又必须沿用当时的成交价。哪些数据要共享，哪些要冻结？</p>
+<div id="walkthrough" class="sd-walk"><ol type="1">
+<li><strong>技师打开维修单 W9</strong>Java 应用按工单类型和编号 W9 向 ObjectDB 查找，取回包含车辆信息和明细关联的工单对象。</li>
+<li><strong>应用展开十二条明细</strong>其中八条都记着同一个零件编号 P7，另外四条各用一种其他零件。</li>
+<li><strong>应用沿关联读取 P7</strong>它第一次取得 P7 时读到螺母的规格 M8，后面七条明细在同一次处理中可以复用这个对象。</li>
+<li><strong>技师页面显示当前规格</strong>它从对应零件对象取得名称和规格，列出十二条明细供技师核对。</li>
+<li><strong>财务打印原始发票</strong>程序沿用明细上保留的成交单价 2 元，即使 P7 目录价今天已经涨到 3 元。</li>
+</ol></div>
+<p>像 W9 和 P7 这样有独立身份、关掉程序后还能按身份取回的对象，称为<strong>实体</strong>。某条明细指向 P7 的关系叫引用。数据库负责保存身份和关系，业务决定历史价格是否跟着目录变。</p>
+<p><strong>“对象”指的是什么？</strong> ObjectDB 保存的是可以沿着引用找到零件的 Java 对象。若给维修单附一张现场照片，可把图片字节交给 <a href="design-s3.html">S3 对象存储</a>，在工单里记下图片的键。下载照片和查出用过某个零件的工单，需要的查找方式不同。</p>
+<h2 id="维修单上到底有几个对象">维修单上到底有几个对象</h2>
+<p><strong>只查了一张维修单，为什么装进来一整车零件？</strong> 前台列表只需要工单编号和车牌，技师想逐条核对规格，财务月底要按供应商统计支出。若三个页面都调用同一个「完整工单」接口，从车牌取到明细、零件，再取到每家供应商的地址，最轻的列表页也会为最重的详情付费。</p>
+<p>对象导航让技师不用每次手动拼装各层关系，代价是从调用代码不一定能一眼看清取了多少数据。若团队手头的关系表已经能稳定地按供应商和月份汇总，单为这张报表改用对象数据库并没有明显收益。先比较两条常用路径实际需要的字段和读取量。</p>
 <h2 id="一次查找之后程序还做了什么">一次查找之后，程序还做了什么</h2>
-<p>按 <a href="https://www.objectdb.com/java/jpa/persistence/retrieve">ObjectDB 的 JPA 实体读取文档</a>，应用可以用实体类型和主键查找对象。同一个持久化上下文已经管理相应实体时，可以复用它。集合与映射字段默认采用延迟加载，引用字段的获取方式也可以配置。在管理器保持打开的条件下，看似平常的一次属性访问可能触发额外加载。</p>
-<p>假设技师展开十二条明细，每条都需要一个零件名称。十二个引用中有八个指向同一款螺母，剩余四个各不相同。这样需要辨认五个不同的零件。若它们都在当前上下文中，继续读取名称可能无需再取这些实体。若每条明细都另开上下文，原本可复用的螺母就可能被重复加载。</p>
-<p>这依然不能直接换算成五次网络往返。数据库文件可能就在本机，也可能由远端引擎处理，一次传输可能带回多份数据。反过来，触摸一个零件又可能继续访问供应商、地址和其他关联。测量时把取得工单本身、第一次遍历明细、取得零件名称以及生成响应拆开，再重复遍历一次。第二次快很多，才有理由继续检查上下文复用和首次加载。</p>
-<p>如果为了消除这种不确定性，把整个关系图都设置为立即加载，前台只看牌照也可能付出明细的成本。更具体的方案是按页面明确要返回的字段，在管理器仍有效时组装好响应。<a href="https://www.objectdb.com/java/jpa/persistence/managed">实体生命周期文档</a>解释了关闭管理器后对象与它脱离的状态。不要让通用序列化器自行决定沿每条引用走多远。</p>
+<p>Java 的持久化接口 JPA 用 <code>EntityManager</code> 管理实体的查找与变更。可以把它当前跟踪的一组对象理解为这次工作用的<strong>持久化上下文</strong>。按 <a href="https://www.objectdb.com/java/jpa/persistence/retrieve">ObjectDB 的 JPA 实体读取文档</a>，同一个管理器再按相同身份查找，能复用已经管理的对象。若对象还不在这里，也可能从启用的二级缓存装入，随后才需要去数据库取。</p>
+<p>工单编号和明细集合的加载时机可能不同。取得工单时连同相关对象取回叫立即加载，等第一次访问时再取叫延迟加载。集合与映射字段默认采用延迟加载，普通单值引用的策略另看映射配置。刚取到 W9 就停止计时，可能把真正昂贵的明细展开漏掉了。</p>
+<p>回到这十二个引用。同一上下文里，若五种零件一开始都没加载，也没有中途清除或刷新，按身份复用时只需首次装入五个不同的零件对象。若每条明细另开一次上下文，P7 就有可能反复装入。两种情况下都不能直接把对象数换算成网络往返次数。数据库可能就在本机，一次远程读取也可能同时带回多个对象。</p>
+<p>我会分开计时，先只取 W9，再第一次遍历明细，再访问零件名称，最后把页面需要的字段编码成响应。保持上下文，再重复遍历一次。若第二次明显快，就对比两次有多少数据库请求、从缓存取回多少、传了多少字节。把全部关联改成立即加载，往往只是把成本移到第一步。</p>
+<p><a href="https://www.objectdb.com/java/jpa/persistence/managed">实体生命周期文档</a>解释了关闭管理器后对象会脱离管理。列表页可以在管理器仍有效时，只挑工单号和车牌组成响应。若把整张对象关系图交给通用的响应编码器，可能在最后一步突然读取许多无关字段，或到那时已无法取得尚未加载的内容。</p>
 <h2 id="同样叫缓存命中的东西不同">同样叫缓存，命中的东西不同</h2>
-<p>第一层复用属于一次持久化上下文，解决的是相同身份的实体是否已由这个管理器持有。数据库引擎还能缓存文件页，一页里可能存有多份对象数据。另有查询结果缓存，在参数相同且相关数据没变时，有机会避免重复执行查询。三层的命中不能混成同一项指标。</p>
+<p>这里有几种不同的复用。当前上下文复用已经由它管理的 P7，二级缓存有机会让其他上下文省掉再次向数据库取数。数据库引擎还能缓存文件页，一页可能有多份对象数据。查询结果缓存则针对相同查询，在相关数据没变时避免重复计算。要判断哪里省了时间，就得分开测。</p>
 <p><a href="https://www.objectdb.com/java/jpa/setting/database">ObjectDB 数据库配置页</a>展示的例子包含 64 MB 页缓存、32 MB 查询结果缓存和 10 个并发处理线程。文档把页缓存大小描述为提示，线程数限制引擎能同时服务的请求。这些数字只适合作为演练起点。要另外测量 Java 堆上的业务对象、解码空间和每个请求持有的结果。一个查询只占几页文件，展开后也可能形成一大批相互引用的内存对象。</p>
-<p>有一份很有用的<a href="https://www.objectdb.com/forum/1898">官方技术支持记录</a>。提问者使用 JDO 的 <code>PersistenceManager</code>，让多条线程共享一个实例。支持团队解释，共享实例上的相关方法经过同步，要并发访问可以使用多个实例。排查吞吐不再上升时，可以先比较共享同一管理器与独立工作单元。这是特定接口与实现的讨论，不能由此断言所有 Java 数据库的并发都受同一限制。</p>
+<p><a href="https://www.objectdb.com/forum/1898">官方技术支持记录</a>里有一个并发反例。提问者用的是 Java 的另一套访问接口 JDO，多个线程共用同一个 <code>PersistenceManager</code>。支持团队解释，这个实例上的相关方法会同步执行，要并发访问可用多个实例。若加线程后请求仍排队，先确认管理器的共享方式。不能把这份 JDO 答复直接当成 JPA 的线程安全承诺。</p>
 <h2 id="版本冲突保护哪份承诺">版本冲突保护哪份承诺</h2>
 <p>维修单预算为 1,000 元，已有支出 900 元。技师甲打算把第一项费用增加 80 元，技师乙打算把第二项增加 70 元。两人各自看见预算足够，修改不同的明细对象并提交。最后总额达到 1,050 元。两个对象都没有被别人改过，逐实体版本检查不一定发现这个错误。</p>
-<p>按 <a href="https://www.objectdb.com/java/jpa/persistence/lock">ObjectDB 乐观与悲观锁说明</a>，它默认对实体维护版本，在刷新写入或提交时检查要修改或删除的对象是否发生版本冲突。可以把支出汇总维护在一份共同的预算实体上，规定每次调整明细都必须同时更新它。两人基于同一旧版本提交时，后一次会遇到冲突。重新读入最新总额后再检验预算，不能只把刚才那笔加法无条件重复一次。</p>
-<p>若冲突很频繁，也可考虑先锁住预算实体，再在短事务内检查并写入。等待提前了，重复计算可能减少，但同一份预算的修改也被串行化。把询问客户是否同意加价的几分钟留在事务中，其他技师就可能持续等锁。</p>
+<p>两个人各自先计算，提交时再核对自己依据的对象有没有被改过，叫作乐观锁。按照 <a href="https://www.objectdb.com/java/jpa/persistence/lock">ObjectDB 的锁说明</a>，默认按实体检查版本，提交时核对要更新或删除的对象。两位技师碰的是两条不同明细，数据库看不出它们还有共同的预算限制。</p>
+<p>让 W9 另有一份预算实体，每次调价都同时更新这份实体和相关明细。两人都从 900 元开始，甲先提到 980 元并提交，乙凭旧版本提交会遇到冲突。乙结束失败的事务，重读 980 元后，发现再加 70 元会超支，应该请客户批准。把刚才那次加法不加判断地再执行一遍，仍会冲破上限。</p>
+<p>若冲突频繁，也可以先锁住预算实体，再检查和写入，这叫悲观锁。重复计算少了，同一张单的调价却要排队。等待客户是否同意加价的几分钟，应留在事务之外。</p>
 <p><a href="https://www.objectdb.com/forum/2970">另一份支持记录</a>描述旧版本 JDO 中刷新已修改对象后反复出现乐观锁异常，官方回复限定在 JDO 的 <code>refresh</code>，建议试用 2.9.4_01。它没有说明 JPA 同样存在该问题。实战教训是记录接口、版本、对象标识与每次重试看到的版本号，重试要有上限。若版本根本没有变化，继续无限循环不会自动获得新的业务事实。</p>
 <h2 id="画布里怎样估这十二个引用">画布里怎样估这十二个引用</h2>
-<p>把服务接到 ObjectDB，关闭写入和扫描，点查耗时暂填 2 毫秒，关联对象数填 12，上下文命中比例填 75%。教学模型按未命中引用平均还有三个来估算，根对象加三次等价读取，一共约 8 毫秒。换一批很少复用零件的工单，只把命中比例降低到 25%，估算会变成约 20 毫秒。再分别调页缓存和查询缓存，观察内存预算，不能期待这两项自动改写上下文命中率。</p>
+<p>在画布上把网页请求接到服务，再接 ObjectDB。平稳等间隔每秒 60 次，持续 10 秒，共 600 次请求。关闭写入和扫描，点查耗时暂填 2 毫秒，耗时变异系数归零，关联对象数填 12，上下文命中比例填 75%。</p>
+<p>可以想象 W9 的五种零件里已有两种在当前上下文中，剩下三种要首次取得。教学模型把每次额外加载按一次点查计，根对象加三次等价读取，共约 8 毫秒。</p>
+<p>换一批很少复用零件的工单，十二条明细指向九种尚未取得的零件。只把命中比例改成 25%，根对象加九次等价读取，共约 20 毫秒。第二轮已经换了工单分布，不能把它解释成 W9 在同一上下文里首次加载了九个不同零件。再分别调页缓存和查询缓存，观察内存预算，两项都不会自动改写上下文命中率。</p>
 <p>模型没有真实对象图、懒加载或版本冲突。用相同工单分别测标题页和完整明细页，检查第一次访问的额外耗时，再根据实际请求间的差异校准参数。若点查实测已经包含整个详情页的展开，关联数应先归零，避免重复计费。</p>
-<h2 id="面试自拟追问">面试自拟追问</h2>
+<h2 id="interview"><span id="面试自拟追问">面试练习</span></h2>
 <p><a href="https://leetcode.com/discuss/post/7774527/">一位候选人的自述</a>提到乐观锁与悲观锁的区别，未经雇主核实，没有要求使用 ObjectDB。下面借维修单把术语变成两个可以验证的选择。</p>
-<p><strong>用户在页面停了半小时才提交，应该一直锁住工单吗？</strong> 打开页面时记录依据的版本，提交时再比较。若期间已有变更，展示冲突字段并重新核算，避免把人的思考时间变成数据库锁等待。</p>
-<p><strong>月底按供应商汇总，能把所有工单都加载后在内存里走一遍吗？</strong> 先估总明细数量和展开后内存。若只需要金额与分组，优先比较直接投影、聚合查询或预先生成的汇总。用同一批历史快照核对金额是否一致，再比较读盘、堆内存和完成时长。</p>
-</div><section class="sd-next">
+<p class="sd-prompt">试着先口头回答，再展开示范。重点说清依据、取舍和验证方法。两道练习均由本站编写。</p>
+<section class="sd-round" aria-labelledby="round-1">
+<div class="sd-round-label">第一问</div>
+<h3 id="round-1">客户授权的预算上限是 1,000 元。技师打开工单半小时后才提交，既怕超支又不想一直锁住，具体会怎么做？</h3>
+<details><summary aria-describedby="round-1"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>我会让页面带回它当时依据的明细版本和调整金额，不会从打开页面开始就占一个数据库事务。提交时重读最新预算，检查要改的明细是不是已经被别人调整，算出新总额，再把预算和明细放进同一笔短事务。所有能改金额的入口都要遵守这条规则，包括管理员的批量修正。</p>
+<p>我会让两位技师都从 900 元开始，各改一条不同的明细，同时提交加 80 元和加 70 元。最后只能有一个调价成功，另一个要拿到最新余额重新决定。若只测两个人都改同一条明细，就测不出这个漏洞。</p></details></section><section class="sd-round" aria-labelledby="round-2">
+<div class="sd-round-label">换个条件</div>
+<h3 id="round-2">现在有一位技师提交成功，但网络断了，手机把加 80 元的操作又发了一次。预算版本还能保护他吗？</h3>
+<details><summary aria-describedby="round-2"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>版本能发现旧数据被改过，不能告诉我上次的修改是不是他本人提交的。我会给这次调价生成固定操作编号，和明细、预算变更一起记录。重试先查这笔操作，内容相同就返回原结果，同号却变成 90 元就拒绝。并发重试还得让同一操作编号只能成功登记一次。</p>
+<p>测试时丢掉第一次成功回执，再让别人修改同一张单，最后重发原请求。应当既能找到原来那笔 80 元的结果，又不会把后来的合法调整覆盖掉。月底还要从调价明细重新算一次，总额应与预算实体相符。</p></details></section></div><section class="sd-next">
 <h2 id="practice">把取舍带回画布</h2>
-<p>把所有关联都改成立即加载，会让只读标题的请求也牵出整批明细。相反，过早关闭上下文又可能让后续导航无法取得需要的数据。</p>
+<div class="sd-prediction">
+<p>每张工单展开 12 个引用，能复用的对象变少，一次读取会多花多少时间？</p>
+<div class="sd-condition"><span>上下文命中 75%</span>
+<svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg><span>命中率降到 25%</span></div>
+<details><summary>核对两轮模拟结果 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<div class="sd-measure">本地平均处理</div>
+<dl><div><dt>原配置</dt><dd>8 ms</dd></div><div><dt>调整后</dt><dd>20 ms</dd></div></dl>
+<p>12 个引用里，额外加载从 3 个变为 9 个。加上根对象，每次等价读取 2 毫秒，合计就从 8 毫秒变为 20 毫秒。真实访问还受批量加载和对象复用影响。</p></details></div>
 <div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=objectdb"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
-<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
-<details><summary>两位技师各改一件零件，实体版本检查都通过，整张维修单的预算却超了。乐观锁为什么没有发现这场冲突？</summary><p>检查发生在受保护的实体上。两笔修改若碰不到同一版本，可以各自通过。把总额约束放到共同更新的预算实体，再按冲突结果重算。</p></details>
-<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<span>先运行原配置，再点画布上方的“命中率降到 25%”。</span></div>
+<p class="sd-caption">数值来自本站预设模型。真实部署需要另外压测。公开面经为候选人自述，未经雇主核实。</p>
 <p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
 <p><a href="system-design-lab.html?example=object">用对象关联样例试验延迟加载与身份缓存</a></p></section>
-<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#db"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>数据库</a>
-<a href="design-mongo.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>MongoDB 把评论放进商品文档，爆款上架后会怎样？</a></nav>
+<nav class="page-turns" aria-label="继续阅读">
+<a href="system-design-components.html#path-storage"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 阅读路线 · 4 / 7</small>为应用选择数据存储</a>
+<a href="design-cassandra.html"><small>接着读 · Cassandra <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>按频道读历史消息，数据该分到哪里？</a></nav>
 </main></div>
 <footer class="site-foot"><div class="wrap">
 <a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>

@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PostgreSQL 在同一个事务里数出十份文档，怎么列出了十一份？ · myNotes</title>
-<meta name="description" content="工作区页面先查文档总数，再查最近更新的列表。两条语句都对，拼出来的页面却对不上。关键在于它们各自看到了哪个时刻。">
+<title>PostgreSQL 用关系表保存业务数据，查询持续变化的列表 · myNotes</title>
+<meta name="description" content="PostgreSQL 是一种关系数据库。协作文档应用可以把工作区、文档和作者分别存进表，按条件关联和排序，生成团队最近编辑的文档列表。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
-<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
+<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-ebdfff96c3530628.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -26,50 +26,79 @@
 <nav class="rail-end" aria-label="系统设计">
 <a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
 <a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
-<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#一次请求里有两个现在">一次请求里有两个现在</a><a href="#翻到第二页又出现了熟悉的标题">翻到第二页，又出现了熟悉的标题</a><a href="#查询需要看多少行取决于怎样排队">查询需要看多少行，取决于怎样排队</a><a href="#为什么调大一个参数会拖慢别的请求">为什么调大一个参数会拖慢别的请求</a><a href="#放到副本或分片之后还有哪笔账">放到副本或分片之后，还有哪笔账</a><a href="#在画布上做一次受控的排序实验">在画布上做一次受控的排序实验</a><a href="#面试追问中的需求变化">面试追问中的需求变化</a><a href="#数据量增加三倍怎样判断是否真的该分片">数据量增加三倍，怎样判断是否真的该分片？</a><a href="#practice">把取舍带回画布</a></nav></details>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#最近编辑的文档谁来决定第一页显示哪几份">最近编辑的文档，谁来决定第一页显示哪几份</a><a href="#一次请求里有两个现在">一次请求里有两个现在</a><a href="#翻到第二页又出现了熟悉的标题">翻到第二页，又出现了熟悉的标题</a><a href="#查询需要看多少行取决于怎样排队">查询需要看多少行，取决于怎样排队</a><a href="#为什么调大一个参数会拖慢别的请求">为什么调大一个参数会拖慢别的请求</a><a href="#放到副本或分片之后还有哪笔账">放到副本或分片之后，还有哪笔账</a><a href="#在画布上做一次受控的排序实验">在画布上做一次受控的排序实验</a><a href="#面试追问中的需求变化">面试追问中的需求变化</a><a href="#interview">面试练习</a><a href="#practice">把取舍带回画布</a></nav></details>
 <main id="main" class="reader sd-article">
 <header class="reader-head"><div class="kicker">组件笔记　/　数据库　/　PostgreSQL</div>
-<h1>PostgreSQL 在同一个事务里数出十份文档，怎么列出了十一份？</h1><p class="subtitle">工作区页面先查文档总数，再查最近更新的列表。两条语句都对，拼出来的页面却对不上。关键在于它们各自看到了哪个时刻。</p>
-<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=postgres,mysql&amp;experiment=postgres&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 MySQL</a>
-<a href="system-design-lab.html?compare=postgres,mysql&amp;experiment=postgres&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<h1>PostgreSQL 用关系表保存业务数据，查询持续变化的列表</h1><p class="subtitle">PostgreSQL 是一种关系数据库。协作文档应用可以把工作区、文档和作者分别存进表，按条件关联和排序，生成团队最近编辑的文档列表。</p>
+<div class="sd-actions"><a class="sd-jump" href="#interview">面试自测</a><a href="system-design-lab.html?compare=postgres,mysql&amp;experiment=postgres&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 MySQL</a>
+<a href="system-design-lab.html?compare=postgres,mysql&amp;experiment=postgres&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>选型追问</a>
 <a href="system-design-lab.html?experiment=postgres"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
 <a href="system-design-lab.html?compare=postgres,mysql&amp;experiment=postgres&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
-<div class="prose"><h2 id="一次请求里有两个现在">一次请求里有两个现在</h2>
-<p>设想一款团队笔记，工作区里只有十份文档。网页要展示总数和最近二十份文档，后端把两条查询包在同一个事务中。甲先数出十份。乙在同一个工作区新建文档并提交。甲接着查询列表，结果有十一行，第一页甚至比标题中的总数还多。</p>
-<p>在 PostgreSQL 18 默认的已提交读隔离级别下，这个结果完全可能。对普通查询，数据库按语句开始时的快照选择可见记录，同一事务内后发的语句可能看见中间提交的更改。改成可重复读后，事务通常从第一条非事务控制语句开始使用同一快照。细节可对照 <a href="https://www.postgresql.org/docs/18/transaction-iso.html">PostgreSQL 的事务隔离说明</a>。</p>
-<p>想让总数和列表对得上，可以在同一条查询里同时拿到两者，也可以在短暂的只读可重复读事务里做两次查询。前者省掉一次往返，但若采用窗口计数，可能必须先看完整个结果集，原来只取最前面二十行的计划就不再便宜。后者保留两种访问路径，也要确保两次查询确实属于同一个数据库事务。</p>
+<div class="prose"><h2 id="最近编辑的文档谁来决定第一页显示哪几份">最近编辑的文档，谁来决定第一页显示哪几份</h2>
+<p>工作区只有十份笔记时，把文档标题全取回来，让网页数一数、排个序就能展示。文档增加到几十万份，浏览器为了一页二十个标题下载整张表就太浪费了。可以把筛选、排序和限制条数都交给保存文档的数据库。</p>
+<div id="walkthrough" class="sd-walk"><ol type="1">
+<li><strong>小宁打开工作区 W7</strong>她想看最近编辑的二十份文档，也想知道团队一共有多少份。</li>
+<li><strong>应用请求一次只读事务</strong>它要求两次查询看到同一批已提交的数据，选择可重复读，第一条查询数出 W7 有十份文档。</li>
+<li><strong>同事保存新文档 D11</strong>另一个连接把 D11 加入 W7 并提交，新打开页面的人已经可以看到它。</li>
+<li><strong>应用继续取小宁的第一页</strong>数据库仍按第二步看到的范围，按更新时间和编号倒序取最多二十行，返回十个标题。</li>
+<li><strong>应用结束事务并返回页面</strong>这次总数和列表都是十，小宁再次刷新时会发起新的读取，才看到第十一份文档。</li>
+</ol></div>
+<p>数据库把一组需要共同处理的操作放在事务中。<a href="design-mysql.html">MySQL 的抢票例子</a>用事务把两次修改绑在一起。这里即使只读不写，也可以用事务规定两次读取要共同面对哪一批记录。即便同事可以随时添加文档，小宁也能得到一份内部相符的页面。若删掉第二步的「可重复读」，会怎样？</p>
+<h2 id="一次请求里有两个现在">一次请求里有两个现在</h2>
+<p><strong>在同一个事务里数出十份文档，怎么列出了十一份？</strong> 保留刚才的先后顺序，只把事务改成 PostgreSQL 18 默认的已提交读。数总数时 D11 还没提交，列表查询开始时 D11 已提交。两条语句各自读到对的东西，拼在一起却出现标题写十、下面列十一的页面。</p>
+<p>数据库能在更新同一行时保留新旧版本，按读取者当时有权看见的提交挑选版本，这种机制叫<strong>多版本并发控制</strong>。决定能看见哪些版本的一组条件叫快照，不用给每个读者复制一整份数据库。<a href="https://www.postgresql.org/docs/18/transaction-iso.html">PostgreSQL 的事务隔离说明</a>规定，已提交读下普通查询每条语句取快照，可重复读通常从事务里第一条非事务控制语句开始沿用同一快照。</p>
+<p>要精确总数，可以像上面那样做两次查询，也可以让一条查询同时返回总数和列表。后者省掉一次往返，但若让每行都带上整个结果集的行数，数据库往往要先看完所有匹配行，不能读满二十个标题就停。前者允许两条查询各走最合适的路径，代价是应用要确保两次查询使用同一连接的同一事务。</p>
 <p>先问产品一个朴素的问题。用户只想知道后面还有没有文档，还是一定要看精确总数？若只需要下一页按钮，试着多读一行。读到第二十一行就知道后面还有，页面仍显示二十行。删去昂贵的精确计数，连两次查询之间的矛盾也一起消失了。</p>
 <h2 id="翻到第二页又出现了熟悉的标题">翻到第二页，又出现了熟悉的标题</h2>
-<p>按更新时间倒序浏览。用户刚读完第一页，有人在最前面新建了一篇。第二次请求跳过二十行再取二十行，原来的第二十篇已变成第二十一篇，于是又出现一次。即便两次请求各自使用可重复读，两份事务也不共享同一个快照。</p>
-<p>一种更稳定的做法是把更新时间和唯一文档编号一起用作排序依据。返回第一页时记录最后一行的两个值，下一页寻找在这个顺序里更靠后的记录。编号用来打破相同时间的并列。<a href="https://www.postgresql.org/docs/18/queries-limit.html">分页文档</a>还提示，偏移量跳过的行仍需在服务端算出来，大偏移可能很慢。</p>
+<p>假设 W7 现在有一百份文档。按更新时间倒序看完第一页，原本排第二十的是 D70。有人新建一篇排到最前面，第二页再跳过二十行读取，D70 已排到第二十一，又出现一次。给两次网页请求各自开一个可重复读事务，它们也不会共享同一份快照。</p>
+<p>可以把上一页的最后一个位置传回来，叫作游标。比如上一页止于中午十二点整的 D70，先按时间从新到旧，同一时刻再按唯一编号从大到小排。下一页只找十二点以前的文档，以及十二点整且编号排在 D70 后面的文档。这样新建在顶部的文章不会把 D70 挤回下一页。<a href="https://www.postgresql.org/docs/18/queries-limit.html">分页文档</a>还提醒，按偏移量跳过的行仍需在服务端算出来，越往后翻越可能慢。</p>
 <p>这种游标也有边界。原本位于下一页的文档刚被编辑，更新时间提前到第一页，它可能被当前浏览过程漏过。实时列表通常可以接受刷新后再看到变化。如果需求是导出某个时刻全部文档且一份不漏，就该把导出作为独立任务，在受控快照下保存清单或结果，避免让用户开着浏览器多久就占着事务多久。</p>
 <h2 id="查询需要看多少行取决于怎样排队">查询需要看多少行，取决于怎样排队</h2>
-<p>对按工作区查询、按时间和编号倒序的请求，可以评估一棵依次包含工作区编号、更新时间和文档编号的 B 树。先用工作区等值条件缩小范围，再按需要的顺序读取，得到足够多的可见记录就停止。<a href="https://www.postgresql.org/docs/18/indexes-multicolumn.html">多列索引</a>与<a href="https://www.postgresql.org/docs/18/indexes-ordering.html">索引排序规则</a>解释了为什么列的先后和排序方向会改变这条路径。</p>
+<p>文档表可以另建一套按字段有序排列、便于查找的结构，叫索引。若索引先按工作区分组，组里按更新时间和文档编号倒序排列，查询就能直接找到 W7 那一段，从最新的一端往下读，拿够二十份可见的文档就停。这是用 B 树索引同时解决筛选和排序的一种思路。<a href="https://www.postgresql.org/docs/18/indexes-multicolumn.html">多列索引</a>与<a href="https://www.postgresql.org/docs/18/indexes-ordering.html">索引排序规则</a>解释了为什么字段的先后和排序方向会改变读取路径。</p>
 <p>如果用户还要求全文筛选，符合条件的文档很稀疏，按时间向后找二十个匹配项就可能仍要检查很多记录。若工作区只有几十份文档，直接扫完再排序也可能更省。拿一小一大两个工作区分别运行 <a href="https://www.postgresql.org/docs/18/using-explain.html">EXPLAIN 的实际计划分析</a>，记录估计与实际的差异、过滤掉多少行、排序在内存里还是落到磁盘。只看最终的二十行，会把前面的大量工作藏起来。</p>
 <h2 id="为什么调大一个参数会拖慢别的请求">为什么调大一个参数会拖慢别的请求</h2>
-<p><a href="https://www.postgresql.org/docs/18/runtime-config-resource.html">PostgreSQL 18 的内存设置</a>把 <code>work_mem</code> 解释为查询操作使用临时文件前的基础内存额度，默认 4 MB。一次复杂查询可能有多个排序和哈希操作同时工作，哈希预算还有乘数。共享缓冲 <code>shared_buffers</code> 是另一份预算，内存在 1 GB 以上的专用数据库主机可以从约四分之一内存起调，仍需给系统缓存及任务工作区留空间。</p>
+<p>排序时，中间数据放不进可用内存就可能临时写到磁盘。<a href="https://www.postgresql.org/docs/18/runtime-config-resource.html">PostgreSQL 18 的内存设置</a>里，<code>work_mem</code> 是一个排序等操作开始使用临时文件前的基础额度，默认 4 MB。</p>
+<p>一次查询可能同时做几个排序，用于匹配记录的哈希表还会用到单独的预算乘数。缓存表和索引页的 <code>shared_buffers</code> 是另一份开销，内存在 1 GB 以上的专用数据库主机可以从约四分之一内存起调。</p>
 <p>假设夜间有 40 个同时运行的报表，每个计划里有两个同时活跃且用满预算的排序。每个排序给 4 MiB，合计约 320 MiB。若为了某一份报表把全局设置抬到 64 MiB，同一批排序就可能需要 5 GiB。这里做的是情景估算，还没加入并行工作进程、哈希表和其他会话，也不能反过来断言数据库启动时已分配这些内存。</p>
-<p>先通过 <a href="https://www.postgresql.org/docs/18/pgstatstatements.html">pg_stat_statements</a>按语句汇总调用次数、耗时和临时块读写。若只有导出任务大量溢写，限制导出并发并为这类事务单独试调，比让所有在线查询共享更高上限容易验证。同时观察<a href="https://www.postgresql.org/docs/18/routine-vacuuming.html">旧版本回收</a>，长事务保持的快照可能仍需要那些已被更新的行版本，使空间暂时无法重用。</p>
+<p>先通过 <a href="https://www.postgresql.org/docs/18/pgstatstatements.html">pg_stat_statements</a> 按语句汇总调用次数、耗时和临时块读写。若只有导出任务大量写临时文件，我会限制导出并发，单独为导出事务试调。另一个容易忽略的成本是<a href="https://www.postgresql.org/docs/18/routine-vacuuming.html">旧版本回收</a>。只要一位长时间读取的用户仍可能看到旧版本，系统就得为它保留空间。</p>
 <h2 id="放到副本或分片之后还有哪笔账">放到副本或分片之后，还有哪笔账</h2>
 <p>只读副本能接走部分查询，却会引入复制进度差。刚写入的文档可能尚未到达副本，长查询还可能和日志回放冲突。<a href="https://www.postgresql.org/docs/18/hot-standby.html">热备文档</a>解释了取消查询、延迟回放和反馈给主库暂缓清理之间的牵制。要求立即看见自己编辑结果的请求，需要留在主库，或先证明所选副本追上了相应提交位置。</p>
 <p><a href="https://www.notion.com/blog/sharding-postgres-at-notion">Notion 的分片复盘</a>介绍了按工作区编号划分相关数据，并让应用路由到相应数据库。这样一次工作区读取容易留在同一处。跨工作区的全局最近文档则可能要向多处分发查询、合并结果，还要规定某一片超时时页面显示什么。不能用数据库总量除以分片数来代表最大工作区的真实压力。</p>
 <h2 id="在画布上做一次受控的排序实验">在画布上做一次受控的排序实验</h2>
-<p>依次连接 HTTP 请求、自定义服务和 PostgreSQL，平稳等间隔每秒 10 次，持续 10 秒。数据库只做扫描，每次一万行，每行 512 字节，单实例带宽每秒 512 MiB。点查 1 毫秒，实测扫描均值和耗时变异系数都填零。给扫描附加 20 MiB 排序量，每次排序可用 4 MiB。模型只算一个排序，超出的 16 MiB 记作一次写和一次读，合计 32 MiB 附加传输。第二轮只把排序预算升到 20 MiB。按带宽算，每次少花约 62.5 毫秒。当前模拟数据库平均处理时间从约 73 毫秒降到约 10.5 毫秒，单次排序的活动内存多出 16 MiB。最后增加同时运行的任务，看看先撞到内存还是介质能力。</p>
+<p>依次连接 HTTP 请求、自定义服务和 PostgreSQL，平稳等间隔每秒 10 次，持续 10 秒。数据库只做扫描，每次一万行，每行 512 字节，单实例带宽每秒 512 MiB。点查 1 毫秒，实测扫描均值和耗时变异系数都填零。给扫描附加 20 MiB 排序量，每次排序可用 4 MiB。</p>
+<p>这里 20 MiB 是刻意给模拟器输入的中间结果大小，不能从一万行、每行 512 字节直接推出。模型只算一次排序，超出的 16 MiB 要写一次、读一次，合计 32 MiB 附加传输。第二轮只把排序预算升到 20 MiB，每次按带宽估算少花 32 ÷ 512 秒，即 62.5 毫秒。</p>
+<p>复跑时数据库平均处理时间从约 73 毫秒降到 10.5 毫秒，单次排序的活动内存多出 16 MiB。再增加同时运行的任务，观察先耗尽的是内存还是磁盘能力。真实排序可能分多轮读写，实际多给 16 MiB 能否避免临时文件，还要看查询计划。</p>
 <p>实验没有执行查询优化器，也不管理真实快照。用两个数据库会话复现开头的读写顺序，再把采得的点查和扫描均值用于模拟。若扫描均值里已包含临时文件开销，关闭附加排序估算，避免重算。</p>
 <h2 id="面试追问中的需求变化">面试追问中的需求变化</h2>
 <p><a href="https://leetcode.com/discuss/post/8286346/amazon-sde-2-l5-bangalore-interview-expe-24nl/">一份协作文档设计的候选人自述</a>未经雇主核实，原题关注协同编辑。这里借用文档场景，自拟两道围绕读取和分片的追问，不假定原题指定过 PostgreSQL。</p>
-<p><strong>所有编辑都写入同一份热门文档，按工作区分片能解决吗？</strong> 同一工作区仍会落到一处。先定位是否争抢同一行，再考虑按编辑事件追加、合并成快照，让读取根据版本重建。合并顺序和并发编辑冲突需要应用单独约定。</p>
-<p><strong>跨工作区列表只剩一个分片没回，应该先发吗？</strong> 如果承诺全局最新二十份，那一片可能拥有全部二十份，不能把部分结果标成完整。若允许暂缺，明确标记遗漏范围并保留恢复后的刷新入口，统计完整结果和部分结果各自的比例。</p>
-<h2 id="数据量增加三倍怎样判断是否真的该分片">数据量增加三倍，怎样判断是否真的该分片？</h2>
+<p><strong>所有编辑都写入同一份热门文档，按工作区分片能解决吗？</strong> 同一工作区仍落在一处。先定位是否在争抢同一行，再考虑按编辑事件逐条追加、定期合成文档快照。应用还得约定并发编辑如何排序和合并。</p>
+<p><strong>跨工作区列表只剩一个分片没回，应该先发吗？</strong> 如果承诺全局最新二十份，恰好那一片可能拥有全部二十份。若允许暂缺，就明确标记遗漏范围并保留刷新入口，统计完整结果和部分结果各自的比例。</p>
+<h2 id="interview"><span id="数据量增加三倍怎样判断是否真的该分片">面试练习</span></h2>
 <p>候选人解释项目为何选择 PostgreSQL，随后讨论数据量上升时的分片方案。这份<a href="https://leetcode.com/discuss/post/6846218/sprinklr-interview-experience-senior-pro-47it/">相关面经</a>是候选人自述，未经雇主核实。下面用本文的场景继续推演。</p>
-<p>先区分单表增长、读压力和热点写入。按查询计划、缓冲命中、锁等待和单机余量验证索引或读副本能否解决。若必须分片，选一个跨分片访问较少的键，再演练迁移中的唯一约束、跨分片事务和回退。</p>
-</div><section class="sd-next">
+<p class="sd-prompt">试着先口头回答，再展开示范。重点说清依据、取舍和验证方法。两道练习均由本站编写。</p>
+<section class="sd-round" aria-labelledby="round-1">
+<div class="sd-round-label">第一问</div>
+<h3 id="round-1">协作文档数量增长到原来的三倍，最近编辑列表开始变慢，你会马上按工作区分片吗？</h3>
+<details><summary aria-describedby="round-1"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>我先找出慢的工作区，拿相同的一页二十份文档做对照。看看查标题实际读了几行，单独测一下精确总数花多久。如果瓶颈是每次都要数完几十万行，先试试只读二十一行，或者在产品允许时显示稍旧的总数。把这个工作区原样搬到另一台机器，同一笔扫描还会在那儿发生。</p>
+<p>如果索引和读副本都试过，大量独立工作区的写入仍持续耗尽一台机器的能力，我才考虑按工作区搬迁。先选少量工作区复制历史、补齐增量，对比记录和查询结果，切换时确保只有一边接受新写入，并验证切回前如何补齐已写到新库的改动。</p></details></section><section class="sd-round" aria-labelledby="round-2">
+<div class="sd-round-label">换个条件</div>
+<h3 id="round-2">实际测下来，一个工作区就占全部写入的七成，产品还要求随时导出一份一条不漏的清单，原方案还够吗？</h3>
+<details><summary aria-describedby="round-2"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>我会把这个工作区单独看。若它自己就超过单机余量，按工作区分片只能隔离其他人。要再按文档拆分，就得为导出定义一个所有分片都认可的截止点。让各片各自开可重复读，开始时刻不同，仍可能漏掉一次跨片移动中的文档。</p>
+<p>一种选择是先在同一份有序变更记录中标记导出的截止位置，等各片把这一位置之前的变更都应用好，按这个版本生成不可变清单。前提是能按版本重建旧状态。我会一边创建、移动和删除文档一边导出，按编号和版本与同一截止位置的离线重建结果核对。</p></details></section></div><section class="sd-next">
 <h2 id="practice">把取舍带回画布</h2>
-<p>给每次翻页都套一个事务，无法让下一次请求继续看同一幅快照。排序不唯一或排序字段会变化时，翻页仍可能重复和遗漏。</p>
+<div class="sd-prediction">
+<p>查询要排 20 MiB 的数据。把单次排序预算加到刚好放下，平均能省多少处理时间？</p>
+<div class="sd-condition"><span>每次排序预算 4 MiB</span>
+<svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg><span>排序预算改为 20 MiB</span></div>
+<details><summary>核对两轮模拟结果 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<div class="sd-measure">本地平均处理</div>
+<dl><div><dt>原配置</dt><dd>73.04 ms</dd></div><div><dt>调整后</dt><dd>10.54 ms</dd></div></dl>
+<p>一次排序需要约 20 MiB。预算提高后，模拟里省掉了临时文件的读写。这个预算可能被多个查询的多个执行步骤同时使用，还要检查并发高峰的内存。</p></details></div>
 <div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=postgres"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
-<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
-<details><summary>只返回最近二十份文档，为什么还会扫描和排序几十万行？全局调高排序内存是不是最直接的解决方式？</summary><p>先看索引能否同时满足工作区筛选和稳定排序，让查询尽早停止。若仍需大排序，再按并发预算给特定任务调整内存。</p></details>
-<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<span>先运行原配置，再点画布上方的“排序预算改为 20 MiB”。</span></div>
+<p class="sd-caption">数值来自本站预设模型。真实部署需要另外压测。公开面经为候选人自述，未经雇主核实。</p>
 <p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
 <div class="sd-related">
 <a href="system-design-cases.html#v2-12"><small>卷二 · 12</small>数字钱包</a>
@@ -84,8 +113,9 @@
 <span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-places"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
 <a href="system-design-lab.html?interview=places"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
-<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#db"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>数据库</a>
-<a href="design-mysql.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>MySQL 明明只卖一张票，为什么别的座位也在等锁？</a></nav>
+<nav class="page-turns" aria-label="继续阅读">
+<a href="system-design-components.html#path-storage"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 阅读路线 · 2 / 7</small>为应用选择数据存储</a>
+<a href="design-mongo.html"><small>接着读 · MongoDB <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>商品和评论应该放在同一条记录里吗？</a></nav>
 </main></div>
 <footer class="site-foot"><div class="wrap">
 <a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>

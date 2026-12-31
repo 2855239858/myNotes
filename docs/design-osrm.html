@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OSRM 怎样算出谁最快到达上车点 · myNotes</title>
-<meta name="description" content="看似最近的司机可能刚上高架。把地图上的点匹配到道路，才有机会算出可行路线。派单的主要负担还可能来自成百上千个候选组合。">
+<title>OSRM 怎样沿着道路算出行车时间？ · myNotes</title>
+<meta name="description" content="OSRM 是开源的道路路径规划引擎。它把道路和通行规则整理成可以查询的路网，根据起点与终点计算可行路线、行程距离和预计耗时。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
-<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
+<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-ebdfff96c3530628.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -26,17 +26,26 @@
 <nav class="rail-end" aria-label="系统设计">
 <a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
 <a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
-<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#一张二维表比三十二条折线更有用">一张二维表比三十二条折线更有用</a><a href="#上车坐标为什么会落在高速路上">上车坐标为什么会落在高速路上</a><a href="#更新路网时旧的请求怎么办">更新路网时，旧的请求怎么办</a><a href="#在画布里保持请求数放大两条边">在画布里保持请求数，放大两条边</a><a href="#面试时补上预计与实际的差距">面试时补上预计与实际的差距</a><a href="#practice">把取舍带回画布</a></nav></details>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#为什么地图上近的司机可能来得更晚">为什么地图上近的司机可能来得更晚</a><a href="#一张二维表比三十二条折线更有用">一张二维表比三十二条折线更有用</a><a href="#上车坐标为什么会落在高速路上">上车坐标为什么会落在高速路上</a><a href="#更新路网时旧的请求怎么办">更新路网时，旧的请求怎么办</a><a href="#在画布里保持请求数放大两条边">在画布里保持请求数，放大两条边</a><a href="#面试时补上预计与实际的差距">面试时补上预计与实际的差距</a><a href="#interview">面试练习</a><a href="#practice">把取舍带回画布</a></nav></details>
 <main id="main" class="reader sd-article">
 <header class="reader-head"><div class="kicker">组件笔记　/　检索与分析　/　OSRM 路由引擎</div>
-<h1>OSRM 怎样算出谁最快到达上车点</h1><p class="subtitle">看似最近的司机可能刚上高架。把地图上的点匹配到道路，才有机会算出可行路线。派单的主要负担还可能来自成百上千个候选组合。</p>
-<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=osrm,postgis&amp;experiment=osrm&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 PostGIS</a>
-<a href="system-design-lab.html?compare=osrm,postgis&amp;experiment=osrm&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<h1>OSRM 怎样沿着道路算出行车时间？</h1><p class="subtitle">OSRM 是开源的道路路径规划引擎。它把道路和通行规则整理成可以查询的路网，根据起点与终点计算可行路线、行程距离和预计耗时。</p>
+<div class="sd-actions"><a class="sd-jump" href="#interview">面试自测</a><a href="system-design-lab.html?compare=osrm,postgis&amp;experiment=osrm&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 PostGIS</a>
+<a href="system-design-lab.html?compare=osrm,postgis&amp;experiment=osrm&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>选型追问</a>
 <a href="system-design-lab.html?experiment=osrm"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
 <a href="system-design-lab.html?compare=osrm,postgis&amp;experiment=osrm&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
-<div class="prose"><h2 id="一张二维表比三十二条折线更有用">一张二维表比三十二条折线更有用</h2>
+<div class="prose"><h2 id="为什么地图上近的司机可能来得更晚">为什么地图上近的司机可能来得更晚</h2>
+<p>乘客在商场北门。司机 A 距离 200 米，却在高架上，要先绕到出口。司机 B 距离 500 米，可以沿地面道路直达。<a href="design-postgis.html">PostGIS</a> 能帮调度服务在大片区域里先找出附近司机，接下来要回答“车该怎样开”。</p>
+<div id="walkthrough" class="sd-walk"><ol type="1">
+<li><strong>把地图变成图</strong>可以把路口理解成点，道路理解成连接点的边。单行道只允许一个方向，禁左转会排除某些走法。给路段附上通行代价，例如按预计车速算出通过时间。</li>
+<li><strong>把定位放到路上</strong>司机的经纬度有误差，商场北门的坐标也不一定就在路面。引擎先尝试为起点和终点找到能使用的道路位置。</li>
+<li><strong>比较允许的走法</strong>假设按行程时间选路。A 的绕行分三段，分别要 40、80、60 秒，B 的可行路线只要 90 秒。此时直线更远的 B 更早到。</li>
+<li><strong>把结果交回应用</strong>调度服务拿到两个时间，结合司机是否空闲、乘客已经等了多久来派单。需要在地图上画出具体走法时，再取路线细节。</li>
+</ol></div>
+<p>预计时间取决于路网版本、车型规则和速度数据。拿到一个精确到秒的结果，也要问这些速度是否反映了今天早晨的拥堵。</p>
+<h2 id="一张二维表比三十二条折线更有用">一张二维表比三十二条折线更有用</h2>
 <p>调度器在一个路口附近找到了四名司机，有八位乘客同时叫车。此时它真正需要的是每个司机到每位乘客的接驾成本。若先求三十二条带完整导航指令的路线，最后最多只会采用其中四条。</p>
-<p><a href="https://project-osrm.org/docs/v5.24.0/api/#table-service">OSRM 的接口文档</a>区分了 Table 和 Route。Table 的一行对应一个出发点，一列对应一个目的地。对默认的行车时间矩阵而言，单位是秒。若请求距离，返回的是相应最快路线的里程，可能比公里数最短的路线更长。</p>
+<p><a href="https://project-osrm.org/docs/v5.24.0/api/#table-service">OSRM 的接口文档</a>中，<code>Table</code> 用来批量比较多组起终点，<code>Route</code> 能返回具体的路线细节。Table 的一行对应一个出发点，一列对应一个目的地。对默认的行车时间矩阵而言，单位是秒。若请求距离，返回的是相应最快路线的里程（米），可能比公里数最短的路线更长。</p>
 <p>先看一个只保留两名司机和两位乘客的教学例子。</p>
 <div class="scroll"><table>
 <thead>
@@ -65,11 +74,13 @@
 <p>请求坐标按经度、纬度排列。路线计算还受到车辆类型、单行线和转向限制的影响。多点轨迹可用 <a href="https://project-osrm.org/docs/v5.24.0/api/#match-service">Match 服务</a>结合前后观测恢复行驶路径。单个候选点则可以先检查可用的附近道路、方向和匹配半径。</p>
 <p>遇到无路可达，表中对应格子可能为 <code>null</code>。它要从可行配对中去掉。若启用了直线距离和假定车速的回退估计，应在结果里保留回退标志。运营人员需要知道一条看起来很快的路线到底有没有通过路网检验。</p>
 <h2 id="更新路网时旧的请求怎么办">更新路网时，旧的请求怎么办</h2>
-<p>道路数据经过提取和预处理后才能供在线查询。OSRM 的<a href="https://github.com/Project-OSRM/osrm-backend">项目说明</a>列出两条常用路径。MLD 先划分路网，再按权重定制。CH 在收缩过程中加入捷径。项目建议一般场景先考虑 MLD，同时指出非常大的距离矩阵值得测试 CH。</p>
+<p>道路数据经过提取和预处理后才能供在线查询。OSRM 的<a href="https://github.com/Project-OSRM/osrm-backend">项目说明</a>列出两条常用路径。多层 Dijkstra（MLD）先把路网划成多层区域，再按通行代价准备跨区查询所需的信息。</p>
+<p>收缩层次（CH）则在预处理时加入代表多段道路的捷径，查询时能跳过一些中间步骤。这些捷径只加快计算，不能让车在现实中绕过禁行规定。项目建议一般场景先考虑 MLD，同时指出非常大的距离矩阵值得测试 CH。</p>
 <p>把地图数据、车辆规则和权重固化为一个可追溯版本。在独立进程加载新版本，验证已知道路、渡口、禁行转向以及典型大矩阵。新请求切到新版本，旧请求继续使用原来的图直到结束。切换期间要给两份路网留出空间，内存紧张时可以按主机分批替换。</p>
 <p><a href="https://github.com/Project-OSRM/osrm-backend/issues/5500">维护者对一次 CH 和 MLD 测试的分析</a>提醒我们，短路线的总时间还包含坐标匹配和输出等步骤。单条短途导航的对比结论，不能直接拿来规划大矩阵的容量。</p>
 <h2 id="在画布里保持请求数放大两条边">在画布里保持请求数，放大两条边</h2>
 <p>打开“导航与到达时间矩阵”示例，选中 OSRM 路由引擎。保留首对地点基础处理 3 毫秒，之后每对均摊 30 微秒。保持入口、并发和路网配置不变，比较两轮结果。</p>
+<p>表中有两种不同的时间。司机开到上车点需要几分钟，应用算出这个预测可能只花几毫秒。下面量的是后者。整条链路的 P95 表示约 95% 的成功请求在这个时间内收到计算结果。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
@@ -94,25 +105,43 @@
 </tr>
 </tbody>
 </table></div>
-<p>两轮都完成 1,070 个请求。第二轮每个矩阵若按每格一个八字节数暂存，仅这一项就占 4 KiB。真实协议还涉及坐标、文本编码与额外字段。实验对新增格子用均摊成本，不执行寻路。真实实现能共享部分搜索工作，建议用不同大小、形状和跨城比例的矩阵分别校准。</p>
+<p>两轮都完成 1,070 个请求。出发点和目的地各扩大四倍，格子数就扩大十六倍。第二轮首对以外有 511 格，<code>511 × 30</code> 微秒就是 15.33 毫秒。</p>
+<p>第二轮每个矩阵若按每格一个八字节数暂存，仅这一项就占 4 KiB。真实协议还涉及坐标、文本编码与额外字段。实验对新增格子用均摊成本，不执行寻路。真实实现能共享部分搜索工作，建议用不同大小、形状和跨城比例的矩阵分别校准。</p>
 <h2 id="面试时补上预计与实际的差距">面试时补上预计与实际的差距</h2>
 <p><a href="https://leetcode.com/discuss/post/3587737/">一份候选人的接口集成经历</a>提到用 Nominatim 反查地址，再调用 OSRM 求两点路线。沿着这个场景，可以继续练习定义“预计到达”。地址信息可以帮助人确认上车点，无法直接提供道路行驶时间。</p>
 <p>拿预测时刻的路网版本、预计耗时和实际到达时间做对照，分开统计司机接单反应、驾车和乘客等待。按时段与区域检查偏差，保留被取消订单的占比。只测顺利完成的订单，可能恰好漏掉最不准确、最容易取消的那些预测。</p>
-</div><section class="sd-next">
+<h2 id="interview">面试练习</h2>
+<p class="sd-prompt">试着先口头回答，再展开示范。重点说清依据、取舍和验证方法。两道练习均由本站编写。</p>
+<section class="sd-round" aria-labelledby="round-1">
+<div class="sd-round-label">第一问</div>
+<h3 id="round-1">现在有几十位司机和一批乘客，你会怎样减少路线计算，又不明显降低派单质量？</h3>
+<details><summary aria-describedby="round-1"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>我会先去掉已接单或车型不合的司机，用地理范围做第一轮筛选，批量求候选的到达时间表。不可达的组合不能当成零秒。调度服务按目标做匹配，再为选中的组合拿导航细节。我会抽样扩大候选范围，比较节省的格子数、错过的更优配对和真实等待时间。</p></details></section><section class="sd-round" aria-labelledby="round-2">
+<div class="sd-round-label">换个条件</div>
+<h3 id="round-2">预计两分钟，用户却等了八分钟。你先改路由算法吗？</h3>
+<details><summary aria-describedby="round-2"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>我先把两分钟对应的起止时刻讲清楚。从发单、司机接单、开始移动到到达，分段对齐预测和实际。若多出来的时间花在等待接单，就去查调度。若车确实开了很久，我再复现当时匹配到的路、车辆限制和速度版本，特别检查高架、入口和临时封路。</p></details></section></div><section class="sd-next">
 <h2 id="practice">把取舍带回画布</h2>
-<p>经度纬度颠倒、匹配到对向车道、把不可达值当成零，都会让接口正常返回却派错车。粗筛过严还会错失真正最快的司机。</p>
+<div class="sd-prediction">
+<p>每秒查询次数不变，司机和乘客各变成四倍，整条请求的 P95 会变成十六倍吗？</p>
+<div class="sd-condition"><span>4 个起点、8 个终点</span>
+<svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg><span>改为 16 × 32</span></div>
+<details><summary>核对两轮模拟结果 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<div class="sd-measure">入口 P95</div>
+<dl><div><dt>原配置</dt><dd>8.25 ms</dd></div><div><dt>调整后</dt><dd>33.75 ms</dd></div></dl>
+<p>两个方向的数量各变为四倍，表格从 32 格长到 512 格。计算的组合多了十六倍，路径中固定开销仍在，所以总耗时没有按同一倍数增长。</p></details></div>
 <div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=osrm"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
-<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
-<details><summary>司机到乘客只要三分钟，为什么不能反过来复用乘客到司机的缓存？</summary><p>单行、转向和上下匝道让成本有方向。缓存键包含有序起终点、出行方式与路网版本，有时间相关权重时还需区分时段。</p></details>
-<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<span>先运行原配置，再点画布上方的“改为 16 × 32”。</span></div>
+<p class="sd-caption">数值来自本站预设模型。真实部署需要另外压测。公开面经为候选人自述，未经雇主核实。</p>
 <p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
 <div class="sd-related">
 <a href="system-design-cases.html#v2-3"><small>卷二 · 03</small>Google Maps 型导航</a>
 <span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-maps"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
 <a href="system-design-lab.html?interview=maps"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
-<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#search"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>检索与分析</a>
-<a href="design-postgis.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>PostGIS 如何从一百万家店中找出附近十家</a></nav>
+<nav class="page-turns" aria-label="继续阅读">
+<a href="system-design-components.html#path-discovery"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 阅读路线 · 4 / 6</small>查找、排序与实时更新</a>
+<a href="design-zset.html"><small>接着读 · Redis 有序集合 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>怎样快速维护有变化的积分排名？</a></nav>
 </main></div>
 <footer class="site-foot"><div class="wrap">
 <a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>

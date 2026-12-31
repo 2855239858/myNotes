@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SMTP 投递成功了，为什么用户还没收到邮件 · myNotes</title>
-<meta name="description" content="重置密码的请求一毫秒就返回了，验证码却在几分钟后才到。沿着邮件的几次交接，找出系统究竟承诺了哪一步。">
+<title>SMTP 怎样把一封邮件交给下一台服务器？ · myNotes</title>
+<meta name="description" content="SMTP 是提交和转发电子邮件的协议。应用把邮件交给发件服务器，发件服务器再联系收件方。每一站都要根据对方的回复决定继续、重试还是报告失败。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
-<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
+<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-ebdfff96c3530628.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -26,17 +26,26 @@
 <nav class="rail-end" aria-label="系统设计">
 <a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
 <a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
-<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#把已发送拆成收据">把“已发送”拆成收据</a><a href="#为什么有的域快有的域一直在等">为什么有的域快，有的域一直在等</a><a href="#断线恰好发生在最后一步">断线恰好发生在最后一步</a><a href="#在画布上复现一次企业群发">在画布上复现一次企业群发</a><a href="#面试时拿什么证据判断恢复">面试时拿什么证据判断恢复</a><a href="#practice">把取舍带回画布</a></nav></details>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#一封重置密码的邮件要经过哪几站">一封重置密码的邮件要经过哪几站</a><a href="#把已发送拆成收据">把“已发送”拆成收据</a><a href="#为什么有的域快有的域一直在等">为什么有的域快，有的域一直在等</a><a href="#断线恰好发生在最后一步">断线恰好发生在最后一步</a><a href="#在画布上复现一次企业群发">在画布上复现一次企业群发</a><a href="#面试时拿什么证据判断恢复">面试时拿什么证据判断恢复</a><a href="#interview">面试练习</a><a href="#practice">把取舍带回画布</a></nav></details>
 <main id="main" class="reader sd-article">
 <header class="reader-head"><div class="kicker">组件笔记　/　应用计算　/　SMTP 投递</div>
-<h1>SMTP 投递成功了，为什么用户还没收到邮件</h1><p class="subtitle">重置密码的请求一毫秒就返回了，验证码却在几分钟后才到。沿着邮件的几次交接，找出系统究竟承诺了哪一步。</p>
-<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=smtp,worker&amp;experiment=smtp&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 后台 Worker</a>
-<a href="system-design-lab.html?compare=smtp,worker&amp;experiment=smtp&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<h1>SMTP 怎样把一封邮件交给下一台服务器？</h1><p class="subtitle">SMTP 是提交和转发电子邮件的协议。应用把邮件交给发件服务器，发件服务器再联系收件方。每一站都要根据对方的回复决定继续、重试还是报告失败。</p>
+<div class="sd-actions"><a class="sd-jump" href="#interview">面试自测</a><a href="system-design-lab.html?compare=smtp,worker&amp;experiment=smtp&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 后台 Worker</a>
+<a href="system-design-lab.html?compare=smtp,worker&amp;experiment=smtp&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>选型追问</a>
 <a href="system-design-lab.html?experiment=smtp"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
 <a href="system-design-lab.html?compare=smtp,worker&amp;experiment=smtp&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
-<div class="prose"><h2 id="把已发送拆成收据">把“已发送”拆成收据</h2>
+<div class="prose"><h2 id="一封重置密码的邮件要经过哪几站">一封重置密码的邮件要经过哪几站</h2>
+<p>用户点了“发送验证码”，网站通常先把发送任务交给 <a href="design-worker.html">Worker</a>。这个后台程序可以调用邮件供应商的接口，也可以用 SMTP 提交邮件。供应商接手后，跨邮件系统的转交通常仍会用到 SMTP。先看一台发件服务器和下一台收件服务器之间的对话。下面省略建连、问候等准备步骤。</p>
+<div id="walkthrough" class="sd-walk"><ol type="1">
+<li><strong>声明发件地址</strong>发件服务器用 <code>MAIL FROM</code> 给出接收退信的地址。这是传输时使用的信封信息，和用户在邮件客户端看到的发件人栏可能不同。</li>
+<li><strong>逐个说明收件人</strong>用 <code>RCPT TO</code> 指定收件人。对方回复 <code>250</code>，表示这个地址获准参加本次投递，此时还没有收到邮件正文。</li>
+<li><strong>传送邮件内容</strong>发件服务器发 <code>DATA</code>，收到 <code>354</code> 后传送邮件头和正文，以单独一行的句点结束。</li>
+<li><strong>等最后的答复</strong>对方此时回复 <code>250</code>，才表示它承担了继续交付的责任。若还要转发，下一站也会有一次类似的交接。</li>
+</ol></div>
+<p>同一个响应码出现在不同命令之后，能证明的事情也不同。SMTP 负责把信交出去。用户怎样从邮箱读取邮件、是否已经使用验证码，需要另外的协议或业务记录来回答。</p>
+<h2 id="把已发送拆成收据">把“已发送”拆成收据</h2>
 <p>用户点下重置密码，页面几乎立刻说“已发送”。一分钟后验证码失效，用户再按一次，两封邮件一起到达。第一封邮件如果晚了，产品其实同时面对投递延迟和验证码生命周期两个问题。</p>
-<p>给一次重置请求分配操作号，把每位收件人的状态分开记录。入口完成权限和频率检查，持久化发送意图后就可以告诉用户已受理。任务工作进程取走消息，查询目的地，和接收服务器协商发件人、收件人并传送正文。服务端完全可能接受一个收件人，又拒绝另一个。按整封邮件一个布尔值记结果会丢掉这部分信息。</p>
+<p>给这次重置分配一个操作号，并把每次投递的时间记在同一个操作号下。如果一封通知还要抄送多人，就需要按收件人分别记结果。服务端完全可能接受一个收件人，又拒绝另一个。按整封邮件一个布尔值记结果会丢掉这部分信息。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
@@ -70,13 +79,14 @@
 </table></div>
 <p><a href="https://datatracker.ietf.org/doc/html/rfc5321#section-4.2.5">RFC 5321 对正文结束应答的定义</a>是划分交接责任的依据。假如下一跳是公司内部中继，观察到这次成功后，邮件离最终邮箱还可能很远。设计指标时要说出观测点。</p>
 <h2 id="为什么有的域快有的域一直在等">为什么有的域快，有的域一直在等</h2>
-<p>假设一台中继同时可以占用 16 个投递槽，但对同一个目的域只开 10 个。8 个域均匀分布，通常能用足 16 个槽。所有员工都使用同一家公司的邮箱时，6 个槽即便空着，也没资格去做剩下的工作。</p>
-<p>给每封邮件预留 1 毫秒本地处理、25 毫秒远端应答，握手一次花 30 毫秒。每个连接发送 10 封时，平均占用 29 毫秒。单个域的理想上界约为每秒 345 封。若每条连接只投一封，占用变成 56 毫秒，上界降到每秒约 179 封。此时每秒进来 300 封，三秒大约就会净增 364 封待处理邮件。</p>
+<p>负责接收并向下一站转发邮件的服务器称为中继。收件地址 <code>lin@example.com</code> 中，<code>example.com</code> 就是目的域。假设一台中继同时可以占用 16 个投递槽，但对同一个目的域只开 10 个。8 个域均匀分布，通常能用足 16 个槽。所有员工都使用同一家公司的邮箱时，6 个槽即便空着，也没资格去做剩下的工作。</p>
+<p>给每封邮件预留 1 毫秒本地处理、25 毫秒远端应答，握手一次花 30 毫秒。每个连接发送 10 封时，一封占用的平均时间是 1 + 25 + 30 ÷ 10 = 29 毫秒。一个目的域有 10 个槽，上界约为每秒 10 ÷ 0.029 = 345 封。</p>
+<p>若每条连接只投一封，占用变成 56 毫秒，上界降到每秒约 179 封。此时每秒进来 300 封，三秒大约就会净增 364 封待处理邮件。</p>
 <p><a href="https://www.postfix.org/postconf.5.html#default_destination_concurrency_limit">Postfix 目的地并发配置</a>还会受到具体传输方式、收件人限制和远端失败反馈影响。不同域也可能共用同一套收件基础设施。多加一台中继前，先确认限制按连接、地址、发件组织还是收件人统计。</p>
 <h2 id="断线恰好发生在最后一步">断线恰好发生在最后一步</h2>
-<p>一次尝试收到临时失败，可以按退避计划择时重试。相同邮件遇到明确永久拒绝，原样重放通常无益。需要记录原因、生成适当的失败通知，并按地址状态或策略决定后续处理。对照 <a href="https://help.mailgun.com/hc/en-us/articles/28956111811355-Will-Mailgun-retry-my-failed-messages">Mailgun 对重试条件的说明</a>，供应商的具体时间表要和本系统的业务期限分开管理。</p>
-<p>最棘手的是远端已经写入，本地却在读到应答前断线。此时既不能断言失败，也没有成功证据。把投递状态留作未知，保留同一业务操作号和每次尝试的记录。即便重发沿用同一个 Message-ID，也不能要求所有收件系统自动去重。</p>
-<p>验证码应由服务端按有效期和使用状态校验。过期前已经没有合理交付机会的任务可以按业务策略停止，另记超时。付款收据没有同样的短期限，适合保留补发入口。别用同一条死信策略覆盖两种通知。</p>
+<p>SMTP 的 4xx 类答复表示临时失败，可以逐渐拉长等待后再试。5xx 类表示请求被永久拒绝，原样重放通常无益。需要记录原因、生成适当的失败通知，并按地址状态或策略决定后续处理。对照 <a href="https://help.mailgun.com/hc/en-us/articles/28956111811355-Will-Mailgun-retry-my-failed-messages">Mailgun 对重试条件的说明</a>，供应商的具体时间表要和本系统的业务期限分开管理。</p>
+<p>最棘手的是远端已经写入，本地却在读到应答前断线。此时既不能断言失败，也没有成功证据。把投递状态留作未知，保留同一业务操作号和每次尝试的记录。即便重发沿用同一个邮件标识头 Message-ID，也不能要求所有收件系统自动去重。</p>
+<p>验证码应由服务端按有效期和使用状态校验。过期前已经没有合理交付机会的任务可以按业务策略停止，另记超时。付款收据没有同样的短期限，适合保留补发入口。别用同一条死信策略（放弃自动重试后怎么保留和处理任务）覆盖两种通知。</p>
 <h2 id="在画布上复现一次企业群发">在画布上复现一次企业群发</h2>
 <p>打开“跨域邮件投递”示例。保留默认尖峰、随机种子和入队返回策略，在 SMTP 投递节点上逐项修改。每轮都从头运行，查看后台在途峰值和最慢确认。</p>
 <div class="scroll"><table>
@@ -109,26 +119,43 @@
 </tr>
 </tbody>
 </table></div>
-<p>三轮前台 P95 都约为 1.3 毫秒，后台最终都确认了 1,279 封。只数实验结束时未发完的邮件也会漏掉差异。模拟按配置限制并发并均摊建连耗时，没有访问真实邮箱，也没有演算收件信誉与反垃圾过滤。</p>
+<p>三轮的前台 P95，即约 95% 的成功请求都能在其内收到回复的时间，均约为 1.3 毫秒，后台最终都确认了 1,279 封。只数实验结束时未发完的邮件也会漏掉差异。模拟按配置限制并发并均摊建连耗时，没有访问真实邮箱，也没有演算收件信誉与反垃圾过滤。</p>
 <h2 id="面试时拿什么证据判断恢复">面试时拿什么证据判断恢复</h2>
 <p><a href="https://leetcode.com/discuss/post/6921902/oracle-pmts-interview-experience-by-anon-fjch/">一份邮件通知项目面经</a>中，候选人回忆面试官追问了 SMTP 和死信队列。下面把这段项目讨论延伸成故障演练。</p>
 <p>假设老任务已经排了二十分钟，新任务仍陆续成功。先按目的地统计不同年龄段的队列，参考 <a href="https://www.postfix.org/QSHAPE_README.html">Postfix 的队列形状排障方法</a>。再把最老一批的临时失败原因、下次重试时间、收件人和投递记录串起来。只看总发送速率会被健康域掩盖。</p>
 <p>最后给恢复定一个可以检查的条件。事务邮件在承诺时间内拿到下一跳确认，老任务有明确结局，重复重置不会让失效凭证重新生效。若用户仍报告晚到，就继续追踪下游收据，并明确标出观测盲区。</p>
-</div><section class="sd-next">
+<h2 id="interview">面试练习</h2>
+<p class="sd-prompt">试着先口头回答，再展开示范。重点说清依据、取舍和验证方法。两道练习均由本站编写。</p>
+<section class="sd-round" aria-labelledby="round-1">
+<div class="sd-round-label">第一问</div>
+<h3 id="round-1">用户说密码重置邮件没来，日志里却有 250。怎么判断问题在哪一层？</h3>
+<details><summary aria-describedby="round-1"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>我会先用操作号找出是哪一次尝试、哪个收件人、哪一条命令收到了 250。如果只确认了 RCPT TO，还要继续查正文和最终应答。如果正文已经被下一站接收，我会看那一站是否只是内部中继，再追踪后续投递、退信和过滤记录。没有邮箱端证据时，客服只能承诺查到的那一步。</p></details></section><section class="sd-round" aria-labelledby="round-2">
+<div class="sd-round-label">换个条件</div>
+<h3 id="round-2">最后一次答复还没读到，连接就断了。是立即重发，还是当作成功？</h3>
+<details><summary aria-describedby="round-2"><span>查看回答示范</span><span>收起回答</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<p>我会把结果标为未知。对方可能已经接手，重试可能让同一封邮件出现两次。先查供应商能否按投递记录返回结果，再按业务期限决定是否重试。验证码请求要独立记录有效期和使用状态。即使旧邮件晚到，也不能让已失效的验证码重新可用。</p></details></section></div><section class="sd-next">
 <h2 id="practice">把取舍带回画布</h2>
-<p>远端收下正文后应答丢失，会留下结果未知的投递。按业务操作去重能减少重复发起，收件方仍可能看到两封。</p>
+<div class="sd-prediction">
+<p>同一批邮件改寄到同一个收件域，后台最慢的一次确认会多等多久？</p>
+<div class="sd-condition"><span>分散到 8 个收件域</span>
+<svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg><span>集中到一个域</span></div>
+<details><summary>核对两轮模拟结果 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<div class="sd-measure">后台最慢确认</div>
+<dl><div><dt>原配置</dt><dd>38 ms</dd></div><div><dt>调整后</dt><dd>100.9 ms</dd></div></dl>
+<p>收件域集中后，可并行投递的通道减少。两轮用户请求的 P95 都约为 1.29 毫秒，最慢的后台确认却多等了约 63 毫秒。这里仍只算下一站接手。</p></details></div>
 <div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=smtp"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
-<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
-<details><summary>一个大客户的邮件积压，其他域正常。加一倍消费者能让验证码按时到达吗？</summary><p>先找出占满的是消费者、单域槽还是对方配额。给事务邮件保留通道，再用最老消息年龄和最终接收时间检验效果。</p></details>
-<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<span>先运行原配置，再点画布上方的“集中到一个域”。</span></div>
+<p class="sd-caption">数值来自本站预设模型。真实部署需要另外压测。公开面经为候选人自述，未经雇主核实。</p>
 <p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
 <div class="sd-related">
 <a href="system-design-cases.html#v2-8"><small>卷二 · 08</small>分布式邮件服务</a>
 <span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-mail"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
 <a href="system-design-lab.html?interview=mail"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
-<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#app"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>应用计算</a>
-<a href="design-worker.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>后台 Worker 已经把任务领走，为什么十分钟后还没执行？</a></nav>
+<nav class="page-turns" aria-label="继续阅读">
+<a href="system-design-components.html#path-files"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 阅读路线 · 6 / 6</small>上传照片并通知用户</a>
+<a href="design-worker.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>后台 Worker 怎样接手耗时任务？</a></nav>
 </main></div>
 <footer class="site-foot"><div class="wrap">
 <a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
