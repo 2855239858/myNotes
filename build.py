@@ -8,6 +8,7 @@ import sys
 sys.dont_write_bytecode = True
 
 from web import hubs
+from web import architecture
 from web import playground
 from web.bookmarks import with_bookmarks
 from web.icons import LOGO
@@ -73,6 +74,7 @@ def build():
         ['review.html', '章节自测', '复习进度', '自查 面试 试题'],
         ['review.html#incident', '订单 O-1042 · 145 股报警日志', '跨章复盘', '回报 诊断 延迟 E18'],
     ]
+    architecture.publish(pages,search)
     for slug,g in GUIDES.items():
         pages[slug+'.html'] = hubs.guide_page(slug)
         search.append([slug+'.html',g.title, '分类 · '+g.label,g.intro])

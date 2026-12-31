@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Redis 命中率只降了四个百分点，数据库怎么就过载了？ · myNotes</title>
+<meta name="description" content="活动页看起来仍有九成以上的请求命中缓存。只盯着这个大数字，容易错过数据库收到的请求已经翻了几倍。">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+</head><body class="article-view design-reading" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design.html">系统设计</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design-components.html">组件笔记</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><span>Redis</span></nav></div><div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>缓存 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="同类组件"><a href="design-redis.html" aria-current="page">Redis</a><a href="design-memcached.html">Memcached</a><a href="design-cdn.html">CDN</a></nav>
+<nav class="rail-end" aria-label="系统设计">
+<a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
+<a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#把监控图翻过来看">把监控图翻过来看</a><a href="#从一次回填看懂缓存的责任">从一次回填看懂缓存的责任</a><a href="#内存够放多少份和能接多少连接是两个问题">内存够放多少份，和能接多少连接是两个问题</a><a href="#再加几个分片哪部分工作会搬走">再加几个分片，哪部分工作会搬走</a><a href="#画布上复现五倍回源">画布上复现五倍回源</a><a href="#两个自拟追问">两个自拟追问</a><a href="#每台服务再放一份本地缓存就够了吗">每台服务再放一份本地缓存就够了吗？</a><a href="#practice">把取舍带回画布</a></nav></details>
+<main id="main" class="reader sd-article">
+<header class="reader-head"><div class="kicker">组件笔记　/　缓存　/　Redis</div>
+<h1>Redis 命中率只降了四个百分点，数据库怎么就过载了？</h1><p class="subtitle">活动页看起来仍有九成以上的请求命中缓存。只盯着这个大数字，容易错过数据库收到的请求已经翻了几倍。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=redis,memcached&amp;experiment=redis&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 Memcached</a>
+<a href="system-design-lab.html?compare=redis,memcached&amp;experiment=redis&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<a href="system-design-lab.html?experiment=redis"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<a href="system-design-lab.html?compare=redis,memcached&amp;experiment=redis&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
+<div class="prose"><h2 id="把监控图翻过来看">把监控图翻过来看</h2>
+<p>假设一个票务平台每秒有 20,000 次演出详情读取，每次只取一份基础资料。票价和座位状态有单独的路径，这里只缓存演出介绍、演员和海报链接。每次读命中就直接返回，未命中就查一次数据库。先假定没有重试、合并或预热。</p>
+<p>命中率 99% 时，数据库每秒处理 200 次。命中率降到 95%，数据库每秒处理 1,000 次。假如它还能稳定处理的详情读取只有每秒 400 次，忽略超时退出，每秒就积压 600 次。五秒过后，已有 3,000 次读取挤在这条路径上。即使命中率立刻恢复到原值，正常流量仍占用每秒 200 次能力，消化这五秒的积压还要约十五秒。</p>
+<p>这个算例把两个常见问题分开了。缓存为什么失效，决定怎样恢复命中。数据库还能承受多少额外工作，决定恢复期间允许多少请求继续往下走。增加 Redis 内存能帮助第一个问题，却不一定赶得上第二个问题。</p>
+<h2 id="从一次回填看懂缓存的责任">从一次回填看懂缓存的责任</h2>
+<p>客户端请求某场演出的介绍。应用先找 Redis，找不到才读数据库，再把读到的内容连同有效期写回。这种由应用决定何时读源和填充的方式可见 <a href="https://redis.io/docs/latest/develop/use-cases/cache-aside/">Redis 的旁路缓存指南</a>。假设此时同一场演出每秒有 4,000 次访问，读源加填充需要 50 毫秒。若碰巧一起等到过期，首个新值写好前，约有 200 次访问可能发现键不存在。</p>
+<p>可以让同一进程中最先到的请求负责读取，后来的请求共享它的结果。若有二十台应用实例，每台独立合并，仍可能有二十次回源。跨机器协调能进一步合并，也引入协调服务故障、持有者超时和等待上界。对允许短时间过旧的演出介绍，可保留旧版本，先响应再刷新。座位是否售出需要另一份明确的判定，不能把介绍页的容忍度借过来。</p>
+<p>再想一步。所有详情都在整点过期，给有效期加一些随机偏移，可以分散不同键的回填时刻。最热的一场演出只对应一个键，给它抽一次随机时间仍会让所有用户在同一时刻看到它过期。对这个键，要单独做合并、提前刷新或降级。</p>
+<h2 id="内存够放多少份和能接多少连接是两个问题">内存够放多少份，和能接多少连接是两个问题</h2>
+<p>抽样时按值类型和大小分组。若测得热点资料平均每键占 1,280 字节，八十万个活跃键就约占 977 MiB。<a href="https://redis.io/docs/latest/commands/memory-usage/">MEMORY USAGE 的定义</a>把数据和管理开销都计入键级估值。还要另外看进程常驻、分配器碎片、连接缓冲、复制和持久化的开销。上线时比较整批数据载入前后的内存变化，看看抽样有没有漏掉很少见的大对象。</p>
+<p>内存到顶后发生什么，取决于<a href="https://redis.io/docs/latest/develop/reference/eviction/">驱逐策略</a>。按近似最近使用情况淘汰，部分对象被赶走，后续读取转向数据库。若选择 <code>noeviction</code>，可能仍能读出旧键，却无法写入需要更多空间的新数据。应用若忽略回填错误，同一份新演出资料可能每次都回源。此时驱逐计数很安静，填充失败才是关键线索。</p>
+<p><a href="https://redis.io/docs/latest/develop/reference/clients/">客户端连接文档</a>给出常见默认上限 10,000，还会受到系统文件描述符限制。连接能同时存在，并不说明能同时运行相同数量的命令。<a href="https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/latency/">Redis 延迟诊断指南</a>解释了常规命令执行以单线程为主。若客户端耗时很高而 <a href="https://redis.io/docs/latest/commands/slowlog/">Slow Log</a>很干净，还得看先前命令造成的等待、客户端连接池和大响应传输，慢日志计的是命令执行时间。</p>
+<h2 id="再加几个分片哪部分工作会搬走">再加几个分片，哪部分工作会搬走</h2>
+<p><a href="https://github.blog/engineering/infrastructure/how-we-scaled-github-api-sharded-replicated-rate-limiter-redis/">GitHub 的限流器改造记录</a>描述了客户端分片和带副本的 Redis 后端。先问清由谁维护键到节点的映射，才能讨论节点变动时请求会去哪里。该团队的做法不能直接套用原生 Redis Cluster 的迁移流程。</p>
+<p>在 <a href="https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/">Redis Cluster 规范</a>中，键被分到 16,384 个哈希槽。需要一起操作的键可以用相同的哈希标签安排到同一槽。若把一个大租户的所有键都绑在一起，局部操作方便了，负载也更集中。把一个计数拆成多个分桶能分散写入，但读取总量时要合并，多处同时扣减还要重新证明不会超额。异步复制在故障切换时也可能丢失已确认写入。缓存一段介绍和对最后一张票做承诺，承担的损失完全不同。</p>
+<h2 id="画布上复现五倍回源">画布上复现五倍回源</h2>
+<p>依次连接 HTTP 请求、自定义服务、Redis 和 MySQL。平稳流量每秒 20,000 次，等间隔输入 10 秒。为避免前两站先饱和，服务保留两个实例，每次用 0.2 毫秒，Redis 用一个实例，每次 0.02 毫秒。MySQL 用一个实例、一个并发槽，只做 2.5 毫秒的点查，写入和扫描比例设为零。所有处理耗时的变异系数设为零。这些是为隔离瓶颈选的练习参数。</p>
+<p>Redis 的有效工作集和数据内存上限都设为 1,000 MiB，命中率填 99%。下一轮只降到 95%，保持随机种子不变。预计十秒内数据库到达量从约 2,000 次涨到约 10,000 次，默认等待上限 1,000 条会被填满。对照排队和失败，思考为什么不会像开头那个无限缓冲算例一样积下全部请求。</p>
+<p>恢复原始命中率，再只把内存上限减半。实验按均匀访问把设定命中率乘以可容纳的比例，预计有效命中约 49.5%。实际常有少量热门资料吸收大部分读取，应以回放的访问序列验证。模型把单实例命令处理简化为一个执行位置，拒绝填充的危险会在诊断里提示，没有逐键运行驱逐或回填协调。</p>
+<h2 id="两个自拟追问">两个自拟追问</h2>
+<p><a href="https://leetcode.com/discuss/post/6349651/Google-or-L5-or-Bangalore-or-Selected-or-Interview-Experience/">一份候选人自述</a>提到针对特定任务优化分布式缓存，未经雇主核实，未要求采用这里的票务方案。也可以对照 <a href="https://www.hellointerview.com/learn/system-design/problem-breakdowns/distributed-cache">Hello Interview 的分布式缓存练习</a>思考下面的取舍。</p>
+<p><strong>缓存宕机，可不可以直接绕过？</strong> 先拿数据库仍有余力的每秒读取数做预算。把额度留给不可缺少的请求，其他请求展示可接受的旧介绍或短暂降级。恢复时先填最常访问的键，同时限制预热和正常未命中的合计流量。</p>
+<p><strong>怎样证明方案保护了数据库？</strong> 除了看命中率，演练冷启动、同键同时过期和单节点丢失，分别记录每个业务请求触发的源查询数、数据库峰值并发、用户拿到的版本和恢复时间。若回源下降只是因为大量请求提前失败，也不能算通过。</p>
+<h2 id="每台服务再放一份本地缓存就够了吗">每台服务再放一份本地缓存就够了吗？</h2>
+<p>发帖者回忆，给出 Redis 集群方案后，面试官继续问整个集群都不可用时怎么办。这份<a href="https://leetcode.com/discuss/post/8388984/moodys-software-engineer-backend-intervi-0gyy/">缓存故障追问</a>是候选人自述，未经雇主核实。下面用本文的场景继续推演。</p>
+<p>准备一份全局流量预算，标出允许读旧值的字段和绝对不能靠旧值决定的动作。进程缓存能挡住部分读，但新实例启动时缓存仍是空的。清空共享层并同时重启一批进程，观察数据库峰值和拒绝的请求类型。</p>
+</div><section class="sd-next">
+<h2 id="practice">把取舍带回画布</h2>
+<p>一百万个键可以分散，一篇热门文章的同一个计数键却始终集中。只增加分片数量，可能几乎没有分走最忙节点的写入。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=redis"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
+<details><summary>原本命中率为百分之九十九，降到百分之九十五仍很高。若数据库只留了两倍余量，怎样恢复又不把它压垮？</summary><p>未命中从百分之一升到百分之五，回源变成五倍。先合并同键回填并限定回源并发，再分批恢复热点，观察真实数据库吞吐。</p></details>
+<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
+<div class="sd-related">
+<a href="system-design-cases.html#v1-1"><small>卷一 · 01</small>从零扩展到百万用户</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-scale"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=scale"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><div class="sd-related">
+<a href="system-design-cases.html#v1-8"><small>卷一 · 08</small>短链接服务</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-short"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=short"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><div class="sd-related">
+<a href="system-design-cases.html#v1-11"><small>卷一 · 11</small>信息流</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-feed"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=feed"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
+<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#cache"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>缓存</a>
+<a href="design-memcached.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>Memcached 已经删掉旧值，为什么用户又看见了旧头像？</a></nav>
+</main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

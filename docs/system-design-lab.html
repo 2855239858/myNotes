@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>系统设计实验室 · myNotes</title>
-<meta name="description" content="10 道系统设计面试练习。先澄清需求、估算容量，再拖放组件、配置部署，用流量与故障实验核对性能和资源预算，对照参考方案。">
+<meta name="description" content="31 道面试练习与 38 种组件笔记，按 System Design Interview 两卷案例选题、搭建、模拟和复盘。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-b94bffac743eeefc.css"><link rel="stylesheet" href="assets/studio-737f620e55f2e520.css">
-<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-bb258488b6848db6.js"></script><script defer src="assets/simulation-46e170d581e1e6a6.js"></script><script defer src="assets/studio-84c1ac55c6e3c9ca.js"></script>
+<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css"><link rel="stylesheet" href="assets/studio-cc30af59e688b628.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script><script defer src="assets/simulation-e70d24b915ffa61f.js"></script><script defer src="assets/studio-8a159da2fbc7ec6e.js"></script>
 </head><body class="studio-page" id="top">
 <a class="skip" href="#main">跳到画布</a>
 <header class="lab-head">
@@ -58,6 +58,7 @@
     <div class="panel-title"><h2>组件库</h2><span class="count" id="component-count"></span><button data-action="palette" aria-label="收起组件库" class="plain"><i data-icon="panel"></i></button></div>
     <label class="filter-box"><i data-icon="search"></i><input id="filter" type="search" aria-label="搜索组件" placeholder="搜索组件…" autocomplete="off"></label>
     <div class="palette-scroll"><div id="library"></div></div>
+    <a class="read-library" href="system-design-components.html" target="_blank" rel="noopener"><i data-icon="book"></i>组件笔记与面试追问<i data-icon="external"></i></a>
     <a class="lab-research" target="_blank" rel="noopener" href="system-design-research.html">
       <i data-icon="book"></i><span>研究与模型<small>40 篇架构案例</small></span><i data-icon="external"></i></a>
   </aside>
@@ -79,7 +80,7 @@
         <button data-action="inspector" class="plain open-inspect" aria-label="参数面板"><i data-icon="panelRight"></i></button>
       </div>
     </div>
-    <div id="case-bar" hidden></div>
+    <div id="case-bar" tabindex="-1" hidden></div>
     <div id="viewport" tabindex="0" aria-label="架构画布。拖动节点，或用 C 键开始连线。按 F 适应屏幕。">
       <div id="world">
         <svg id="lines" xmlns="http://www.w3.org/2000/svg" width="1" height="1" aria-label="数据流连线"></svg>

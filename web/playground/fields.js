@@ -118,6 +118,25 @@ function sourceFields(n) {
     tip('每个输入单独发生，多个输入共享同一时间曲线。'))+
     `<button class="jump-flow plain" data-tab="flow">${icon(design.flow.mode)}${L.modes[design.flow.mode]}流量 · ${design.flow.seconds} 秒 ${icon('next')}</button>`;
 }
+function sizingNote(n){
+  const t=L.tune(n);
+  switch(n.type){
+    case 'ring':{
+      const edges=outEdges(n.id);
+      if(n.p.policy!=='split'||!edges.some(e=>e.weight))return '按键路由需选择「按权重选一路」并接入分片。';
+      const sample=L.expansion(edges,t);
+      return [...sample.shares].map(([id,f])=>esc(getNode(id).name)+' '+pretty(f*100,1)+'%').join(' · ')+
+        '<br>再加一个权重为 1 的分片，'+pretty(sample.keys)+' 个样本键中约 '+pretty(100*sample.moved/sample.keys,1)+'% 会换归属。上方流量份额含热点，迁移比按不同键计。';
+    }
+    case 'snowflake':return '41 位毫秒时间，'+(22-t.bits)+' 位节点号，'+t.bits+' 位序列。最多 '+pretty(2**(22-t.bits))+' 个节点，每毫秒每台最多 '+pretty(Math.floor(2**t.bits/t.batch))+' 批。需另行保证时钟与编号唯一。';
+    case 'smtp':return '每封平均另等 '+pretty(t.replyMs+t.setupMs/t.reuseMail,2)+' ms，受目的域限制后每实例有 '+L.maxSlots(n,t)+' 个并发槽。';
+    case 'postgis':return '约需精查 '+pretty(L.spatialChecks(t))+' 个候选，额外耗时 '+pretty(L.extraWork(n,t),3)+' ms。';
+    case 'osrm':return '本次矩阵包含 '+pretty(t.origins*t.destinations)+' 对地点，除首对外预计增加 '+pretty(L.extraWork(n,t),3)+' ms。';
+    case 'prometheus':return '全量采集约 '+pretty(t.series/t.interval,1)+' 样本/秒，保留的数据块约 '+pretty(t.series/t.interval*t.days*86400*2/1048576,1)+' MiB。入口每次另按 '+pretty(t.samples)+' 个样本计 CPU。';
+    case 'zset':return '每榜约 '+pretty(t.members*t.memberBytes/1048576,2)+' MiB，每次操作额外耗时 '+pretty(L.extraWork(n,t),3)+' ms。';
+    default:return '';
+  }
+}
 function nodeFields(n) {
   const p=n.p,id=n.id,kind=L.familyOf(n);
   const variants=Object.fromEntries(Object.values(L.catalog).filter(c=>c.family===kind).map(c=>[c.type,c.title]));
@@ -133,7 +152,7 @@ function nodeFields(n) {
     if(c.type!=='lambda')basic+=number(id,'lanes','应用并发','',{step:true});
     else basic+=tip('一个执行环境同时处理一次同步调用。可在部署中修改预热、扩容与内存。');
   }else{
-    const lane=n.type==='redis'?tip('单线程执行命令，每实例 1 槽。连接另计。'):number(id,'lanes','单实例并发','',{step:true});
+    const lane=['redis','zset','snowflake'].includes(n.type)?tip('按单线程串行执行，每实例 1 槽。'):number(id,'lanes','单实例并发','',{step:true});
     basic+=pair(number(id,'copies',c.managed?'逻辑分片数':'实例数','',{step:true}),lane);
   }
   if(kind!=='db')basic+=number(id,'ms',kind==='broker'?'发布处理均值':kind==='store'?'固定开销':'平均处理耗时','ms');
@@ -151,11 +170,14 @@ function nodeFields(n) {
     number(id,'retries','失败重试','次')+number(id,'backoff','重试间隔','ms')+
     tip('直接下游不可用时暂停投递。分流时只选在线且权重大于零的消费者。重试可能重复执行。'));
   if(kind==='stream')body+=section('流式计算',number(id,'keep','输出比例','%',{bar:100})+
-    number(id,'windowMs','窗口长度','ms')+tip('过滤掉的事件视为处理完成。窗口为 0 时立即发出，否则在下一个窗口边界集中发出。'));
+    number(id,'windowMs','窗口长度','ms')+tip('过滤掉的事件视为处理完成。窗口为 0 时立即发出，否则在下一个窗口边界集中发出。')+
+    (L.tune(n).emit==='count'?tip('每实例每个非空窗口发一次。静态估算假设各实例均匀收数，实际写入量以模拟为准。'):''));
   if(kind==='app'&&cpuManaged)body+=section('执行方式',tip('托管请求在等待下游时仍占用一个并发槽，启动耗时与超时由部署环境控制。'));
   else if(kind==='app')body+=section('执行方式',`<label class="toggle-line"><input type="checkbox" ${dataField(id,'hold')} ${p.hold?'checked':''}>等待下游时占用并发槽</label>`+
     tip('关闭时本地处理完就释放并发槽。入口响应仍会等待需要确认的下游。'));
-  if(kind==='edge')body+=section('入口保护',number(id,'limit','整组每秒放行','次')+tip('0 为不限速。到达整秒时额度刷新，超额立即拒绝。'));
+  if(kind==='edge')body+=section('入口保护',number(id,'limit','整组每秒放行','次')+tip(L.tune(n).algorithm==='bucket'?'0 为不限速。按时间连续补充令牌，满桶后停止积累，超额即拒绝。':'0 为不限速。到达整秒时额度刷新，超额立即拒绝。'));
+  const estimate=sizingNote(n);
+  if(estimate)body+=section('参数推算',tip(estimate));
   if(kind==='store'||n.type==='click')body+=section('存储开销',(n.type==='click'?number(id,'rows','扫描行数','行')+number(id,'rowBytes','每行读取','B'):'')+
     number(id,'readMB','单实例带宽','MiB/s')+tip(n.type==='click'?'每行只统计查询读取的列。':'本次操作的数据量由上游传入，用文件大小模拟完整读写。'));
   if(p.units)body+=section('查询开销',number(id,'units','单次查询工作量','倍')+tip('总耗时按工作量线性放大，多分片检索可另建并行分支。'));

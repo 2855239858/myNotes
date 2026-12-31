@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DynamoDB 只给短链多存了一个字段，为什么点查容量突然减半？ · myNotes</title>
+<meta name="description" content="两千多次跳转原本轻松通过，加上活动说明后却开始被限流。先看每次读取扣掉多少容量单位，再看这些读取落在哪里。">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+</head><body class="article-view design-reading" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design.html">系统设计</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design-components.html">组件笔记</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><span>DynamoDB</span></nav></div><div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>数据库 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="同类组件"><a href="design-mysql.html">MySQL</a><a href="design-postgres.html">PostgreSQL</a><a href="design-mongo.html">MongoDB</a><a href="design-objectdb.html">ObjectDB</a><a href="design-cassandra.html">Cassandra</a><a href="design-dynamo.html" aria-current="page">DynamoDB</a><a href="design-sqlite.html">SQLite</a></nav>
+<nav class="rail-end" aria-label="系统设计">
+<a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
+<a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#一次越过四千零九十六字节的发布">一次越过四千零九十六字节的发布</a><a href="#表还有富余为什么偏偏是这场直播受影响">表还有富余，为什么偏偏是这场直播受影响</a><a href="#把热路径缩短应该移走哪些字段">把热路径缩短，应该移走哪些字段</a><a href="#别把搜索历史记录的做法直接套到一条网址上">别把搜索历史记录的做法直接套到一条网址上</a><a href="#在画布复现这次跳变">在画布复现这次跳变</a><a href="#面试中的两条线索">面试中的两条线索</a><a href="#两个都能放一份商品资料用什么查询让它们分出差异">两个都能放一份商品资料，用什么查询让它们分出差异？</a><a href="#practice">把取舍带回画布</a></nav></details>
+<main id="main" class="reader sd-article">
+<header class="reader-head"><div class="kicker">组件笔记　/　数据库　/　DynamoDB</div>
+<h1>DynamoDB 只给短链多存了一个字段，为什么点查容量突然减半？</h1><p class="subtitle">两千多次跳转原本轻松通过，加上活动说明后却开始被限流。先看每次读取扣掉多少容量单位，再看这些读取落在哪里。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=dynamo,cassandra&amp;experiment=dynamo&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 Cassandra</a>
+<a href="system-design-lab.html?compare=dynamo,cassandra&amp;experiment=dynamo&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<a href="system-design-lab.html?experiment=dynamo"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<a href="system-design-lab.html?compare=dynamo,cassandra&amp;experiment=dynamo&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
+<div class="prose"><h2 id="一次越过四千零九十六字节的发布">一次越过四千零九十六字节的发布</h2>
+<p>想象一次直播推广。观众扫描相同的短链，跳转服务拿到短码，就去 DynamoDB 主表读取目标网址、停用状态和有效期。为了让运营后台少查一次，团队把活动说明、图片引用和多语言文案也放进这份记录。每次跳转的响应没有变，数据库的消耗曲线却变了。</p>
+<p>用两个临界值做实验。第一份完整项目恰好 4,096 字节，第二份是 4,097 字节。按照 <a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/read-write-operations.html">DynamoDB 的读写计量规则</a>，普通 <code>GetItem</code> 强一致读取每 4 KiB 向上取整，第一份消耗一个读单位，第二份需要两个。最终一致读取分别消耗半个和一个。这里说的大小包括项目本身，不能只数网址字符串。<a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Constraints.html">尺寸与容量约束</a>还明确计入属性名和属性值，单项上限为 400 KiB。</p>
+<p>只指定返回目标网址可以少传一些字节，普通点查的容量计算仍按被读取的完整项目。线上可以把 <a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/WorkingWithItems.html">ReturnConsumedCapacity</a> 设成返回总消耗，对比上线前后的同一短码。若从每次一个单位跳到两个，再回头看哪些项目刚好越过边界。全表平均项目只有两千字节，并不能证明访问最热的那一条也很小。</p>
+<h2 id="表还有富余为什么偏偏是这场直播受影响">表还有富余，为什么偏偏是这场直播受影响</h2>
+<p>假设每秒有 2,400 次针对同一条记录的强一致点查。小项目每秒需要 2,400 个读单位，大项目每秒需要 4,800 个。<a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-partition-key-design.html">AWS 的分区键设计指南</a>给出的单分区设计上界是每秒 3,000 个读单位、1,000 个写单位。若其他条件全部充足，大项目每秒约能支持 1,500 次这种读取，距离需求仍差约 900 次。</p>
+<p>现在把同样的流量换成两场活动，各自每秒 1,200 次，且恰好均匀分布到两个分区。各自所需的 2,400 个读单位都落在局部预算内。这里特意加了一个条件，两个逻辑键并不保证落在不同物理分区，应用也不能指定把同一个项目均分到任意数量的物理分区。</p>
+<p><a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/burst-adaptive-capacity.html">突发与自适应容量说明</a>介绍了系统如何缓解不均衡，并可能把经常访问的项目单独隔离到一个分区。这种调整仍要遵守局部上界和表的可用预算。一次短时压测恰好成功，不能证明接下来整场直播都能持续承载。测试要分别覆盖冷启动、长时间同键访问和多键均匀访问。</p>
+<h2 id="把热路径缩短应该移走哪些字段">把热路径缩短，应该移走哪些字段</h2>
+<p>先做一个约束清单。跳转必须知道目标、是否停用和生效范围。文案、设计稿和维护记录只在编辑页面出现。把前者放进小型映射项目，后者单独存放，跳转只读一份小项目。代价是运营修改内容时要考虑两份数据的关联。可以先保存新的详情版本，再让映射引用该版本。发布失败时保留旧映射，清理尚未被引用的详情。</p>
+<p>如果用户刚刚停用一条短链，下一次跳转就必须拒绝，直接把全部读取切到最终一致并不满足这个承诺。<a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.ReadConsistency.html">读取一致性文档</a>说明，主表和本地二级索引可以选强一致读取，全局二级索引只提供最终一致读取。即便主表使用强一致读取，一层继续返回旧地址的缓存也会绕过这次判断。要明确停用时限，必要时将敏感映射的访问收回到有权做判定的路径。</p>
+<p>另一个常见设计是在每次跳转时顺手给同一条映射增加访问次数。这会把集中读取再变成集中写入。若统计允许延后，可以用独立的点击记录或按桶计数。<a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-partition-key-sharding.html">写入分散指南</a>讨论了随机或可计算的键后缀。分散后查总数要合并多个桶，失败重试也可能重复计数。按点击结算时，必须额外保留可核对的点击标识和明细。</p>
+<h2 id="别把搜索历史记录的做法直接套到一条网址上">别把搜索历史记录的做法直接套到一条网址上</h2>
+<p><a href="https://aws.amazon.com/blogs/database/megabytes-in-milliseconds-how-firetv-uses-parallel-queries-and-vertical-partitioning-to-serve-millions-of-customers-in-amazon-dynamodb/">AWS 的 Fire TV 工程案例</a>描述了一种不同的访问模式。首页要快速取回用户的一整份观看历史，团队把大型历史拆成多个项目，并给排序键加上哈希前缀，以便并行读取多个片段。这里的并行针对可以拆开处理的多份记录。排序键前缀和改动分区键是两种不同操作，不能由这个案例推导出一个热门短码会自动获得更多物理分区。</p>
+<p>同样要谨慎的是全表扫描。假设运营在直播期间扫描全部映射，再筛选本次活动。按 <a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-query-scan.html">查询与扫描实践</a>的算例，若一页读满 1 MiB、每项 4 KiB，最终一致下这页就约用 128 个读单位，即使筛选后只剩一条。换成更小的页可以平滑峰值，无法免去读完其余数据的总工作量。经常按活动查映射，应评估针对这个访问路径建立索引或独立查询表。</p>
+<h2 id="在画布复现这次跳变">在画布复现这次跳变</h2>
+<p>从一个 HTTP 请求入口直接连接 DynamoDB。固定间隔每秒 2,400 次，平稳输入 10 秒，只做点查，扫描和写入比例填零，点查平均 1 毫秒，耗时变异系数为零。均匀受载分区先填 1，选择强一致。项目大小从 4 KiB 改成 5 KiB。第一轮应能接纳全部 24,000 次请求，第二轮将出现约 9,000 次配额拒绝。少量跨秒到达会让数字稍有偏差。</p>
+<p>保留 5 KiB，只把读取方式改成最终一致，观察配额变化。再恢复强一致，把均匀受载分区改成 2，代表刚才两场活动均匀分散的假设。模拟器按秒重置读写预算，没有自动拆分热点，也没有模拟过期的实际值。若选择全扫，模型一次扣掉全部读取量，超出单秒预算即拒绝。线上可以分页跨秒完成，两者不能直接类比。</p>
+<h2 id="面试中的两条线索">面试中的两条线索</h2>
+<p><a href="https://leetcode.com/discuss/post/6114211/">一份候选人自述</a>提到短链设计，未经雇主核实。<a href="https://www.hellointerview.com/learn/system-design/problem-breakdowns/bitly">Hello Interview 的短链练习</a>也从短码对应的目标出发。下面的容量问题为自拟，选用 DynamoDB 是为了练习按单位推导。</p>
+<p><strong>怎么看出是单个键被限流，还是整表额度不足？</strong> 先按 <a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/throttling-diagnosing-workflow.html">限流诊断指南</a>区分受影响的表或索引，检查原因是否指向某个键范围。再用 <a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/contributorinsights.html">Contributor Insights</a>找被频繁访问和限制的键。若受影响的主要是一个短码，先针对那条读取路径处理。</p>
+<p><strong>加了重试成功率提高，还应该继续加吗？</strong> 同时看每次成功跳转平均触发多少数据库请求，以及用户实际等了多久。长期同键超载时，重复尝试会继续消耗有限预算。给跳转设总时限，限制重试次数并错开尝试时刻，再看单位时间成功到达目标的用户数。</p>
+<h2 id="两个都能放一份商品资料用什么查询让它们分出差异">两个都能放一份商品资料，用什么查询让它们分出差异？</h2>
+<p>候选人回忆面试官要求比较 MongoDB 与 DynamoDB。这份<a href="https://leetcode.com/discuss/post/6408852/flexport-sde-1-interview-experience-by-a-16z0/">相关面经</a>是候选人自述，未经雇主核实。下面用本文的场景继续推演。</p>
+<p>先演示按商品号取详情，再增加一条按品牌筛选、按上架时间排序的查询。分别画出文档索引和分区键、排序键、二级索引，核算热门品牌的请求分布、写入放大和可见延迟。最后再加入一个过去从未建立索引的筛选维度。</p>
+</div><section class="sd-next">
+<h2 id="practice">把取舍带回画布</h2>
+<p>整张表还有容量，所有观众却同时打开屏幕上的同一个短码。把分区数乘以单分区预算，会高估这条映射能承受的流量。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=dynamo"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
+<details><summary>跳转只返回目标网址，其他字段一律不取，为什么读取单位仍然翻倍？如果把这些字段移走，会新增哪种一致性问题？</summary><p>返回字段变少可以减少网络字节，点查计量仍看完整项目。把跳转必需字段独立存放后，需约定它和管理详情的更新及版本关系。</p></details>
+<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
+<div class="sd-related">
+<a href="system-design-cases.html#v1-6"><small>卷一 · 06</small>键值存储</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-kv"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=kv"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
+<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#db"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>数据库</a>
+<a href="design-cassandra.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>Cassandra 已经按时间分桶，为什么一个热门频道还能拖慢别人？</a></nav>
+</main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMTP 投递成功了，为什么用户还没收到邮件 · myNotes</title>
+<meta name="description" content="重置密码的请求一毫秒就返回了，验证码却在几分钟后才到。沿着邮件的几次交接，找出系统究竟承诺了哪一步。">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+</head><body class="article-view design-reading" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design.html">系统设计</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design-components.html">组件笔记</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><span>SMTP 投递</span></nav></div><div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>应用计算 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="同类组件"><a href="design-service.html">自定义服务</a><a href="design-worker.html">后台 Worker</a><a href="design-lambda.html">函数处理器</a><a href="design-snowflake.html">Snowflake 发号器</a><a href="design-smtp.html" aria-current="page">SMTP 投递</a></nav>
+<nav class="rail-end" aria-label="系统设计">
+<a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
+<a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#把已发送拆成收据">把“已发送”拆成收据</a><a href="#为什么有的域快有的域一直在等">为什么有的域快，有的域一直在等</a><a href="#断线恰好发生在最后一步">断线恰好发生在最后一步</a><a href="#在画布上复现一次企业群发">在画布上复现一次企业群发</a><a href="#面试时拿什么证据判断恢复">面试时拿什么证据判断恢复</a><a href="#practice">把取舍带回画布</a></nav></details>
+<main id="main" class="reader sd-article">
+<header class="reader-head"><div class="kicker">组件笔记　/　应用计算　/　SMTP 投递</div>
+<h1>SMTP 投递成功了，为什么用户还没收到邮件</h1><p class="subtitle">重置密码的请求一毫秒就返回了，验证码却在几分钟后才到。沿着邮件的几次交接，找出系统究竟承诺了哪一步。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=smtp,worker&amp;experiment=smtp&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 后台 Worker</a>
+<a href="system-design-lab.html?compare=smtp,worker&amp;experiment=smtp&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<a href="system-design-lab.html?experiment=smtp"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<a href="system-design-lab.html?compare=smtp,worker&amp;experiment=smtp&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
+<div class="prose"><h2 id="把已发送拆成收据">把“已发送”拆成收据</h2>
+<p>用户点下重置密码，页面几乎立刻说“已发送”。一分钟后验证码失效，用户再按一次，两封邮件一起到达。第一封邮件如果晚了，产品其实同时面对投递延迟和验证码生命周期两个问题。</p>
+<p>给一次重置请求分配操作号，把每位收件人的状态分开记录。入口完成权限和频率检查，持久化发送意图后就可以告诉用户已受理。任务工作进程取走消息，查询目的地，和接收服务器协商发件人、收件人并传送正文。服务端完全可能接受一个收件人，又拒绝另一个。按整封邮件一个布尔值记结果会丢掉这部分信息。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>观察到的事件</th>
+<th>可以向谁作出什么承诺</th>
+<th>下一步还缺什么</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>任务已可靠入队</td>
+<td>业务接口可以返回受理号</td>
+<td>投递尝试与结果</td>
+</tr>
+<tr class="even">
+<td>收件人命令返回 250</td>
+<td>当前服务器接受该收件人进入本次会话</td>
+<td>正文传输和最终应答</td>
+</tr>
+<tr class="odd">
+<td>正文结束后返回 250</td>
+<td>下一跳承担继续交付的责任</td>
+<td>后续转发、过滤和退信</td>
+</tr>
+<tr class="even">
+<td>业务操作完成</td>
+<td>用户完成了这一次重置</td>
+<td>无法推出所有历史邮件的送达时间</td>
+</tr>
+</tbody>
+</table></div>
+<p><a href="https://datatracker.ietf.org/doc/html/rfc5321#section-4.2.5">RFC 5321 对正文结束应答的定义</a>是划分交接责任的依据。假如下一跳是公司内部中继，观察到这次成功后，邮件离最终邮箱还可能很远。设计指标时要说出观测点。</p>
+<h2 id="为什么有的域快有的域一直在等">为什么有的域快，有的域一直在等</h2>
+<p>假设一台中继同时可以占用 16 个投递槽，但对同一个目的域只开 10 个。8 个域均匀分布，通常能用足 16 个槽。所有员工都使用同一家公司的邮箱时，6 个槽即便空着，也没资格去做剩下的工作。</p>
+<p>给每封邮件预留 1 毫秒本地处理、25 毫秒远端应答，握手一次花 30 毫秒。每个连接发送 10 封时，平均占用 29 毫秒。单个域的理想上界约为每秒 345 封。若每条连接只投一封，占用变成 56 毫秒，上界降到每秒约 179 封。此时每秒进来 300 封，三秒大约就会净增 364 封待处理邮件。</p>
+<p><a href="https://www.postfix.org/postconf.5.html#default_destination_concurrency_limit">Postfix 目的地并发配置</a>还会受到具体传输方式、收件人限制和远端失败反馈影响。不同域也可能共用同一套收件基础设施。多加一台中继前，先确认限制按连接、地址、发件组织还是收件人统计。</p>
+<h2 id="断线恰好发生在最后一步">断线恰好发生在最后一步</h2>
+<p>一次尝试收到临时失败，可以按退避计划择时重试。相同邮件遇到明确永久拒绝，原样重放通常无益。需要记录原因、生成适当的失败通知，并按地址状态或策略决定后续处理。对照 <a href="https://help.mailgun.com/hc/en-us/articles/28956111811355-Will-Mailgun-retry-my-failed-messages">Mailgun 对重试条件的说明</a>，供应商的具体时间表要和本系统的业务期限分开管理。</p>
+<p>最棘手的是远端已经写入，本地却在读到应答前断线。此时既不能断言失败，也没有成功证据。把投递状态留作未知，保留同一业务操作号和每次尝试的记录。即便重发沿用同一个 Message-ID，也不能要求所有收件系统自动去重。</p>
+<p>验证码应由服务端按有效期和使用状态校验。过期前已经没有合理交付机会的任务可以按业务策略停止，另记超时。付款收据没有同样的短期限，适合保留补发入口。别用同一条死信策略覆盖两种通知。</p>
+<h2 id="在画布上复现一次企业群发">在画布上复现一次企业群发</h2>
+<p>打开“跨域邮件投递”示例。保留默认尖峰、随机种子和入队返回策略，在 SMTP 投递节点上逐项修改。每轮都从头运行，查看后台在途峰值和最慢确认。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th style="text-align: right;">均匀受载的目的域</th>
+<th style="text-align: right;">每连接邮件数</th>
+<th style="text-align: right;">后台最高在途</th>
+<th style="text-align: right;">最慢确认约值</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: right;">8</td>
+<td style="text-align: right;">10</td>
+<td style="text-align: right;">21</td>
+<td style="text-align: right;">38 毫秒</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">10</td>
+<td style="text-align: right;">35</td>
+<td style="text-align: right;">101 毫秒</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">390</td>
+<td style="text-align: right;">2.18 秒</td>
+</tr>
+</tbody>
+</table></div>
+<p>三轮前台 P95 都约为 1.3 毫秒，后台最终都确认了 1,279 封。只数实验结束时未发完的邮件也会漏掉差异。模拟按配置限制并发并均摊建连耗时，没有访问真实邮箱，也没有演算收件信誉与反垃圾过滤。</p>
+<h2 id="面试时拿什么证据判断恢复">面试时拿什么证据判断恢复</h2>
+<p><a href="https://leetcode.com/discuss/post/6921902/oracle-pmts-interview-experience-by-anon-fjch/">一份邮件通知项目面经</a>中，候选人回忆面试官追问了 SMTP 和死信队列。下面把这段项目讨论延伸成故障演练。</p>
+<p>假设老任务已经排了二十分钟，新任务仍陆续成功。先按目的地统计不同年龄段的队列，参考 <a href="https://www.postfix.org/QSHAPE_README.html">Postfix 的队列形状排障方法</a>。再把最老一批的临时失败原因、下次重试时间、收件人和投递记录串起来。只看总发送速率会被健康域掩盖。</p>
+<p>最后给恢复定一个可以检查的条件。事务邮件在承诺时间内拿到下一跳确认，老任务有明确结局，重复重置不会让失效凭证重新生效。若用户仍报告晚到，就继续追踪下游收据，并明确标出观测盲区。</p>
+</div><section class="sd-next">
+<h2 id="practice">把取舍带回画布</h2>
+<p>远端收下正文后应答丢失，会留下结果未知的投递。按业务操作去重能减少重复发起，收件方仍可能看到两封。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=smtp"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
+<details><summary>一个大客户的邮件积压，其他域正常。加一倍消费者能让验证码按时到达吗？</summary><p>先找出占满的是消费者、单域槽还是对方配额。给事务邮件保留通道，再用最老消息年龄和最终接收时间检验效果。</p></details>
+<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
+<div class="sd-related">
+<a href="system-design-cases.html#v2-8"><small>卷二 · 08</small>分布式邮件服务</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-mail"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=mail"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
+<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#app"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>应用计算</a>
+<a href="design-worker.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>后台 Worker 已经把任务领走，为什么十分钟后还没执行？</a></nav>
+</main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

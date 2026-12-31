@@ -52,9 +52,9 @@ function check(d){
   }
   return r;
 }
-test('all 30 profiles have primary references, settings, a valid pair trial and unmodified input',()=>{
+test('all 38 profiles have primary references, settings, a valid pair trial and unmodified input',()=>{
   const keys=Object.keys(L.catalog);
-  assert.equal(keys.length,30);
+  assert.equal(keys.length,38);
   assert.deepEqual(Object.keys(tech).sort(),keys.slice().sort());
   const links=new Set();
   for(const type of keys){
@@ -72,7 +72,7 @@ test('all 30 profiles have primary references, settings, a valid pair trial and 
     for(const row of rows){assert.ok(!row.error,type+' '+row.error);assert.ok(Number.isFinite(row.throughput));}
     assert.equal(initial,JSON.stringify(d));
   }
-  assert.ok(links.size>=110);
+  assert.ok(links.size>=130);
   const sample=require('../web/playground/sql-samples.json');
   assert.deepEqual(sample.queries.map(v=>v.id),[1,4,41]);
   for(const query of sample.queries)for(const db of ['mysql','postgres'])assert.equal(query[db].length,3);

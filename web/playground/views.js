@@ -59,5 +59,5 @@ function initViews(){
   if(qs.get('view')==='overview'&&L.own(labels,qs.get('lens')))lens=qs.get('lens');
   if(qs.has('view'))changeSurface(qs.get('view'));
   const [left,right]=(qs.get('compare')||'').split(',');
-  if(L.own(L.catalog,left))showTechnology(left,'',right,'decision',qs.get('trial')==='matched');
+  if(L.own(L.catalog,left))showTechnology(left,'',right,qs.get('topic')||'decision',qs.get('trial')==='matched');
 }

@@ -8,8 +8,13 @@ const clamp=(x,min,max)=>Math.min(max,Math.max(min,x));
 const storageKey='yunchuan.design.v1';
 const query=new URLSearchParams(location.search).get('example');
 const caseId=Number(new URLSearchParams(location.search).get('case'));
+function studySample(key,d){
+  if(!key?.startsWith('study-')||!L.own(L.examples,key))return null;
+  return {study:key.slice(6),design:d||L.example(key)};
+}
 let exercise=Number.isInteger(caseId)&&caseId>=1&&caseId<=studyCases.length?L.activity(caseId):null;
 if (exercise) exercise.design.name=studyCases[caseId-1].title;
+else exercise=studySample(query)||L.noteExercise(new URLSearchParams(location.search).get('experiment'));
 const historyLimit=60, undo=[],redo=[];
 let preview=!!exercise||L.own(L.examples,query),storageError=false;
 function loadProject() {

@@ -12,6 +12,7 @@ from urllib.parse import unquote, urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from web.library import CHAPTERS, LABS, SOURCES, load_articles, topic
 from web.bookmarks import ALIASES
+from web import architecture
 
 
 OUT = Path('docs')
@@ -60,6 +61,46 @@ class Page(HTMLParser):
             self.key = a['data-key']
 
 
+def check_system_design(docs, entries):
+    a = architecture
+    guide, menu = docs[a.BOOK], docs[a.INDEX]
+    posts = {a.post_link(k) for k in a.TITLES}
+    assert posts == {p for p in docs if p.startswith('design-')}
+    assert len(posts) == menu.classes['sd-post-card'] == 38
+    assert posts <= set(menu.refs)
+    assert len(a.GROUPS) == 9 and set(a.GROUPS) <= menu.ids
+    chapters = [f'v{vol}-{i}' for vol, count in [(1, 16), (2, 13)]
+                for i in range(1, count + 1)]
+    assert [a.jump(c) for c in a.SYLLABUS] == chapters
+    assert guide.classes['sd-chapter'] == len(chapters) and set(chapters) <= guide.ids
+    assert {a.BOOK+'#'+c for c in chapters} <= {row[0] for row in entries}
+    main = [s['id'] for s in a.SYLLABUS if s['id']]
+    supplements = [s['extra'] for s in a.SYLLABUS if s.get('extra')]
+    assert len(main) == 26 and len(supplements) == 5
+    assert len(a.QUESTIONS) == 31 and set(main+supplements) == set(a.QUESTIONS)
+    assert {c['no'] for c in a.SYLLABUS if not c['id']} == {2, 3, 16}
+    for field in ('ask', 'answer', 'architecture', 'verify'):
+        assert len({c[field] for c in a.SYLLABUS}) == len(chapters)
+    for q in a.QUESTIONS:
+        assert a.LAB+'?example=study-'+q in guide.refs, q
+        assert a.LAB+'?interview='+q in guide.refs, q
+    cards = a.cards()
+    for k in a.TITLES:
+        path = a.post_link(k)
+        p = docs[path]
+        assert p.classes['sd-article'] == 1 and p.tags['h2'] >= 5 and 'practice' in p.ids, k
+        assert a.LAB+'?experiment='+k in p.refs, k
+        for topic_name in ('architect', 'oral', 'measure'):
+            assert any(r.startswith(a.LAB+'?compare='+k+',') and r.endswith('&experiment='+k+'&topic='+topic_name)
+                       for r in p.refs), (k, topic_name)
+        sources = {r for r in p.refs if r.startswith('https://')}
+        assert len(sources) >= 4 and any(urlsplit(r).hostname == 'leetcode.com' for r in sources), k
+        evidence = cards[k]['evidence']
+        assert evidence['url'] in sources and evidence['role'] and evidence['summary'], k
+        assert a.INDEX in p.refs and a.BOOK in p.refs
+        assert any(row[0] == path and a.TITLES[k] in row[3] for row in entries), k
+
+
 def main():
     docs = {f.name: Page(f) for f in OUT.glob('*.html')}
     assert (OUT / 'CNAME').read_text().strip() == 'notes.yunchuan.dev'
@@ -101,6 +142,7 @@ def main():
     assert index.startswith('window.notesIndex=')
     entries = json.loads(index.removeprefix('window.notesIndex=').rstrip(';\n'))
     assert len({row[0] for row in entries}) == len(entries)
+    check_system_design(docs, entries)
     for url, title, caption, body, *extra in entries:
         name, _, fragment = url.partition('#')
         assert name in docs and (not fragment or fragment in docs[name].ids), url

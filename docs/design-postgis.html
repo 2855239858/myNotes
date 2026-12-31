@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PostGIS 如何从一百万家店中找出附近十家 · myNotes</title>
+<meta name="description" content="用户要看步行可达的十家营业门店。先从坐标筛出候选，再区分地球表面的距离、道路耗时和此刻能否接单。">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+</head><body class="article-view design-reading" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design.html">系统设计</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design-components.html">组件笔记</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><span>PostGIS</span></nav></div><div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>检索与分析 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="同类组件"><a href="design-elastic.html">Elasticsearch</a><a href="design-vector.html">向量检索</a><a href="design-click.html">ClickHouse</a><a href="design-postgis.html" aria-current="page">PostGIS</a><a href="design-osrm.html">OSRM 路由引擎</a><a href="design-prometheus.html">Prometheus</a><a href="design-zset.html">Redis 有序集合</a></nav>
+<nav class="rail-end" aria-label="系统设计">
+<a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
+<a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#半径一公里用户到底在问什么">半径一公里，用户到底在问什么</a><a href="#先让空间索引排除大多数门店">先让空间索引排除大多数门店</a><a href="#同一条查询换个街区就慢了">同一条查询，换个街区就慢了</a><a href="#在画布中隔离密度的影响">在画布中隔离密度的影响</a><a href="#面试追问怎样从地理检索走到派单">面试追问怎样从地理检索走到派单</a><a href="#practice">把取舍带回画布</a></nav></details>
+<main id="main" class="reader sd-article">
+<header class="reader-head"><div class="kicker">组件笔记　/　检索与分析　/　PostGIS</div>
+<h1>PostGIS 如何从一百万家店中找出附近十家</h1><p class="subtitle">用户要看步行可达的十家营业门店。先从坐标筛出候选，再区分地球表面的距离、道路耗时和此刻能否接单。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=postgis,osrm&amp;experiment=postgis&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 OSRM 路由引擎</a>
+<a href="system-design-lab.html?compare=postgis,osrm&amp;experiment=postgis&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<a href="system-design-lab.html?experiment=postgis"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<a href="system-design-lab.html?compare=postgis,osrm&amp;experiment=postgis&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
+<div class="prose"><h2 id="半径一公里用户到底在问什么">半径一公里，用户到底在问什么</h2>
+<p>同一条河的两岸各有一家店。A 店距用户直线 300 米，过桥要走两公里。B 店直线 600 米，沿路走过去只要八分钟。做“附近一公里”的搜索和做“十分钟可达”的搜索，可以返回不同的第一名。</p>
+<p>先和产品约定一次可验收的查询。给定当前位置，在地表距离一千米内，筛选查询快照里仍接单的店，按距离和稳定的店铺编号返回前十名。这个版本可以用 PostGIS 完成。若改成驾车最快，要增加道路成本的计算，还要解释粗筛能否包含真正的最优解。</p>
+<p>坐标对应哪个参考系，和数字有几位小数同样重要。<a href="https://postgis.net/docs/ST_DWithin.html">ST_DWithin 文档</a>区分了两种口径。geometry 使用所在坐标系的单位，geography 使用米。WGS 84 经纬度直接存成 SRID 4326 的 geometry 时，距离单位是角度。给已有坐标声明一个新的编号并不会把坐标转换到另一个参考系。</p>
+<h2 id="先让空间索引排除大多数门店">先让空间索引排除大多数门店</h2>
+<p>假设 <code>location</code> 已经是 <code>geography(Point,4326)</code>，写入时对经纬度和坐标来源做过检查。这里给它建 GiST 索引。调用方把经度作为第一个参数，把纬度作为第二个参数。</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode sql"><code class="sourceCode sql"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">CREATE</span> <span class="kw">INDEX</span> stores_location_gist <span class="kw">ON</span> stores <span class="kw">USING</span> gist (location);</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="kw">WITH</span> origin <span class="kw">AS</span> (</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>  <span class="kw">SELECT</span> ST_SetSRID(ST_MakePoint($<span class="dv">1</span>, $<span class="dv">2</span>), <span class="dv">4326</span>):<span class="ch">:geography</span> <span class="kw">AS</span> point</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="kw">SELECT</span> s.<span class="kw">id</span>, ST_Distance(s.location, o.point) <span class="kw">AS</span> metres</span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="kw">FROM</span> stores s <span class="kw">CROSS</span> <span class="kw">JOIN</span> origin o</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="kw">WHERE</span> s.accepting_orders</span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>  <span class="kw">AND</span> ST_DWithin(s.location, o.point, <span class="dv">1000</span>)</span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="kw">ORDER</span> <span class="kw">BY</span> metres, s.<span class="kw">id</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="kw">LIMIT</span> <span class="dv">10</span>;</span></code></pre></div>
+<p>可以把索引理解为一层层包住地点的范围。范围没有交集，整批地点就能排除。碰到边角的范围可能和搜索框相交，里面的点却仍在圆外，因此要做准确判断。<a href="https://postgis.net/workshops/postgis-intro/indexing.html">PostGIS 索引教程</a>用包围盒展示了这两步。把所有行先算一遍距离再比较阈值，通常会失去这次提前排除的机会。</p>
+<p>如果按距离查前几名是主要用法，还能考察 <a href="https://postgis.net/workshops/postgis-intro/knn.html">KNN 索引排序</a>。geography 的近邻算子采用球面距离，默认的 ST_Distance 则采用椭球面。若边界排名会影响派单或计费，先统一业务距离定义，再决定是否采用近似排序。固定多取二十条后重排也需要验证漏选风险。</p>
+<h2 id="同一条查询换个街区就慢了">同一条查询，换个街区就慢了</h2>
+<p>在局部平面和均匀分布的假设下，半径一公里的圆被边长两公里的正方形包住。每平方公里 100 家店时，粗筛约 400 家。换到每平方公里 1,200 家的商圈，候选约 4,800 家。半径再翻倍，粗筛数量约增至四倍。真实索引的内部表示、重叠程度和城市分布都比这个估算复杂。</p>
+<p>在测试库里给查询加上 <code>EXPLAIN (ANALYZE, BUFFERS)</code>，分别跑郊区、商圈和超大半径。跟踪索引命中、实际扫描行数、业务过滤掉的记录和排序方式。范围覆盖大半张表时，顺序读取有时比反复回表更合算。若只有极少门店接单，可以进一步试验部分索引，再核算营业状态频繁变化产生的维护成本。</p>
+<h2 id="在画布中隔离密度的影响">在画布中隔离密度的影响</h2>
+<p>打开“附近的营业门店”示例，保持一百万个地点、半径一公里、每个候选核验一微秒。沿用相同的尖峰和随机种子，在 PostGIS 节点上做三轮实验。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>候选筛选</th>
+<th style="text-align: right;">每平方公里地点数</th>
+<th style="text-align: right;">额外核验时间</th>
+<th>同一批 2,189 个请求</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>GiST</td>
+<td style="text-align: right;">100</td>
+<td style="text-align: right;">0.4 毫秒</td>
+<td>全部完成，P95 约 3.4 毫秒</td>
+</tr>
+<tr class="even">
+<td>GiST</td>
+<td style="text-align: right;">1,200</td>
+<td style="text-align: right;">4.8 毫秒</td>
+<td>全部完成，P95 约 10.8 毫秒</td>
+</tr>
+<tr class="odd">
+<td>遍历所有位置</td>
+<td style="text-align: right;">1,200</td>
+<td style="text-align: right;">1,000 毫秒</td>
+<td>截止只成功 81 个，另有 980 个未结算</td>
+</tr>
+</tbody>
+</table></div>
+<p>这个实验固定了每次距离检查的开销。它没有执行上面的 SQL，也不计算营业状态选择率、排序和页缓存。比较第三行时务必同时看失败与未完成量，少数成功请求的延迟只能描述幸存部分。</p>
+<h2 id="面试追问怎样从地理检索走到派单">面试追问怎样从地理检索走到派单</h2>
+<p><a href="https://leetcode.com/discuss/post/7407389/">一位候选人回忆的附近餐厅题</a>从 SQL 和包围盒问到地理索引与 PostGIS。可以再试一道扩展题。如果全天都要统计不同街区的供需，是否还应该每次都画一个圆？</p>
+<p><a href="https://www.uber.com/blog/h3/">Uber 的 H3 工程介绍</a>展示了将地点归入层级网格的办法。固定区域的统计可以预先按格聚合，临近边界的点却可能落入另外一个格。做半径检索时要覆盖邻格并核验实际距离。做派单再把候选交给路网服务，记录无路可达和道路耗时。三个阶段分别回答在哪个区域、离我多远和多久能到。</p>
+</div><section class="sd-next">
+<h2 id="practice">把取舍带回画布</h2>
+<p>商圈密度和搜索半径一起放大候选量。直接把经纬度当米，或先截断到十家再过滤营业状态，都会漏掉合格门店。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=postgis"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
+<details><summary>已经有经纬度的 B 树索引，为什么加上半径条件还是很慢？</summary><p>分清度与米，检查表达式能否利用空间索引。在候选最密的区域看精查量，依照业务口径决定距离排序或路网复排。</p></details>
+<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
+<div class="sd-related">
+<a href="system-design-cases.html#v2-1"><small>卷二 · 01</small>周边地点检索</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-places"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=places"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><div class="sd-related">
+<a href="system-design-cases.html#v2-2"><small>卷二 · 02</small>附近好友</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-nearby"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=nearby"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><div class="sd-related">
+<a href="system-design-cases.html#v2-3"><small>卷二 · 03</small>Google Maps 型导航</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-maps"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=maps"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
+<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#search"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>检索与分析</a>
+<a href="design-osrm.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>OSRM 怎样算出谁最快到达上车点</a></nav>
+</main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

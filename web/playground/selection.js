@@ -15,7 +15,7 @@ function selectionActions(n) {
   return `<div class="node-tools">
     <button class="plain" data-tech="${n.type}" data-for="${n.id}">${icon('compare')}选型对比</button>
     ${c.source?'':`<button class="plain" data-place="${n.id}" title="${esc(placementTitle(c))}">${icon(c.managed?'cloud':'server')}<span>${esc(c.h?placementTitle(c,true):c.managed?'托管配额':'部署位置')}</span></button>`}
-  </div>`;
+  </div><div class="node-reading">${articleLink(n.type)}</div>`;
 }
 function tuneFields(n) {
   const values=L.tune(n),fields=L.fields(n),c=analysis.plan.nodes.get(n.id);
@@ -138,7 +138,7 @@ function tweakTable(ns,types,heading){
       if(k==='rowBytes'&&n.type==='dynamo')return '按项目大小';
       const h=L.effective(design,n);
       if(k==='copies'&&h&&h.kind!=='server')return h.min+'–'+h.max+' 动态';
-      if(k==='lanes'&&(n.type==='redis'||h?.kind==='lambda'))return '1 槽';
+      if(k==='lanes'&&(['redis','zset','snowflake'].includes(n.type)||h?.kind==='lambda'))return '1 槽';
       return trialOption(n.type,'p',k,{name,min,max,integer:step===1},n.p[k]);
     })];
   });
@@ -184,17 +184,18 @@ function exerciseSummary(rows){
     'Kafka 消费确认后仍保留日志。RabbitMQ 确认完成会释放对应消息的空间。实际磁盘还受清理与压缩影响。';
   return `<div class="tech-scenario"><strong>本轮对照练习</strong><p>${label}</p><p>${explanation}</p></div>`;
 }
-const compareTopics={decision:'选型依据',params:'参数差异',measure:'性能试跑',references:'资料来源'};
+const compareTopics={decision:'选型依据',architect:'架构取舍',oral:'面试追问',params:'参数差异',measure:'性能试跑',references:'资料来源'};
 let techPair=null;
 function showTechnology(left,id='',right='',topic='decision',practice=false){
   hidePeek();
   const family=byKind(left);
-  if(!family.some(t=>t.type===right&&right!==left))right=family.find(t=>t.type!==left).type;
+  if(!family.some(t=>t.type===right&&right!==left))right=bestPeer(left);
   const placed=design.nodes.filter(n=>L.familyOf(n)===L.catalog[left].family);
   if(!id&&!modelIssues.length)id=(placed.find(n=>n.type===left&&n.id===selected)||placed.find(n=>n.type===left))?.id||'';
+  if(!L.own(compareTopics,topic))topic='decision';
   techPair={left,right,id,topic,changes:{}};
-  const exercise=practice&&L.pairedExercise(left,right);
-  if(exercise)Object.assign(techPair,{id:'',changes:exercise.changes,topic:'measure',exercise:true});
+  const preset=practice&&L.pairedExercise(left,right);
+  if(preset)Object.assign(techPair,{id:'',changes:preset.changes,topic:'measure',exercise:true});
   openSheet('technology',L.groups[L.catalog[left].family]+' · 技术对比',
     `<div class="compare-head"><div class="tech-header"></div><div class="tech-switch" role="group" aria-label="比较内容"></div></div><div class="tech-body"></div>`,true);
   const redraw=()=>{
@@ -206,20 +207,27 @@ function showTechnology(left,id='',right='',topic='decision',practice=false){
         <button class="plain" data-use="${type}" ${applied?'disabled':''}>${icon(applied?'check':pair.id?'compare':'plus')}${applied?'已选':pair.id?'应用':'添加'}</button>
       </div>`;
     }).join('');
+    $('.tech-header').insertAdjacentHTML('beforeend',types.map(t=>`<div class="header-reading">${articleLink(t)}</div>`).join(''));
     $('.tech-switch').innerHTML=Object.entries(compareTopics).map(([key,label])=>`<button class="plain" aria-pressed="${pair.topic===key}" data-topic="${key}">${label}</button>`).join('');
     const duo=(fn)=>`<div class="tech-duo">${types.map(type=>'<div>'+fn(type)+'</div>').join('')}</div>`;
     const body=$('.tech-body');
     if(pair.topic==='decision'){
       const lines={purpose:'解决什么问题',choose:'什么时候选它',model:'访问方式',guarantees:'语义与可靠性',scaling:'扩展方式与限制',ops:'运维与故障',resources:'资源与配额'};
-      body.innerHTML=Object.entries(lines).map(([key,title])=>`<h3>${title}</h3>${duo(type=>esc(technology[type][key]))}`).join('')+
+      body.innerHTML=pairAdvice(types)+Object.entries(lines).map(([key,title])=>`<h3>${title}</h3>${duo(type=>esc(technology[type][key]))}`).join('')+
         `<button class="solid try-pair" data-topic="measure">${icon('play')}用相同流量试跑</button>`;
+    }else if(pair.topic==='architect'){
+      body.innerHTML=compareArchitect(types,duo);
+    }else if(pair.topic==='oral'){
+      body.innerHTML=compareInterview(types,duo);
     }else if(pair.topic==='references'){
-      body.innerHTML=duo(sourceList)+`<p>上面是技术文档与参考实现。每种部署的官方约束、模型简化与本机测量见${methodLink()}。</p>`;
+      body.innerHTML=duo(t=>articleLink(t,true)+sourceList(t))+
+        `<p>上面是技术文档与参考实现。每种部署的官方约束、模型简化与本机测量见${methodLink()}。</p>
+        <h3>面经线索 · 个人回忆，未经雇主核实</h3>${duo(reportSource)}`;
     }else{
       const options=placed.map(n=>[n.id,hintName(n)+(n.name===L.catalog[n.type].title?'':' · '+L.catalog[n.type].title)]);
       body.innerHTML=`<div class="test-choice"><label>试跑位置 <select id="trial-slot" aria-label="试跑位置">
         ${chooser([...options,['','独立样例 · 12 秒']],pair.id)}</select></label>
-        <span>${pair.id?'沿用当前拓扑、流量和随机种子':'等间隔 · 500 → 1,500 → 500 RPS'}</span></div><div id="tech-results" aria-live="polite"></div>`;
+        <span>${pair.id?(exercise?.note?'沿用笔记实验的当前配置':'沿用当前拓扑、流量和随机种子'):'等间隔 · 500 → 1,500 → 500 RPS'}</span></div><div id="tech-results" aria-live="polite"></div>`;
       const host=$('#tech-results');
       const base=trialBase(pair),slot=pair.id||'nt';
       const ns=types.map(type=>L.variantFor(base,slot,type,pair.changes).nodes.find(v=>v.id===slot));
@@ -267,7 +275,10 @@ function showTechnology(left,id='',right='',topic='decision',practice=false){
       const other=key==='left'?'right':'left';
       if(val===techPair[other])techPair[other]=techPair[key];
       techPair[key]=val;techPair.changes={};techPair.exercise=false;redraw();$('.tech-header [data-compare="'+key+'"]').focus({preventScroll:true});
-    }else if(e.target.id==='trial-slot'){techPair.id=val;techPair.changes={};techPair.exercise=false;redraw();}
+    }else if(e.target.id==='trial-slot'){
+      techPair.id=val;techPair.changes={};techPair.exercise=false;redraw();
+      $('#trial-slot')?.focus({preventScroll:true});
+    }
   };
   root.onclick=e=>{
     if(sheetKind!=='technology')return;
@@ -276,9 +287,13 @@ function showTechnology(left,id='',right='',topic='decision',practice=false){
     if(btn.hasAttribute('data-exercise')){
       const exercise=L.pairedExercise(techPair.left,techPair.right);
       if(!exercise)return;
-      techPair.changes=exercise.changes;techPair.exercise=true;techPair.topic='measure';redraw();return;
+      techPair.changes=exercise.changes;techPair.exercise=true;techPair.topic='measure';redraw();
+      $('.tech-switch [data-topic="measure"]').focus({preventScroll:true});return;
     }
-    if(btn.hasAttribute('data-reset-pair')){techPair.changes={};techPair.exercise=false;redraw();return;}
+    if(btn.hasAttribute('data-reset-pair')){
+      techPair.changes={};techPair.exercise=false;redraw();
+      $('.tech-switch [data-topic="'+techPair.topic+'"]').focus({preventScroll:true});return;
+    }
     if(topic){techPair.topic=topic;redraw();$('.tech-switch [data-topic="'+topic+'"]').focus({preventScroll:true});}
     if(use){
       const old=getNode(techPair.id);
@@ -303,7 +318,12 @@ function showTechnology(left,id='',right='',topic='decision',practice=false){
 function pairScores(rows){
   const calc=fn=>rows.map(row=>row.error?'—':fn(row));
   const headings=['同输入模拟',...rows.map(r=>L.catalog[r.type].title)];
+  const family=L.catalog[rows[0].type].family;
+  const limits=rows.find(r=>r.scores)?.scores;
   const results=[
+    ...(hintsOn&&limits?[['入口目标',...calc(v=>v.sent?(
+      v.scores.every(s=>s.pass)?'三项达标':v.scores.filter(s=>!s.pass).map(s=>s.name).join('、')+' 未达标'):'没有输入')]]:[]),
+    ['发出 / 成功',...calc(v=>pretty(v.sent)+' / '+pretty(v.ok))],
     ['入口成功吞吐 / RPS',...calc(v=>pretty(v.throughput))],
     ['入口 P95',...calc(v=>timeText(v.p95))],
     ['失败或未完成',...calc(v=>percent(v.loss,2))],
@@ -313,6 +333,15 @@ function pairScores(rows){
     ['此处到达 / 本地失败',...calc(v=>pretty(v.arrived)+' / '+pretty(v.dropped))],
     ['单实例内存峰值（含常驻）',...calc(v=>v.mem?pretty(v.mem,3)+' MiB':'—')]
   ];
+  if(rows.some(r=>r.detached))results.push(['原部署',...calc(v=>v.detached?'不兼容，使用默认环境':'沿用')]);
+  if(rows.some(r=>r.forwarded!=null))results.push(['本段发往下游 / 次',...calc(v=>v.forwarded==null?'—':pretty(v.forwarded))]);
+  if(family==='cache')results.push(['实际命中 / 次',...calc(v=>pretty(v.hits))]);
+  if(family==='db')results.push(['点查 / 扫描 / 写入',...calc(v=>[v.reads,v.scans,v.writes].map(n=>pretty(n)).join(' / '))]);
+  if(family==='stream')results.push(['向下游输出',...calc(v=>v.t.emit==='count'&&v.p.windowMs?'窗口计数':'逐条转发')],
+    ['过滤 / 窗口汇总',...calc(v=>pretty(v.filtered)+' / '+pretty(v.summaries))]);
+  if(family==='broker')results.push(['本段返回时机',...calc(v=>v.p.early?'入队后返回':'等消费完成')],
+    ['入队 / 消费确认',...calc(v=>pretty(v.published)+' / '+pretty(v.acked))],
+    ['重试 / 耗尽',...calc(v=>pretty(v.retried)+' / '+pretty(v.exhausted))]);
   if(rows.some(r=>r.peakBuffer))results.push(['未确认峰值',...calc(v=>pretty(v.peakBuffer))],['后台损失与积压',...calc(v=>percent(v.background,2))]);
   const machine=fn=>calc(v=>v.source||v.hosting==='managed'?'—':fn(v));
   if(rows.some(v=>!v.source&&v.hosting!=='managed')){
@@ -325,10 +354,23 @@ function pairScores(rows){
   }
   if(rows.some(v=>v.knownCost!=null))results.push(['系统已知成本',...calc(v=>v.knownCost==null?'未定价':'¥'+pretty(v.knownCost,5)+(v.partial?' · 部分':''))]);
   const notices=rows.map(v=>v.error||(hintsOn?v.issues.slice(0,3).join('、'):''));
-  const deadline=rows.find(v=>v.deadline)?.deadline;
-  return `<p>统计入口到必需分支完成的表现。两列均为教学模拟。${deadline?'按时成功要求在 '+timeText(deadline)+' 内返回成功。':''}</p>`+
+  const targets=limits?'入口目标为 P95 ≤ '+timeText(limits[0].target)+'，成功 ≥ '+pretty(limits[1].target,3)+'%，在该时限内成功 ≥ '+pretty(limits[2].target,3)+'%。':'';
+  const caveat={broker:'入队即返回时，入口成功只代表已受理。请另查消费确认、耗尽和积压。',
+    edge:'分流、鉴权、限流和维持连接承担不同职责。先解释哪些请求应该被拒绝，再看成功比例。',
+    app:'先核对谁接手任务、何时可以返回和重试能否重复执行。相同的耗时假设不代表两种实现做了同样的事。',
+    stream:'过滤也算入口成功。比较窗口计数与逐条转发时，先核对下游需要的是汇总还是明细。',
+    search:'不同查询会返回不同内容。先核对查询语义、召回质量和数据新鲜度。',
+    cache:'命中减少了回源。命中内容是否仍然有效，需要另外验证。',
+    db:'点查、扫描和写入按模型计数。入口达标后还要核对事务、持久化和副本读取约束。',
+    store:'先确认两列执行相同操作、传输相同字节，再核对冗余与恢复能力。',
+    source:'请先统一每次输入承载的记录数和字节数。相同请求数可以代表不同业务量。'}[family];
+  const pair=pairings.find(p=>rows.some(r=>r.type===p[0])&&rows.some(r=>r.type===p[1]));
+  return `<p>两列均为教学模拟。${targets}</p>`+
     table(headings,results)+(rows.some(v=>v.hosts)?'<p class="tip">组件读写量与 CPU 时间跨实例累计。主机占用包含其他同机组件，空间在观察结束时统计。自动独占会根据配置估算规格，公平比较时可先绑定相同主机。</p>':'')+
     notices.map((notice,i)=>notice?`<p class="tech-alert">${esc(headings[i+1])} · ${esc(notice)}</p>`:'').join('')+
+    (caveat?`<p class="tip">${caveat}</p>`:'')+
+    (pair?`<details class="tech-scenario pair-reply"><summary>${esc(pair[2])}</summary><p>${esc(pair[3])}</p>
+      <button class="plain" data-topic="architect">${icon('book')}核对架构取舍</button></details>`:'')+
     (rows.every(r=>!r.error)&&rows[0].p95===rows[1].p95&&rows[0].loss===rows[1].loss?
     '<p>本轮入口 P95 和失败及未完成比例相同。再看内存、磁盘读写量和后台积压，两个方案的资源开销仍可能不同。</p>':'');
 }

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IoT 设备断网五分钟，MQTT 重连后为什么把平台压垮了？ · myNotes</title>
+<meta name="description" content="平时每秒只到一千多条温度读数，真正让平台积压的却是线路恢复。把设备重连和历史补报分开算。">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+</head><body class="article-view design-reading" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design.html">系统设计</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design-components.html">组件笔记</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><span>IoT 传感器</span></nav></div><div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>流量源 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="同类组件"><a href="design-http.html">HTTP 请求</a><a href="design-event.html">业务事件</a><a href="design-iot.html" aria-current="page">IoT 传感器</a></nav>
+<nav class="rail-end" aria-label="系统设计">
+<a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
+<a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#平静的仪表盘漏掉了一种高峰">平静的仪表盘漏掉了一种高峰</a><a href="#选择交付级别之前先指定接收者">选择交付级别之前，先指定接收者</a><a href="#五分钟的欠账需要多久才能还清">五分钟的欠账需要多久才能还清？</a><a href="#用两轮实验拆开延迟和积压">用两轮实验拆开延迟和积压</a><a href="#如果面试官要求保住实时性">如果面试官要求保住实时性</a><a href="#practice">把取舍带回画布</a></nav></details>
+<main id="main" class="reader sd-article">
+<header class="reader-head"><div class="kicker">组件笔记　/　流量源　/　IoT 传感器</div>
+<h1>IoT 设备断网五分钟，MQTT 重连后为什么把平台压垮了？</h1><p class="subtitle">平时每秒只到一千多条温度读数，真正让平台积压的却是线路恢复。把设备重连和历史补报分开算。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=iot,event&amp;experiment=iot&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 业务事件</a>
+<a href="system-design-lab.html?compare=iot,event&amp;experiment=iot&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<a href="system-design-lab.html?experiment=iot"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<a href="system-design-lab.html?compare=iot,event&amp;experiment=iot&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
+<div class="prose"><h2 id="平静的仪表盘漏掉了一种高峰">平静的仪表盘漏掉了一种高峰</h2>
+<p>设一个园区有 12,000 个温度探头，每 10 秒采一条。设备平时错开上报，平均每秒 1,200 条。接入服务持续处理每秒 3,000 条，运维据此判断容量够用。某天一处网络设备重启，四分之一的探头离线五分钟。线路恢复后，图表上短暂出现一片几分钟前的低温值，随后又积压了几十秒。</p>
+<p>先把三个时钟放回日志里。设备在 9 时整采样，9 时 05 分才把历史样本交给代理，分析服务又过了半分钟才写入。面板要显示的当前温度、归档要保留的采样时刻、值班人员关心的处理延迟，分别该用哪个时间？如果每次都用最后到达的记录覆盖当前值，补来的旧样本就会让实时画面倒退。</p>
+<p>这里的数字是教学假设。一个便于复现的办法是给每条读数同时保留设备侧采样时间、平台接收时间和处理完成时间。第一段差值混有设备时钟误差，第二段主要反映服务内等待。再给同一设备记录单调递增的序号和启动代次，即使设备校时后时钟发生回拨，也有依据识别同一代次内的相对顺序。</p>
+<h2 id="选择交付级别之前先指定接收者">选择交付级别之前，先指定接收者</h2>
+<p><a href="https://docs.oasis-open.org/mqtt/mqtt/v5.0/os/mqtt-v5.0-os.html">MQTT 5.0 规范第 4.3 节</a>定义了发布方与接收方之间的交付流程。设备向代理发一条消息，代理再向三个订阅者分发，这里面已经有多次传递。不要把第一跳的完成条件直接写成整条链路的承诺。</p>
+<ul>
+<li>QoS 0 不要求接收方发送发布确认。若每隔几秒就有新读数，偶尔丢掉一条仍能满足实时展示，这种选择能减少确认等待。</li>
+<li>QoS 1 使用 PUBACK。假设代理收到了读数，成功确认却没到设备，恢复后旧消息可能再次出现。协议分组标识在确认之后可以复用，不适合作为几个月历史的业务编号。</li>
+<li>QoS 2 通过 PUBLISH、PUBREC、PUBREL 和 PUBCOMP 完成两阶段交接，需要维护更多状态。即便这一跳正确处理重复分组，订阅端仍可能在写完数据库、登记处理进度前重启。</li>
+</ul>
+<p>真实产品也有边界。<a href="https://docs.aws.amazon.com/iot/latest/developerguide/mqtt.html">AWS IoT Core 的 MQTT 支持说明</a>只提供 QoS 0 和 1。持久会话可以保留符合条件的订阅及待交付消息，有数量和时效限制。一个尚未联网的探头产生了什么，代理无法凭空知道。离线期间是否写本地存储、容量满时保留最新值还是拒绝新数据，必须由设备端另定。</p>
+<p>换个方向看，<a href="https://aws.amazon.com/solutions/case-studies/u-blox-case-study/">u-blox 的 AWS 客户案例</a>使用 MQTT 把定位修正数据分发到终端。这个例子主要是下行。若同一份修正数据要推给很多终端，发送份数决定出口压力。园区的温度采集主要是上行，首要问题却是大量独立设备同时恢复。两种架构都画着消息代理，不能共用一个流量估算。</p>
+<h2 id="五分钟的欠账需要多久才能还清">五分钟的欠账需要多久才能还清？</h2>
+<p>离线的 3,000 个探头各自攒了 30 条记录，合计 90,000 条。若恢复时在 15 秒内均匀补完，历史数据每秒新增 6,000 条，加上正常的 1,200 条，平台每秒面对 7,200 条输入。这里已经做了一个乐观假设，所有设备不会挤在第一秒发完。</p>
+<p>假设没有丢弃和重投，缓冲足够大，处理速率固定为每秒 3,000 条。补报期间每秒多积 4,200 条，15 秒后约积压 63,000 条。此后还要服务正常上报，可用于清理旧数据的速度只有每秒 1,800 条，所以还需约 35 秒。若把同样的历史记录分摊到 120 秒，额外到达率降为每秒 750 条，合计每秒 1,950 条。代价是最后一批历史数据更晚补齐。</p>
+<p>仅仅把重连时间打散还不够。一台设备可能刚连上就把全部日志发完。实际可以分别限制重连频率和连接后的补传速度，给新鲜数据预留处理能力。<a href="https://docs.aws.amazon.com/iot/latest/developerguide/device-advisor-tests-mqtt.html">AWS 设备测试中的带抖动退避项目</a>针对的是重连行为。<a href="https://docs.aws.amazon.com/general/latest/gr/iot-core.html">AWS IoT Core 的连接与发布配额</a>还分别规定了每连接发布请求和载荷大小。某项产品配额不等于整条业务路径的可用容量。</p>
+<h2 id="用两轮实验拆开延迟和积压">用两轮实验拆开延迟和积压</h2>
+<p>在空白画布把 IoT 传感器直接接到自定义服务，单条大小保留 0.25 KiB。基础请求率填每秒 1,200 条，固定间隔到达，输入时长 65 秒。选择突发模式，从第 10 秒开始，以 6 倍速持续 15 秒。下游服务只留 1 个实例，单实例并发 3，平均处理 1 毫秒，耗时变异系数 0%，等待上限 70,000 条。其余沿用默认值。</p>
+<p>按这组参数运行，模拟共接收 168,000 条，服务最大排队为 63,000 条。第 25 秒结束突发，第 59 秒末仍有约 1,800 条等待，到第 60 秒归零，刚好又过了 35 秒。逐秒采样的队长可能略低于瞬时峰值。若沿用默认等待上限 1,000 条，许多输入会提前被拒。若第 30 秒就停发，清理积压时少了正常流量的竞争，也无法验证刚才的估算。</p>
+<p>另存基线，保持速率不变，只把设备网络往返设为 80 毫秒，在不同交付级别间切换。模型对 QoS 1 加一轮，对 QoS 2 加两轮，采用开放到达，设备不会因为等确认而自动减慢发包。画布也不会重放真实的会话、丢包和设备时钟。要验证是否重复写入，还得在测试环境切断确认并检查样本身份。</p>
+<h2 id="如果面试官要求保住实时性">如果面试官要求保住实时性</h2>
+<p><a href="https://leetcode.com/discuss/post/6975862/">一篇传感器分析引擎的候选人自述</a>提到实时处理、海量设备和按时间或位置分区。自述没有获得雇主核实，也没有指定 MQTT。下面是针对园区场景的自拟追问。</p>
+<p><strong>把每个园区全放进同一分区方便查询，有什么代价？</strong> 线路恢复通常按地域集中。可把园区与设备散列桶组合成写入键，读整个园区时再合并多个桶。保住写入分布，要付出查询扇出和汇总成本。</p>
+<p><strong>只能保住一条路径时，保新值还是旧值？</strong> 先问用户拿数据做什么。若面板允许缺点而历史要求完整，就让面板优先读取最新有效样本，给归档单独保留可持续追赶的消费能力。验收时分别设定当前值最大年龄和历史缺口数。只看面板重新变绿，无法知道那五分钟的记录到底去了哪里。</p>
+</div><section class="sd-next">
+<h2 id="practice">把取舍带回画布</h2>
+<p>代理已确认接收，不代表分析库已经写入。设备关机前若只把离线样本放在内存里，恢复会话也找不回这些数据。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=iot"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
+<details><summary>设备断线后序号从头开始，旧缓存也还在补传。只用设备编号和序号去重，会把哪批真实数据错删？</summary><p>给每次启动分配独立且可持久辨认的代次，旧样本沿用原代次。按设备、代次与序号去重，按采样时间回填历史。</p></details>
+<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
+<div class="sd-related">
+<a href="system-design-cases.html#v2-5"><small>卷二 · 05</small>指标监控与告警</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-metrics"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=metrics"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
+<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#source"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>流量源</a>
+<a href="design-event.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>业务事件装进 CloudEvents 信封后，为什么同一次点击仍会算两遍？</a></nav>
+</main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

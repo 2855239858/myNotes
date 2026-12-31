@@ -130,3 +130,60 @@ pre span[id] { scroll-margin-top:8px; }
   .lab56 .path span { font-size:13px; }
 }
 @media print{.reading{display:block} .chapter-rail,.outline,.by-number,.page-turns,.code-bar button {display:none} pre{white-space:pre-wrap} .scroll{overflow:visible}}
+
+/* System-design field notes use the same typography, outline and themes. */
+.sd-section { margin:36px 0; }
+.sd-section h2 small { margin-left:6px; font-size:14px; color:var(--muted); font-weight:500; }
+.sd-jumps,.sd-tags,.sd-actions,.sd-related,.sd-chapter-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
+.sd-actions { margin:16px 0; font-size:14px; line-height:1.5; }
+.sd-actions a,.sd-chapter-row>a,.sd-post-card>a+a { display:inline-flex; gap:7px; align-items:center; font-weight:600; }
+.sd-actions a,.sd-jumps a { padding:8px 13px; border:1px solid var(--line); border-radius:9px; background:var(--control); }
+.sd-actions .sd-run { background:var(--selected); color:var(--on-selected); border-color:var(--selected); }
+.sd-actions a:hover,.sd-jumps a:hover { border-color:var(--link); }
+.sd-actions .icon,.sd-post-card .icon,.sd-chapter-row>a .icon { width:16px; height:16px; flex:none; }
+.sd-jumps { margin:28px 0 14px; font-size:14px; gap:8px; }
+.sd-jumps a { padding:6px 12px; border-radius:40px; color:var(--text); }
+.sd-caption,.sd-method { color:var(--muted); font-size:14px; line-height:1.85; }
+.sd-method { padding:18px 22px; border-radius:12px; background:var(--panel); margin:26px 0; }
+.sd-method b { font-size:16px; color:var(--heading); }
+.sd-method p { margin:7px 0 0; }
+.sd-method a { text-decoration:underline; }
+.sd-posts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.sd-post-card,.sd-chapter { border:1px solid var(--line); background:var(--control); border-radius:14px; padding:20px 23px; overflow-wrap:anywhere; }
+.sd-post-card { display:flex; flex-direction:column; min-width:0; }
+.sd-post-card:hover,.sd-chapter:target { border-color:var(--link); }
+.sd-post-card>a:first-child { flex:auto; display:block; }
+.sd-post-card span { display:flex; align-items:center; justify-content:space-between; font-weight:650; font-size:14px; }
+.sd-post-card:hover span { text-decoration:underline; }
+.sd-post-card h3,.sd-chapter h3 { font-size:19px; margin:8px 0; line-height:1.55; }
+.sd-post-card p,.sd-chapter p { color:var(--muted); font-size:15px; margin:8px 0 14px; line-height:1.8; }
+.sd-post-card>a+a { font-size:13px; width:fit-content; }
+.sd-chapter { margin:14px 0; }
+.sd-chapter-row,.sd-related { justify-content:space-between; }
+.sd-chapter-row h2,.sd-chapter h3 { margin:0; }
+.sd-chapter .ordinal { font-size:13px; font-weight:600; }
+.sd-chapter-row>a { font-size:14px; }
+.sd-chapter details,.sd-next details { background:var(--panel); padding:11px 15px; border-radius:8px; color:var(--heading); font-size:15px; line-height:1.8; }
+.sd-chapter summary,.sd-next summary { font-weight:600; cursor:pointer; }
+.sd-chapter details p,.sd-next details p { margin:8px 0 2px; color:var(--text); }
+.sd-tags { font-size:14px; margin-top:15px; }
+.sd-tags span,.sd-related small { color:var(--muted); font-size:13px; }
+.sd-tags a:hover,.sd-related>a:hover { text-decoration:underline; }
+.sd-next { margin:34px 0; border-top:2px solid var(--line); }
+.sd-next h2 { font-size:23px; }
+.sd-next>p { color:var(--muted); font-size:15px; }
+.sd-related { padding:13px 0 0; margin-top:14px; border-top:1px solid var(--line); font-size:15px; }
+.sd-related a small { margin-right:10px; }
+.sd-related .sd-actions,.sd-chapter .sd-actions { margin:0; gap:7px; }
+.sd-related .sd-actions a,.sd-chapter .sd-actions a { padding:6px 10px; font-size:13px; }
+.sd-article { min-width:0; overflow-wrap:anywhere; }
+.sd-article .reader-head .sd-actions { margin-bottom:0; }
+@media(max-width:760px) {
+  .sd-posts { grid-template-columns:1fr; }
+  .sd-post-card,.sd-chapter,.sd-method { padding:16px; }
+  .sd-section { margin:24px 0; }
+  .sd-section h2 { font-size:21px; }
+  .sd-chapter-row,.sd-related { gap:10px; }
+  .sd-actions,.sd-tags { gap:7px 10px; }
+  .sd-actions a,.sd-jumps a { padding:7px 10px; font-size:13px; }
+}

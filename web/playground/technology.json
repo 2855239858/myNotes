@@ -1,4 +1,176 @@
 {
+  "limiter": {
+    "purpose": "在请求消耗稀缺资源前决定放行或拒绝。",
+    "model": "按调用者或业务维度计量。令牌桶允许花掉过去积累的额度，固定窗口按边界刷新。",
+    "guarantees": "HTTP 429 可附带 Retry-After。重试必须受预算约束，否则会放大下游拥堵。",
+    "scaling": "本地桶没有跨机协调开销，副本增减可能改变总许可。共享桶要处理存储失败与请求延迟。",
+    "ops": "同时看放行率、拒绝比例、重试量与下游饱和度，分别统计配额不足和服务故障。",
+    "choose": "要保护昂贵调用并控制突发时选它。按连接数均衡分流可与速率限制同时使用。",
+    "resources": "实验只设一组共享额度，令牌按时间连续补充。给定速率 R 和容量 B，任意 T 秒最多可放行约 B + R×T 次。",
+    "sources": [
+      [
+        "Envoy · HTTP 本地限流",
+        "https://www.envoyproxy.io/docs/envoy/latest/configuration/http/http_filters/local_rate_limit_filter"
+      ],
+      [
+        "RFC 6585 · 429",
+        "https://www.rfc-editor.org/rfc/rfc6585.html#section-4"
+      ],
+      [
+        "API Gateway · 突发与稳态",
+        "https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-request-throttling.html"
+      ]
+    ]
+  },
+  "ring": {
+    "purpose": "让同一份键尽量找到同一个后端，减少增减分片时的搬迁。",
+    "model": "在环上按键的位置顺时针选择拥有者。虚拟节点把一台机器的范围拆成若干区间。",
+    "guarantees": "路由一致依赖各客户端持有同一版本的成员表。数据复制与迁移期间的读写衔接要另行安排。",
+    "scaling": "更多虚拟节点能改善区间偏斜，单个热键仍落到同一目标。对照取余方案的换归属比例。",
+    "ops": "检查每片的请求率、不同键数和字节量，迁移期间核对双写与读回源。",
+    "choose": "需要键亲和性或分片路由时选它。可自由换后端的无状态请求可按在途量分配。",
+    "resources": "按 4,096 个教学键计算换归属比例，独立抽取每次请求的键。虚拟节点每目标最多 512 个。故障不会自动改归属。",
+    "sources": [
+      [
+        "Envoy · Ring Hash 参数",
+        "https://www.envoyproxy.io/docs/envoy/latest/api-v3/extensions/load_balancing_policies/ring_hash/v3/ring_hash.proto"
+      ],
+      [
+        "Dynamo · 分区和虚拟节点",
+        "https://www.cs.cornell.edu/courses/cs5414/2017fa/papers/dynamo.pdf"
+      ]
+    ]
+  },
+  "snowflake": {
+    "purpose": "在多个写入点本地分配可按生成时间粗排的整数 ID。",
+    "model": "将相对纪元的时间、独占节点号、该时间片内递增序号拼在一起。",
+    "guarantees": "同一编号不能有两台活跃发号机。跨节点时钟有偏差时无法给出全局严格递增顺序。",
+    "scaling": "位数固定时，更多序列位可以扩大单机突发容量，同时减少可分配的节点编号。",
+    "ops": "监测时钟回拨、节点号冲突和序号耗尽，明确暂停发号或退避策略。",
+    "choose": "能接受近似时间顺序且便于管理机器号时适用。需要严格提交顺序的业务应另设序列化点。",
+    "resources": "参照常见 41/10/12 位布局。实验固定 41 位时间，余下 22 位分配给机器与序列。整批超额直接拒绝，不等待下一毫秒。",
+    "sources": [
+      [
+        "Twitter · Snowflake 原始实现",
+        "https://github.com/twitter-archive/snowflake/blob/snowflake-2010/src/main/scala/com/twitter/service/snowflake/IdWorker.scala"
+      ],
+      [
+        "Go Snowflake · 编号布局",
+        "https://github.com/bwmarrin/snowflake"
+      ],
+      [
+        "Sonyflake · 不同的时间粒度",
+        "https://github.com/sony/sonyflake"
+      ]
+    ]
+  },
+  "smtp": {
+    "purpose": "把出站邮件交给下一跳接收服务器，按目的域隔离慢收件端。",
+    "model": "一次连接可复用多次投递事务，通过信封指定发件人与收件人，再传输内容。",
+    "guarantees": "正文结束后获得成功应答表示下一跳承担投递责任。收件箱展示与已读需分开定义。",
+    "scaling": "同一目的域有并发限制。域分布不均时，增加工作线程可能只会增加被拒绝或排队的请求。",
+    "ops": "按域拆分临时错误、永久退信和队列年龄。确认应答丢失时，重试可能造成重复。",
+    "choose": "需要跨组织交接邮件时使用。业务队列更适合内部异步调度，可放在中继之前。",
+    "resources": "以 Postfix 的每目的地并发 20 为起点。假设域间均匀，建连耗时按复用数摊销，按一次投递一名收件人计算。",
+    "sources": [
+      [
+        "RFC 5321 · SMTP 传输",
+        "https://datatracker.ietf.org/doc/html/rfc5321"
+      ],
+      [
+        "Postfix · 目的地并发",
+        "https://www.postfix.org/postconf.5.html#default_destination_concurrency_limit"
+      ],
+      [
+        "Postfix · 瓶颈定位",
+        "https://www.postfix.org/QSHAPE_README.html"
+      ]
+    ]
+  },
+  "postgis": {
+    "purpose": "在 PostgreSQL 中对地理数据做范围过滤和精确空间判断。",
+    "model": "ST_DWithin 可用包围盒和可用索引先缩小候选，再核验距离。geometry 的单位取决于坐标系，geography 使用米。",
+    "guarantees": "同一快照下可以同时筛选位置与营业状态。定位上报的过期和授权撤销仍需业务规则。",
+    "scaling": "先看半径与热点密度。返回大部分表时，遍历可能比大量离散回表更便宜。",
+    "ops": "检查执行计划、索引候选与实际结果数，核对坐标系、单位和表达式是否匹配索引。",
+    "choose": "附近门店、地理围栏等需要距离与属性联查时适用。公路出行时间需再交给路网引擎。",
+    "resources": "假设局部平面密度均匀。粗筛面积为 4r²，核验数封顶于表内地点数。核验开销和索引驻留量均需校准。",
+    "sources": [
+      [
+        "PostGIS · ST_DWithin",
+        "https://postgis.net/docs/ST_DWithin.html"
+      ],
+      [
+        "PostGIS · 空间索引教程",
+        "https://postgis.net/workshops/postgis-intro/indexing.html"
+      ]
+    ]
+  },
+  "osrm": {
+    "purpose": "在预处理路网上计算行车路线或多组起终点间的预计时间。",
+    "model": "Route 给路线，Table 给多起终点间的耗时矩阵。经纬度需匹配到可通行道路上。",
+    "guarantees": "路线取决于路网、交通规则和权重版本。无可达路线与零距离必须区分。",
+    "scaling": "用地理半径先缩减候选，再对少量候选查实际路程。矩阵返回量随起终点数量乘积增长。",
+    "ops": "区分坐标匹配失败、无可达路径、路网过旧和响应序列化过大，分开观测。",
+    "choose": "路线规划或按车程比较候选时适用。只问直线距离时可先用空间索引。",
+    "resources": "模型为路网预留内存，矩阵每个单元暂按 8 B 预算。首对固定开销与追加每对的均摊时间取自场景输入。",
+    "sources": [
+      [
+        "OSRM · Route 与 Table",
+        "https://project-osrm.org/docs/v5.24.0/api/"
+      ],
+      [
+        "OSRM · MLD 与 CH",
+        "https://github.com/Project-OSRM/osrm-backend"
+      ]
+    ]
+  },
+  "prometheus": {
+    "purpose": "持续记录指标样本，支持按标签、时间区间查询和告警评估。",
+    "model": "每组指标名与标签值定义一条时间序列。按周期采集，独立评估表达式。",
+    "guarantees": "for 可要求条件持续一段时间再触发。缺失样本与观测到零代表不同情况。",
+    "scaling": "提高抓取频率增加样本率。给请求 ID 单独建标签会使活跃序列暴涨。",
+    "ops": "先查采集健康、Head 活跃序列和 WAL 增量，再查规则评估耗时与通知去重。",
+    "choose": "服务健康和趋势监测适用。逐笔审计需另存事件，不能从采样指标还原全部记录。",
+    "resources": "本地块以每样本 2 B 估算。活跃序列内存按场景输入计，预留整段保留空间，WAL 与索引需另加。",
+    "sources": [
+      [
+        "Prometheus · 容量估算",
+        "https://prometheus.io/docs/prometheus/latest/storage/"
+      ],
+      [
+        "Prometheus · 标签基数",
+        "https://prometheus.io/docs/practices/instrumentation/"
+      ],
+      [
+        "Prometheus · 告警规则",
+        "https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/"
+      ]
+    ]
+  },
+  "zset": {
+    "purpose": "按成员维护分数，支持在线更新与按名次读取。",
+    "model": "ZADD 可更新同一成员的分数，ZRANGE 按指定范围取成员，同分时以成员的字典序打破平局。",
+    "guarantees": "单命令原子执行。重复增量会重复加分，绝对分数更新也需要防止旧事件覆盖新值。",
+    "scaling": "单键的操作落在同一个主节点。按赛季、区服或分段拆榜后，跨榜排名要另做归并。",
+    "ops": "监测热键、单榜成员数、返回区间与慢命令。核验故障切换后是否能用事件重建。",
+    "choose": "适合在线名次、榜首与邻近区间查询。复杂历史统计通常需要另存明细。",
+    "resources": "用大集合 O(log N) 的更新和 O(log N + M) 的按排名读取推算额外工作量。每榜每成员开销要实测。",
+    "sources": [
+      [
+        "Redis · ZADD",
+        "https://redis.io/docs/latest/commands/zadd/"
+      ],
+      [
+        "Redis · ZRANGE",
+        "https://redis.io/docs/latest/commands/zrange/"
+      ],
+      [
+        "Redis · 内存测量",
+        "https://redis.io/docs/latest/commands/memory-usage/"
+      ]
+    ]
+  },
   "http": {
     "purpose": "模拟用户打开页面或调用接口，观察请求集中到来时还能否按时拿到响应。",
     "model": "一次操作可发出多次 HTTP 请求。按方法、路径和请求体大小分类，分别统计每秒到达量。",

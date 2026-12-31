@@ -63,8 +63,8 @@ def test_workbook(b,base):
     p.click('#hint-switch')
     assert p.get_attribute('#hint-switch','aria-checked')=='false'
     p.click('#interview-open')
-    assert p.locator('[data-task]').count()==10
-    for level,count in [(1,3),(2,3),(3,4),(0,10)]:
+    assert p.locator('[data-task]').count()==31
+    for level,count in [(1,7),(2,13),(3,11),(0,31)]:
         p.click('.book-levels [data-level="'+str(level)+'"]')
         assert p.locator('[data-task]').count()==count
     p.click('[data-task=short]')
@@ -184,7 +184,7 @@ def test_matrix(b,base):
     p.goto(base+LAB+'?interview=library')
     check_width(p)
     ids=p.locator('[data-task]').evaluate_all('els=>els.map(e=>e.dataset.task)')
-    assert len(ids)==10
+    assert len(ids)==31
     for task in ids:
         p.click('[data-task='+task+']')
         step(p,'build')
@@ -216,7 +216,7 @@ def test_matrix(b,base):
         p.click('#interview-open')
     assert p.locator('.book-progress progress').get_attribute('value')=='0'
     finish(p)
-    print('Ten prompts and twenty reference designs, switching and copy isolation passed.',flush=True)
+    print('31 prompts and 62 reference designs, switching and copy isolation passed.',flush=True)
 
 
 def test_screen(b,base):

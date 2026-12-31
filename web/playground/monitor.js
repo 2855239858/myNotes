@@ -183,7 +183,10 @@ function showNotice(message,bad=false) {
   $('#run-state').textContent=bad?'待调整':'计算中';
   $('#report').disabled=$('#baseline').disabled=true;
   $('#trace-open').disabled=true;
-  if($('#case-run'))$('#case-run').disabled=true;
+  if($('#case-run')?.dataset.action==='run-case'){
+    if(document.activeElement.id==='case-run')$('#case-bar').focus({preventScroll:true});
+    $('#case-run').disabled=true;
+  }
   if(bad)refreshSurface();
 }
 function runSimulation(animate=false) {
@@ -229,9 +232,9 @@ function comparisonFacts(r,a,d){
 }
 function captureBaseline() {
   if(!result)return;
-  baseline={design:clone(design),values:measures(result,analysis),timeline:clone(result.timeline),
+  baseline={design:clone(design),values:measures(result,analysis),timeline:clone(result.timeline),note:L.noteMetric(design,result,exercise),
     sent:result.sent,failed:result.failed,open:result.open,ok:result.ok,p99:result.p99,background:clone(result.background),facts:comparisonFacts(result,analysis,design)};
-  renderMetrics();renderChart();
+  renderMetrics();renderChart();updateExercise();
   refreshSurface();
   toast('已固定本次结果。修改参数即可对比，本次基线仅在本页保留。');
 }
@@ -251,6 +254,9 @@ function initMonitor() {
     $('#collapse').title=small?'展开结果':'折叠结果';
     if(!small)requestAnimationFrame(renderChart);
   };
+  // Give a linked lesson enough canvas height to keep node labels readable.
+  if((exercise?.study||exercise?.note)&&phone.matches&&!landscape.matches&&
+      (innerHeight<=740||design.nodes.length>=4))$('#collapse').click();
   $('#graph-options').onclick=e=>{const t=e.target.closest('[data-chart]');if(t){chartMode=t.dataset.chart;renderChart();}};
   const index=e=>clamp(Math.floor((e.clientX-chart.getBoundingClientRect().left-plot.left)*plot.length/(plot.right-plot.left)),0,plot.length-1);
   chart.onpointermove=e=>{if(!plot||!result||e.pointerType==='touch')return;hoverSecond=index(e);drawCursor();};

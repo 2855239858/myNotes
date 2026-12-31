@@ -67,7 +67,11 @@
 
 [打开画布](https://notes.yunchuan.dev/system-design-lab.html) · [从空白开始](https://notes.yunchuan.dev/system-design-lab.html?example=empty) · [40 篇架构案例与模拟方法](https://notes.yunchuan.dev/system-design-research.html#cases)
 
-[面试题库](https://notes.yunchuan.dev/system-design-lab.html?interview=library)提供十道练习。先在[短链跳转](https://notes.yunchuan.dev/system-design-lab.html?interview=short)中问清范围、估算流量，再添加中间组件、连接端点。提交后核对日常、高峰和故障或负载变化时的业务交付，再看每千次合格交付要用多少资源。每题有两种可试改的参考方案。题目进度保存在当前浏览器，和自由画布分开。
+[两卷案例导读](https://notes.yunchuan.dev/system-design-cases.html)按《System Design Interview》的 29 章整理。25 个设计案例、百万用户扩容和 5 道配套题都有可运行示例。以酒店为例，可以[先看预订流程](https://notes.yunchuan.dev/system-design-lab.html?example=study-hotel)，也可以[只拿输入和交付点开始作答](https://notes.yunchuan.dev/system-design-lab.html?interview=hotel)。
+
+[面试题库](https://notes.yunchuan.dev/system-design-lab.html?interview=library)提供 31 道练习。先在[短链跳转](https://notes.yunchuan.dev/system-design-lab.html?interview=short)中问清范围、估算流量，再添加中间组件、连接端点。提交后核对日常、高峰和故障或负载变化时的业务交付，再看每千次合格交付要用多少资源。每题有两种可试改的参考方案，复盘里另列需要口述和验证的业务约束。题目进度保存在当前浏览器，和自由画布分开。
+
+[组件笔记](https://notes.yunchuan.dev/system-design-components.html)收录九类 38 篇独立文章，每篇有可复现的实验。试着先回答[为什么 MySQL 只卖一张票也可能锁住别的座位](https://notes.yunchuan.dev/design-mysql.html)，再打开[和 PostgreSQL 的架构取舍](https://notes.yunchuan.dev/system-design-lab.html?compare=mysql,postgres&topic=architect)。同类组件的 76 种配对均可练习口述、查证原始资料和比较参数。公开面经来自候选人自述，本站题目、设定与参考解均为教学设计。
 
 同样的流量高峰，扩容商品服务和减少全表扫描，哪一种更有效？打开[商品详情查询](https://notes.yunchuan.dev/system-design-lab.html?example=shop)，选 MySQL 的「参数对比」，把扫描从 3% 降到 1%。再把改动应用到画布，点「测容量」检查延迟与失败目标。
 
@@ -108,13 +112,14 @@ python3 -B tests/playground_browser.py
 python3 -B tests/deployment_browser.py
 python3 -B tests/hints_browser.py
 python3 -B tests/interview_browser.py
+python3 -B tests/study_browser.py
 python3 -B tests/examples.py
 ~~~
 
 实验室模型测试使用 Node.js 20+，无需安装 npm 包。可分别运行 Node.js 和 SQLite 实测脚本。它们只在内存中处理合成数据，结果写到标准输出。组件、校准与验证方法见[实验室维护记录](editorial/system-design-lab.md)。
 
 ~~~sh
-node --test tests/playground.test.cjs tests/deployment.test.cjs tests/diagnostics.test.cjs tests/interview.test.cjs
+node --test tests/playground.test.cjs tests/deployment.test.cjs tests/diagnostics.test.cjs tests/interview.test.cjs tests/study.test.cjs
 node tests/measure_service.cjs
 python3 -B tests/measure_sqlite.py
 ~~~

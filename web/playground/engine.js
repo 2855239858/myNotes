@@ -88,6 +88,7 @@
     const endTimes=[];
     function recordOutput(ticket,id){
       if(!ticket||!contract||!Object.hasOwn(contract.expected,id))return;
+      if(Array.isArray(ticket)){for(const member of ticket)recordOutput(member,id);return;}
       const hits=ticket.outputs;
       hits[id]=(hits[id]||0)+1;
       if(hits[id]>contract.expected[id]&&!ticket.duplicate){
@@ -174,10 +175,20 @@
           const best=Math.min(...targets.map(w=>(w.pending||0)/w.e.weight));
           targets=targets.filter(w=>(w.pending||0)/w.e.weight===best);
         }
-        const total=targets.reduce((sum,w)=>sum+w.e.weight,0);
-        let pick=total*s.route();
-        const chosen=targets.find(w=>(pick-=w.e.weight)<0)||targets.find(w=>w.e.weight>0);
-        targets=[chosen];
+        if(s.n.type==='ring'){
+          if(!s.keys){
+            const links=new Map(targets.map(w=>[w.e.to,w]));
+            s.keys=L.distribution(targets.map(w=>w.e),s.t).owners.map(id=>links.get(id));
+          }
+          const draw=s.route(),hot=s.t.skew/100;
+          const i=draw<hot?0:Math.min(s.keys.length-1,Math.floor((draw-hot)*s.keys.length/(1-hot)));
+          targets=[s.keys[i]];
+        }else{
+          const total=targets.reduce((sum,w)=>sum+w.e.weight,0);
+          let pick=total*s.route();
+          const chosen=targets.find(w=>(pick-=w.e.weight)<0)||targets.find(w=>w.e.weight>0);
+          targets=[chosen];
+        }
       }
       function send(w,finish) {
         assert(++emitted<=limits.visits,'下游调用过多，请减少调用倍数或缩短时长。');
@@ -287,6 +298,30 @@
         } else b.failed++;
       };
     }
+    // A processing-time count, per task instance. One downstream call settles
+    // every member, including its own delivery deadline and queue receipt.
+    function collect(s,job,done,r){
+      const end=(Math.floor(now/s.p.windowMs)+1)*s.p.windowMs;
+      const pending=s.batches??=new Map(),key=job.replica+'/'+end;
+      if(pending.has(key)){pending.get(key).push([job,done]);return;}
+      const batch=[[job,done]];
+      pending.set(key,batch);
+      at(end,()=>{
+        pending.delete(key);
+        const kept=batch.filter(([item])=>s.windows.delete(item));
+        if(!kept.length)return;
+        s.summaries=(s.summaries||0)+1;
+        s.included=(s.included||0)+kept.length;
+        let size=0;
+        for(const [item] of kept){
+          hw.give(r,item.kb/1024);size=Math.max(size,item.kb);
+          if(item.span){item.span.release=now;item.span.action='汇总 '+kept.length+' 条';}
+        }
+        const trace=kept.find(([item])=>item.trace?.spans)?.[0].trace;
+        const group=contract?{...trace,ticket:kept.map(([item])=>item.trace?.ticket)}:trace;
+        route(s,size,success=>{for(const [,settle] of kept)settle(success);},group,null,job.replica);
+      });
+    }
     function forward(s,job,done) {
       const {n,p}=s;
       if(isBroker(n)) {
@@ -313,6 +348,7 @@
         const r=s.instances[job.replica],why=hw.claim(s,r,job.kb/1024);
         if(why)return fail(s,why,done,job.span);
         s.windows.add(job);
+        if(s.t.emit==='count')return collect(s,job,done,r);
         return at(Math.ceil(now/p.windowMs)*p.windowMs,()=>{
           if(s.windows.delete(job)) {
             hw.give(r,job.kb/1024);
@@ -349,6 +385,7 @@
       else if(n.type==='click')io=scanIO(p);
       else if(n.type==='gateway')work+=s.t.authMs;
       else if(p.units)work*=p.units;
+      work+=L.extraWork(n,s.t);
       const extra=L.costExtra(n,s.t,job.op);
       job.hot=locked;job.spill=extra.spill;job.extra=extra.wait*factor;
       job.io=(io+extra.io)*factor;job.work=work*s.vary()*factor;
@@ -412,16 +449,20 @@
     function start(s,job){
       job.queued=false;
       update(s);
-      let replica=-1;
+      let replica=-1,minimum=Infinity;
       for(let i=0;i<s.instances.length;i++){
         const r=s.instances[i];
         if(!r.up||r.used>=s.lanes||r.m?.offline||r.evicted)continue;
-        if(replica===-1||r.used<s.instances[replica].used||
-          r.used===s.instances[replica].used&&i===job.preferred)replica=i;
+        const spent=s.n.type==='snowflake'&&r.tick===Math.floor(now)?r.sequence:0;
+        const load=r.used+spent;
+        if(load<minimum||load===minimum&&i===job.preferred){replica=i;minimum=load;}
       }
       hw.unbuffer(job);
       if(replica<0)return fail(s,'down',job.done,job.span);
       job.replica=replica;s.instances[replica].used++;s.active.add(job);
+      // A payment attempt is visible at the external boundary, even when
+      // the subsequent commit fails and a queue redelivers the command.
+      if(contract?.singleCharge&&s.p.job==='payment')recordOutput(job.trace?.ticket,'_payment');
       if(job.span){job.span.start=now;job.span.replica=replica+1;}
       s.started++;s.waitTime+=now-job.arrival;
       serviceTime(s,job);
@@ -467,7 +508,12 @@
       const why=hw.traffic(s,kb)||hw.onDemand(s);
       if(why==='payload')wire.rejectedKB=Math.max(wire.rejectedKB||0,kb);
       if(why)return fail(s,why,done,span);
-      if(s.p.limit>0){
+      if(s.p.limit>0&&s.t.algorithm==='bucket'){
+        const credit=Math.min(s.t.burst,(s.credit??s.t.burst)+(now-(s.refilled??now))*s.p.limit/1000);
+        s.refilled=now;s.credit=credit;
+        if(credit<1-1e-10)return fail(s,'limit',done,span);
+        s.credit=Math.max(0,credit-1);
+      }else if(s.p.limit>0){
         const sec=Math.floor(now/1000);
         if(s.rateWindow!==sec){s.rateWindow=sec;s.accepted=0;}
         if(s.accepted>=s.p.limit)return fail(s,'limit',done,span);
@@ -615,7 +661,7 @@
       nodes[id]={arrived,served,started,faults,hits,filtered,reads,writes,scans,published,acked,retried,exhausted,
         dropped:Object.values(faults).reduce((sum,n)=>sum+n,0),peakWait,peakBuffer,peakUsage,depth,inflight,lastClear,timeline,
         meanWait:started?s.waitTime/started:0,meanService:served?s.serviceTime/served:0,usage:s.slotTime?s.loadTime/s.slotTime:0,
-        queued:s.waiting.size,windows:s.windows.size,busy:s.active.size};
+        queued:s.waiting.size,windows:s.windows.size,busy:s.active.size,summaries:s.summaries||0,included:s.included||0};
     }
     const links={};
     for(const [id,w] of wires){

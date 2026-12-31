@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>后台 Worker 已经把任务领走，为什么十分钟后还没执行？ · myNotes</title>
+<meta name="description" content="邮件队列的待领取数字刚降下去，客户仍收不到通知。沿一次任务领取往后看，区分预取、执行、确认和业务完成。">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+</head><body class="article-view design-reading" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design.html">系统设计</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design-components.html">组件笔记</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><span>后台 Worker</span></nav></div><div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>应用计算 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="同类组件"><a href="design-service.html">自定义服务</a><a href="design-worker.html" aria-current="page">后台 Worker</a><a href="design-lambda.html">函数处理器</a><a href="design-snowflake.html">Snowflake 发号器</a><a href="design-smtp.html">SMTP 投递</a></nav>
+<nav class="rail-end" aria-label="系统设计">
+<a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
+<a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#队列空了通知去了哪里">队列空了，通知去了哪里</a><a href="#八个执行位置怎么拿到了十六件工作">八个执行位置，怎么拿到了十六件工作</a><a href="#百分之一的慢任务占用了多少资源">百分之一的慢任务占用了多少资源</a><a href="#崩溃时任务要交还给谁">崩溃时，任务要交还给谁</a><a href="#在画布里验证队列把执行池留给真实试验">在画布里验证队列，把执行池留给真实试验</a><a href="#追问调度器而不只问执行器">追问调度器，而不只问执行器</a><a href="#practice">把取舍带回画布</a></nav></details>
+<main id="main" class="reader sd-article">
+<header class="reader-head"><div class="kicker">组件笔记　/　应用计算　/　后台 Worker</div>
+<h1>后台 Worker 已经把任务领走，为什么十分钟后还没执行？</h1><p class="subtitle">邮件队列的待领取数字刚降下去，客户仍收不到通知。沿一次任务领取往后看，区分预取、执行、确认和业务完成。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=worker,service&amp;experiment=worker&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 自定义服务</a>
+<a href="system-design-lab.html?compare=worker,service&amp;experiment=worker&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<a href="system-design-lab.html?experiment=worker"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<a href="system-design-lab.html?compare=worker,service&amp;experiment=worker&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
+<div class="prose"><h2 id="队列空了通知去了哪里">队列空了，通知去了哪里</h2>
+<p>设想一套商家后台。用户完成注册后应该收到欢迎邮件，每天凌晨还要给商家生成结算报表。团队让相同的 Worker 处理这两种任务。某天凌晨，客服收到一批投诉，但队列监控上显示等待领取的任务已经很少。现场该先加机器吗？</p>
+<p>请先跟踪邮件任务 E21。它在凌晨整点进入代理，几毫秒后被机器 A 取走。A 的执行进程正在跑报表，E21 只能在本地等。机器 B 稍后启动，代理已经把这批邮件交给 A，B 即使闲着也拿不到 E21。只看代理里尚未分发的数量，无法知道 E21 是已经完成、正在处理，还是只是换了一个等待地点。</p>
+<p>这里要区分三种角色。调度器决定任务何时有资格运行，消息代理负责把可领取的任务交出去，Worker 才执行实际工作。<a href="https://dropbox.tech/infrastructure/asynchronous-task-scheduling-at-dropbox">Dropbox 对异步任务框架的介绍</a>把任务存储、可执行任务的扫描、投递队列和执行能力分开，并按任务类别及优先级组织隔离。这个思路可以借给邮件场景，不需要照搬它的组件数量。</p>
+<h2 id="八个执行位置怎么拿到了十六件工作">八个执行位置，怎么拿到了十六件工作</h2>
+<p>拿 Celery 的常见预取配置做一个手算。一个 Worker 节点有 8 个并发槽。预取倍数为 4 时，常规预取额度是 32 条尚未确认的投递。<a href="https://docs.celeryq.dev/en/stable/userguide/configuration.html#worker-prefetch-multiplier">Celery 的配置说明</a>给出了默认倍数及可调方式。这个数字没有承诺同一时刻有 32 件工作在运行。</p>
+<p>采用提前确认时，任务真正开始执行前就可能已经确认。8 个槽各自忙着做一件事，已确认的工作不再占用未确认额度。即便把倍数调到 1，节点仍可能在 8 件执行中的工作之外，再预留 8 件。这个反例可以在 <a href="https://docs.celeryq.dev/en/stable/userguide/optimizing.html">Celery 的预取优化说明</a>中核对。需要结合具体代理、执行池和是否关闭预取来看，不能把它作为所有队列的固定规则。</p>
+<p>长任务往往希望减少本地预留，避免先取到任务的机器独占后续工作。极短任务则可能反过来，若每次都等网络送来下一条消息，执行线程会频繁空转。先按耗时分布拆出短任务和长任务，再分别调整预取，并跟踪两组的吞吐和最长等待。平均吞吐提高却让注册通知多等十分钟，通常无法通过业务验收。</p>
+<h2 id="百分之一的慢任务占用了多少资源">百分之一的慢任务占用了多少资源</h2>
+<p>假设每秒平均接到 100 件工作，99 件邮件各占用 10 毫秒，1 件报表占用 10 秒。邮件合计每秒占用 0.99 个槽，报表则占用 10 个槽。只看数量，报表只占百分之一。看执行时间，报表占了约九成一。</p>
+<p>若一共只有 8 个独立槽，平均工作量已经超过处理能力。再聪明的预取策略也没法让队列长期稳定。把两类任务拆成独立队列，给邮件保留部分执行位置，能改善邮件的等待，但报表欠下的工作仍要有办法完成。可以增加报表容量、改成增量生成，或在允许的截止时间内错开执行。</p>
+<p>现在只看邮件队列。假设恢复后每秒可处理 160 封，正常输入每秒 100 封，积压 3,600 封。理想排空时间约一分钟，分母是每秒多出来的 60 封。若外部邮件供应商只接受每秒 110 封，排空就要约六分钟。继续增加本地进程，很可能只增加被限流的请求。</p>
+<h2 id="崩溃时任务要交还给谁">崩溃时，任务要交还给谁</h2>
+<p>E21 发给邮件供应商后，供应商已接受，Worker 在写入本地完成记录前退出。如果重新执行时用新编号发送，顾客可能收到两封。相反，若先把任务标成完成再调用供应商，进程恰好在两步间中断，顾客可能一封也收不到。</p>
+<p>可以给 E21 分配稳定的投递标识，在供应商支持时按同一标识重试或查询上次结果。若供应商无法辨认重复操作，应该让业务明确选择允许重复、允许遗漏，或把结果未知的任务交给人工核对。仅仅移动确认语句，无法在两个独立系统之间建立原子提交。</p>
+<p><a href="https://docs.celeryq.dev/en/stable/userguide/tasks.html">Celery 任务指南</a>还列出了一个容易忽略的例外。即使启用延迟确认，执行任务的子进程被终止时仍可能确认消息。可以评估进程丢失时拒绝任务的设置，但要防止同一个耗尽内存的输入反复重投。正常发布时，<a href="https://docs.celeryq.dev/en/stable/userguide/workers.html">Worker 关停文档</a>说明了让当前任务先完成的温和关停方式。滚动更新与直接杀掉进程应该分开测试。</p>
+<h2 id="在画布里验证队列把执行池留给真实试验">在画布里验证队列，把执行池留给真实试验</h2>
+<p>连接业务事件、RabbitMQ 和后台 Worker，选择入队成功就返回上游。每秒 100 条，平稳等间隔输入 20 秒。Worker 一个实例、并发 8，平均处理 50 毫秒，两处耗时变异系数都设为零。先看无故障时未确认数量。再让 Worker 从第 3 秒起停机 3 秒，恢复后继续输入。此时多积压约 300 条，按每秒可多做 60 条估算，恢复后约五秒回到原有在途水平。对照入口成功、逐秒未确认和重试耗尽，核对这一预测。</p>
+<p>另做一轮，把单任务解码空间提高到 16,384 KiB。若 8 个槽同时活动，每个额外需要 16 MiB，光解码就要多留 128 MiB，还要叠加输入副本和进程常驻。模拟中的代理预取上限和 Worker 并发是两处设置，入口早返回也不等于 Celery 提前确认。画布没有把 Celery 的本地预留队列逐条重现，验证 E21 时需另记真实的领取、开始、外部接受和确认时刻。</p>
+<h2 id="追问调度器而不只问执行器">追问调度器，而不只问执行器</h2>
+<p><a href="https://leetcode.com/discuss/post/7308044/">一份候选人自述</a>提到任务调度器及扩展问题，未经雇主核实。原帖没有要求使用 Celery。下面把调度和执行分开，作为自拟追问。</p>
+<p><strong>月底报表都在整点到期，如何保护通知？</strong> 到期和立刻运行是两种要求。若允许稍后交付，按截止时间分批放行报表，隔离邮件执行池，并给报表留下最低进度。分别监控注册用户等待和报表最晚完成时刻。</p>
+<p><strong>失败了十次的报表应不应该继续占着执行位置？</strong> 先区分外部暂时超时与输入本身错误。暂时失败安排下次尝试时间，释放当前执行位置。确定无法处理的输入保留原任务与原因，修复后按标识重放。验收时核对重放不会向已完成的客户再次发送通知。</p>
+</div><section class="sd-next">
+<h2 id="practice">把取舍带回画布</h2>
+<p>如果发送完成后进程在确认前退出，重投可能再发一遍。若先确认后退出，代理也可能已经没有任务可以重投。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=worker"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
+<details><summary>预取倍数已经设成一，为什么一个并发度为八的进程还可能持有超过八件工作？确认发生在哪个时刻？</summary><p>预取限制的是尚未确认的投递。提前确认会释放预取名额，正在执行的任务之外还能再预留，须结合确认策略核对。</p></details>
+<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
+<div class="sd-related">
+<a href="system-design-cases.html#v1-9"><small>卷一 · 09</small>网页抓取调度</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-crawler"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=crawler"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><div class="sd-related">
+<a href="system-design-cases.html#v1-10"><small>卷一 · 10</small>通知系统</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-notify"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=notify"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><div class="sd-related">
+<a href="system-design-cases.html#v1-12"><small>卷一 · 12</small>聊天系统</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-chat"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=chat"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
+<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#app"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>应用计算</a>
+<a href="design-service.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>自定义服务只计算了 3 毫秒，为什么首页等了半秒？</a></nav>
+</main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

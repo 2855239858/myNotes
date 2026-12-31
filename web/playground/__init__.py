@@ -20,20 +20,23 @@ def read(name):
 def assets():
     yield 'simulation.js', '\n'.join(read(name+'.js') for name in (
         'model','traits','deployment','hardware','activities','experiments','decisions','diagnostics',
-        'interviews','assessment','engine'))
+        'interviews','course','workshop','assessment','engine','note-examples'))
     cases = json.loads(read('cases.json'))
     index = [{'title':item['title'], 'question':item['tryIt']} for item in cases]
-    modules = ('icons', 'state', 'canvas', 'fields', 'monitor', 'dialogs', 'trials', 'trace',
+    modules = ('icons', 'state', 'canvas', 'fields', 'monitor', 'dialogs', 'trials', 'trace','study',
                'selection', 'placement', 'calibrate', 'overview', 'views', 'hints',
                'interview', 'interview-review', 'app')
     studio = 'const studyCases='+json.dumps(index,ensure_ascii=False)+';\n'
+    from ..architecture import cards
+    studio += 'const componentCards='+json.dumps(cards(),ensure_ascii=False,separators=(',',':'))+';\n'
     for key, name in [('technology','technology.json'),('sqlSamples','sql-samples.json'),
+                      ('syllabus','syllabus.json'),('pairings','pairings.json'),
                       ('prompts','interview-prompts.json'),
                       ('serviceSample','service-sample.json')]:
         studio += 'const '+key+'='+json.dumps(json.loads(read(name)),ensure_ascii=False,separators=(',',':'))+';\n'
     studio += '\n'.join(read(name+'.js') for name in modules)
     yield 'studio.js', "(() => {\n'use strict';\nconst L=globalThis.DesignLab;\n"+studio+"\n})();\n"
-    yield 'studio.css', '\n'.join(read(f) for f in ('studio.css','deployment.css','hints.css','interview.css'))
+    yield 'studio.css', '\n'.join(read(f) for f in ('studio.css','deployment.css','hints.css','interview.css','study.css'))
     for filename in ('research.css', 'research.js'):
         yield filename, read(filename)
 
@@ -42,14 +45,14 @@ def workspace():
     header, body = read('workspace.html').split('<!-- workspace -->')
     return shell('系统设计实验室', body, 'labs', scripts=('simulation', 'studio'), scope='studio-page',
                  header=header, styles=('studio',),
-                 description='10 道系统设计面试练习。先澄清需求、估算容量，再拖放组件、配置部署，用流量与故障实验核对性能和资源预算，对照参考方案。')
+                 description='31 道面试练习与 38 种组件笔记，按 System Design Interview 两卷案例选题、搭建、模拟和复盘。')
 
 
 def technology_notes():
     """Use the lab's own titles and source records for a script-free index."""
     facts = json.loads(read('technology.json'))
     entries = re.findall(r"^  add\('([a-z]+[0-9]*)','([a-z]+)','([^']+)'", read('model.js'), re.M)
-    assert len(entries) == len(facts) == 30
+    assert len(entries) == len(facts) == 38
     assert {key for key, _, _ in entries} == facts.keys()
     sources = set()
     sections = []
@@ -69,8 +72,8 @@ def technology_notes():
         sections.append(f"""<details id="tech-{key}"><summary>{escape(title)}</summary>
 <p>{escape(record['choose'])}</p>
 <p><b>资源依据</b>　{escape(record['resources'])}</p><ul>{''.join(links)}</ul>
-<a href="system-design-lab.html?example=shop&amp;compare={key}">比较同类技术 {icon('arrow')}</a></details>""")
-    return f"""<section id="reference"><h2>30 种组件的选型资料</h2>
+<a href="design-{key}.html">深入阅读 {icon('book')}</a>　<a href="system-design-lab.html?example=shop&amp;compare={key}">比较同类技术 {icon('arrow')}</a></details>""")
+    return f"""<section id="reference"><h2>{len(entries)} 种组件的选型资料</h2>
 <p>展开组件可以查看适用场景、资源估算依据和原文。这里汇集了 {len(sources)} 个不同的资料链接，包含产品文档、协议标准和参考实现。实际开销还取决于版本、工作负载与硬件。点「比较同类技术」可在独立样例中试跑，不会覆盖已有草稿。</p>
 {''.join(sections)}</section>"""
 

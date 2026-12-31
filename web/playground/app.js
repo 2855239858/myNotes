@@ -1,19 +1,42 @@
+function noteOutcome(){
+  const metric=L.noteMetric(design,result,exercise),ref=baseline?.note;
+  if(!metric)return '';
+  const compare=metric.key===ref?.key&&metric.label===ref.label;
+  const previous=compare?'基线 '+pretty(ref.value,metric.places)+' → ':'';
+  return `<strong class="experiment-value" aria-live="polite">${esc(metric.label)}　${previous}${pretty(metric.value,metric.places)} ${metric.unit}</strong>`;
+}
 function updateExercise() {
   const pane=$('#case-bar');
   pane.hidden=!exercise;
   studio.classList.toggle('has-case',!!exercise);
-  if(!exercise)return;
+  if(!exercise){pane.replaceChildren();return;}
+  if(exercise.study){
+    const id=exercise.study,s=topicOf(id);
+    if(pane.querySelector('[data-study]')?.dataset.study===id)return;
+    pane.innerHTML=`<a href="${chapterPath(s)}" target="_blank" rel="noopener">${courseName(s,id)} 导读</a>
+      <span>${esc(L.interviews[id].topic)} · ${esc(s.ask)}</span>
+      <button data-action="practice-sample" data-study="${id}">${icon('edit')}练这道题</button>`;
+    return;
+  }
   const focus=getNode(exercise.target)?.p||getEdge(exercise.target);
-  const changed=focus&&Object.entries(exercise.overrides).every(([k,v])=>focus[k]===v);
+  const detached=exercise.note&&!L.noteCompatible(design,exercise);
+  const changed=exercise.note?detached||L.noteChanged(design,exercise):
+    focus&&Object.entries(exercise.overrides).every(([k,v])=>focus[k]===v);
   const code=String(caseId).padStart(2,'0');
-  pane.innerHTML=`<a title="回到原文和案例" href="system-design-research.html#case-${code}">实验 ${code}</a>
-    <span>${esc(studyCases[caseId-1].question)}</span>
+  const source=exercise.note?`<a href="${readingPath(exercise.note)}" target="_blank" rel="noopener">阅读笔记</a>`:
+    `<a title="回到原文和案例" href="system-design-research.html#case-${code}">实验 ${code}</a>`;
+  const focused=document.activeElement===pane||document.activeElement.id==='case-run';
+  const reading=pane.querySelector('a')===document.activeElement;
+  pane.innerHTML=`${source}
+    <span><i>${detached?'原实验路径已改变。可以继续自由编辑，或还原示例后再对照。':esc(exercise.question||studyCases[caseId-1].question)}</i>${noteOutcome()}</span>
     <button id="case-run" data-action="${changed?'reset-case':'run-case'}" ${!changed&&!result?'disabled':''}>${icon(changed?'undo':'compare')}${changed?'还原示例':exercise.action}</button>`;
+  if(focused)($('#case-run').disabled?pane:$('#case-run')).focus({preventScroll:true});
+  else if(reading)pane.querySelector('a').focus({preventScroll:true});
 }
 function compareExercise() {
   if(!exercise||!result)return;
   try {
-    const next=L.variant(design,exercise);
+    const next=exercise.note?L.noteVariant(design,exercise):L.variant(design,exercise);
     captureBaseline();
     change(next,{selection:exercise.target,pane:'node'});
     toast('已保留修改前的基线，结果区会显示差异。');
@@ -40,6 +63,7 @@ function action(key) {
     case 'palette':case 'inspector':togglePanel(key);break;
     case 'examples':interview?interviewLibrary():showProjects();break;
     case 'run-case':compareExercise();break;
+    case 'practice-sample':if(exercise?.study)enterInterview(exercise.study);break;
     case 'reset-case':
       if(exercise) {baseline=null;change(exercise.design,{selection:exercise.target,pane:'node',fit:true});}
       break;
@@ -78,7 +102,7 @@ function action(key) {
     case 'compare':if(baseline)showComparison();else{closeSheet();captureBaseline();}break;
     case 'capture':closeSheet();captureBaseline();break;
     case 'restore':setProject(clone(baseline.design),true);break;
-    case 'clear-base':baseline=null;closeSheet();renderMetrics();renderChart();refreshSurface();break;
+    case 'clear-base':baseline=null;closeSheet();updateExercise();renderMetrics();renderChart();refreshSurface();break;
     case 'arrange':closeSheet();autoLayout();break;
     case 'undo':case 'redo':closeSheet();travel(key==='undo');break;
     case 'theme':{
@@ -117,7 +141,10 @@ function initApp() {
     const button=e.target.closest('button');if(!button||button.disabled)return;
     const {action:key,example,tab:pane,pick,flowMode}=button.dataset;
     if(key)action(key);
-    if(example)setProject(L.example(example));
+    if(example){
+      const next=L.example(example);
+      exercise=studySample(example,next);setProject(next,true);
+    }
     if(pane){tab=pane;renderFields(true);}
     if(pick)openNode(pick);
     if(flowMode)setValue('flow','mode',flowMode);
@@ -144,6 +171,6 @@ function initApp() {
   if(storageError)toast('无法读取本机草稿。请导出 JSON 保留设计。',true);
   else if(preview&&narrow.matches)toast('当前为示例副本。点右上角「···」可保存为草稿。');
   // An explicitly linked trial owns the worker until its sheet closes.
-  if(!initInterview()&&!techPair?.exercise)runSimulation();
+  if(!initInterview()&&techPair?.topic!=='measure')runSimulation();
 }
 initApp();

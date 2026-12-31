@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PostgreSQL 在同一个事务里数出十份文档，怎么列出了十一份？ · myNotes</title>
+<meta name="description" content="工作区页面先查文档总数，再查最近更新的列表。两条语句都对，拼出来的页面却对不上。关键在于它们各自看到了哪个时刻。">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+</head><body class="article-view design-reading" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design.html">系统设计</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design-components.html">组件笔记</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><span>PostgreSQL</span></nav></div><div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>数据库 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="同类组件"><a href="design-mysql.html">MySQL</a><a href="design-postgres.html" aria-current="page">PostgreSQL</a><a href="design-mongo.html">MongoDB</a><a href="design-objectdb.html">ObjectDB</a><a href="design-cassandra.html">Cassandra</a><a href="design-dynamo.html">DynamoDB</a><a href="design-sqlite.html">SQLite</a></nav>
+<nav class="rail-end" aria-label="系统设计">
+<a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
+<a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#一次请求里有两个现在">一次请求里有两个现在</a><a href="#翻到第二页又出现了熟悉的标题">翻到第二页，又出现了熟悉的标题</a><a href="#查询需要看多少行取决于怎样排队">查询需要看多少行，取决于怎样排队</a><a href="#为什么调大一个参数会拖慢别的请求">为什么调大一个参数会拖慢别的请求</a><a href="#放到副本或分片之后还有哪笔账">放到副本或分片之后，还有哪笔账</a><a href="#在画布上做一次受控的排序实验">在画布上做一次受控的排序实验</a><a href="#面试追问中的需求变化">面试追问中的需求变化</a><a href="#数据量增加三倍怎样判断是否真的该分片">数据量增加三倍，怎样判断是否真的该分片？</a><a href="#practice">把取舍带回画布</a></nav></details>
+<main id="main" class="reader sd-article">
+<header class="reader-head"><div class="kicker">组件笔记　/　数据库　/　PostgreSQL</div>
+<h1>PostgreSQL 在同一个事务里数出十份文档，怎么列出了十一份？</h1><p class="subtitle">工作区页面先查文档总数，再查最近更新的列表。两条语句都对，拼出来的页面却对不上。关键在于它们各自看到了哪个时刻。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=postgres,mysql&amp;experiment=postgres&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 MySQL</a>
+<a href="system-design-lab.html?compare=postgres,mysql&amp;experiment=postgres&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<a href="system-design-lab.html?experiment=postgres"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<a href="system-design-lab.html?compare=postgres,mysql&amp;experiment=postgres&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
+<div class="prose"><h2 id="一次请求里有两个现在">一次请求里有两个现在</h2>
+<p>设想一款团队笔记，工作区里只有十份文档。网页要展示总数和最近二十份文档，后端把两条查询包在同一个事务中。甲先数出十份。乙在同一个工作区新建文档并提交。甲接着查询列表，结果有十一行，第一页甚至比标题中的总数还多。</p>
+<p>在 PostgreSQL 18 默认的已提交读隔离级别下，这个结果完全可能。对普通查询，数据库按语句开始时的快照选择可见记录，同一事务内后发的语句可能看见中间提交的更改。改成可重复读后，事务通常从第一条非事务控制语句开始使用同一快照。细节可对照 <a href="https://www.postgresql.org/docs/18/transaction-iso.html">PostgreSQL 的事务隔离说明</a>。</p>
+<p>想让总数和列表对得上，可以在同一条查询里同时拿到两者，也可以在短暂的只读可重复读事务里做两次查询。前者省掉一次往返，但若采用窗口计数，可能必须先看完整个结果集，原来只取最前面二十行的计划就不再便宜。后者保留两种访问路径，也要确保两次查询确实属于同一个数据库事务。</p>
+<p>先问产品一个朴素的问题。用户只想知道后面还有没有文档，还是一定要看精确总数？若只需要下一页按钮，试着多读一行。读到第二十一行就知道后面还有，页面仍显示二十行。删去昂贵的精确计数，连两次查询之间的矛盾也一起消失了。</p>
+<h2 id="翻到第二页又出现了熟悉的标题">翻到第二页，又出现了熟悉的标题</h2>
+<p>按更新时间倒序浏览。用户刚读完第一页，有人在最前面新建了一篇。第二次请求跳过二十行再取二十行，原来的第二十篇已变成第二十一篇，于是又出现一次。即便两次请求各自使用可重复读，两份事务也不共享同一个快照。</p>
+<p>一种更稳定的做法是把更新时间和唯一文档编号一起用作排序依据。返回第一页时记录最后一行的两个值，下一页寻找在这个顺序里更靠后的记录。编号用来打破相同时间的并列。<a href="https://www.postgresql.org/docs/18/queries-limit.html">分页文档</a>还提示，偏移量跳过的行仍需在服务端算出来，大偏移可能很慢。</p>
+<p>这种游标也有边界。原本位于下一页的文档刚被编辑，更新时间提前到第一页，它可能被当前浏览过程漏过。实时列表通常可以接受刷新后再看到变化。如果需求是导出某个时刻全部文档且一份不漏，就该把导出作为独立任务，在受控快照下保存清单或结果，避免让用户开着浏览器多久就占着事务多久。</p>
+<h2 id="查询需要看多少行取决于怎样排队">查询需要看多少行，取决于怎样排队</h2>
+<p>对按工作区查询、按时间和编号倒序的请求，可以评估一棵依次包含工作区编号、更新时间和文档编号的 B 树。先用工作区等值条件缩小范围，再按需要的顺序读取，得到足够多的可见记录就停止。<a href="https://www.postgresql.org/docs/18/indexes-multicolumn.html">多列索引</a>与<a href="https://www.postgresql.org/docs/18/indexes-ordering.html">索引排序规则</a>解释了为什么列的先后和排序方向会改变这条路径。</p>
+<p>如果用户还要求全文筛选，符合条件的文档很稀疏，按时间向后找二十个匹配项就可能仍要检查很多记录。若工作区只有几十份文档，直接扫完再排序也可能更省。拿一小一大两个工作区分别运行 <a href="https://www.postgresql.org/docs/18/using-explain.html">EXPLAIN 的实际计划分析</a>，记录估计与实际的差异、过滤掉多少行、排序在内存里还是落到磁盘。只看最终的二十行，会把前面的大量工作藏起来。</p>
+<h2 id="为什么调大一个参数会拖慢别的请求">为什么调大一个参数会拖慢别的请求</h2>
+<p><a href="https://www.postgresql.org/docs/18/runtime-config-resource.html">PostgreSQL 18 的内存设置</a>把 <code>work_mem</code> 解释为查询操作使用临时文件前的基础内存额度，默认 4 MB。一次复杂查询可能有多个排序和哈希操作同时工作，哈希预算还有乘数。共享缓冲 <code>shared_buffers</code> 是另一份预算，内存在 1 GB 以上的专用数据库主机可以从约四分之一内存起调，仍需给系统缓存及任务工作区留空间。</p>
+<p>假设夜间有 40 个同时运行的报表，每个计划里有两个同时活跃且用满预算的排序。每个排序给 4 MiB，合计约 320 MiB。若为了某一份报表把全局设置抬到 64 MiB，同一批排序就可能需要 5 GiB。这里做的是情景估算，还没加入并行工作进程、哈希表和其他会话，也不能反过来断言数据库启动时已分配这些内存。</p>
+<p>先通过 <a href="https://www.postgresql.org/docs/18/pgstatstatements.html">pg_stat_statements</a>按语句汇总调用次数、耗时和临时块读写。若只有导出任务大量溢写，限制导出并发并为这类事务单独试调，比让所有在线查询共享更高上限容易验证。同时观察<a href="https://www.postgresql.org/docs/18/routine-vacuuming.html">旧版本回收</a>，长事务保持的快照可能仍需要那些已被更新的行版本，使空间暂时无法重用。</p>
+<h2 id="放到副本或分片之后还有哪笔账">放到副本或分片之后，还有哪笔账</h2>
+<p>只读副本能接走部分查询，却会引入复制进度差。刚写入的文档可能尚未到达副本，长查询还可能和日志回放冲突。<a href="https://www.postgresql.org/docs/18/hot-standby.html">热备文档</a>解释了取消查询、延迟回放和反馈给主库暂缓清理之间的牵制。要求立即看见自己编辑结果的请求，需要留在主库，或先证明所选副本追上了相应提交位置。</p>
+<p><a href="https://www.notion.com/blog/sharding-postgres-at-notion">Notion 的分片复盘</a>介绍了按工作区编号划分相关数据，并让应用路由到相应数据库。这样一次工作区读取容易留在同一处。跨工作区的全局最近文档则可能要向多处分发查询、合并结果，还要规定某一片超时时页面显示什么。不能用数据库总量除以分片数来代表最大工作区的真实压力。</p>
+<h2 id="在画布上做一次受控的排序实验">在画布上做一次受控的排序实验</h2>
+<p>依次连接 HTTP 请求、自定义服务和 PostgreSQL，平稳等间隔每秒 10 次，持续 10 秒。数据库只做扫描，每次一万行，每行 512 字节，单实例带宽每秒 512 MiB。点查 1 毫秒，实测扫描均值和耗时变异系数都填零。给扫描附加 20 MiB 排序量，每次排序可用 4 MiB。模型只算一个排序，超出的 16 MiB 记作一次写和一次读，合计 32 MiB 附加传输。第二轮只把排序预算升到 20 MiB。按带宽算，每次少花约 62.5 毫秒。当前模拟数据库平均处理时间从约 73 毫秒降到约 10.5 毫秒，单次排序的活动内存多出 16 MiB。最后增加同时运行的任务，看看先撞到内存还是介质能力。</p>
+<p>实验没有执行查询优化器，也不管理真实快照。用两个数据库会话复现开头的读写顺序，再把采得的点查和扫描均值用于模拟。若扫描均值里已包含临时文件开销，关闭附加排序估算，避免重算。</p>
+<h2 id="面试追问中的需求变化">面试追问中的需求变化</h2>
+<p><a href="https://leetcode.com/discuss/post/8286346/amazon-sde-2-l5-bangalore-interview-expe-24nl/">一份协作文档设计的候选人自述</a>未经雇主核实，原题关注协同编辑。这里借用文档场景，自拟两道围绕读取和分片的追问，不假定原题指定过 PostgreSQL。</p>
+<p><strong>所有编辑都写入同一份热门文档，按工作区分片能解决吗？</strong> 同一工作区仍会落到一处。先定位是否争抢同一行，再考虑按编辑事件追加、合并成快照，让读取根据版本重建。合并顺序和并发编辑冲突需要应用单独约定。</p>
+<p><strong>跨工作区列表只剩一个分片没回，应该先发吗？</strong> 如果承诺全局最新二十份，那一片可能拥有全部二十份，不能把部分结果标成完整。若允许暂缺，明确标记遗漏范围并保留恢复后的刷新入口，统计完整结果和部分结果各自的比例。</p>
+<h2 id="数据量增加三倍怎样判断是否真的该分片">数据量增加三倍，怎样判断是否真的该分片？</h2>
+<p>候选人解释项目为何选择 PostgreSQL，随后讨论数据量上升时的分片方案。这份<a href="https://leetcode.com/discuss/post/6846218/sprinklr-interview-experience-senior-pro-47it/">相关面经</a>是候选人自述，未经雇主核实。下面用本文的场景继续推演。</p>
+<p>先区分单表增长、读压力和热点写入。按查询计划、缓冲命中、锁等待和单机余量验证索引或读副本能否解决。若必须分片，选一个跨分片访问较少的键，再演练迁移中的唯一约束、跨分片事务和回退。</p>
+</div><section class="sd-next">
+<h2 id="practice">把取舍带回画布</h2>
+<p>给每次翻页都套一个事务，无法让下一次请求继续看同一幅快照。排序不唯一或排序字段会变化时，翻页仍可能重复和遗漏。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=postgres"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
+<details><summary>只返回最近二十份文档，为什么还会扫描和排序几十万行？全局调高排序内存是不是最直接的解决方式？</summary><p>先看索引能否同时满足工作区筛选和稳定排序，让查询尽早停止。若仍需大排序，再按并发预算给特定任务调整内存。</p></details>
+<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
+<div class="sd-related">
+<a href="system-design-cases.html#v2-12"><small>卷二 · 12</small>数字钱包</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-wallet"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=wallet"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><div class="sd-related">
+<a href="system-design-cases.html#v1-15"><small>卷一 · 15</small>Google Drive 型文件同步</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-drive"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=drive"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><div class="sd-related">
+<a href="system-design-cases.html#v2-1"><small>卷二 · 01</small>周边地点检索</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-places"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=places"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
+<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#db"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>数据库</a>
+<a href="design-mysql.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>MySQL 明明只卖一张票，为什么别的座位也在等锁？</a></nav>
+</main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

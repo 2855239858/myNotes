@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>负载均衡把请求平均分了，为什么只有一台机器排长队？ · myNotes</title>
+<meta name="description" content="新旧两台机器一起接流量，各分一半，慢的那台开始拒绝请求，快的那台还有余量。先算各自能做多少工作。">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+</head><body class="article-view design-reading" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design.html">系统设计</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design-components.html">组件笔记</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><span>负载均衡</span></nav></div><div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>接入与路由 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="同类组件"><a href="design-lb.html" aria-current="page">负载均衡</a><a href="design-gateway.html">API 网关</a><a href="design-socket.html">WebSocket</a><a href="design-limiter.html">限流器</a><a href="design-ring.html">一致性哈希</a></nav>
+<nav class="rail-end" aria-label="系统设计">
+<a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
+<a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#从半边拥堵推算整个入口的上限">从半边拥堵推算整个入口的上限</a><a href="#路由一次到底选了什么">路由一次，到底选了什么</a><a href="#代理自己也会先用完资源">代理自己也会先用完资源</a><a href="#故障检测够快系统也可能接不住">故障检测够快，系统也可能接不住</a><a href="#面试时把策略变成可证伪的预测">面试时把策略变成可证伪的预测</a><a href="#practice">把取舍带回画布</a></nav></details>
+<main id="main" class="reader sd-article">
+<header class="reader-head"><div class="kicker">组件笔记　/　接入与路由　/　负载均衡</div>
+<h1>负载均衡把请求平均分了，为什么只有一台机器排长队？</h1><p class="subtitle">新旧两台机器一起接流量，各分一半，慢的那台开始拒绝请求，快的那台还有余量。先算各自能做多少工作。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=lb,gateway&amp;experiment=lb&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 API 网关</a>
+<a href="system-design-lab.html?compare=lb,gateway&amp;experiment=lb&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<a href="system-design-lab.html?experiment=lb"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<a href="system-design-lab.html?compare=lb,gateway&amp;experiment=lb&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
+<div class="prose"><h2 id="从半边拥堵推算整个入口的上限">从半边拥堵推算整个入口的上限</h2>
+<p>电商目录服务换了一批机器。新实例 A 每次查询平均用 10 毫秒，旧实例 B 需要 20 毫秒。两者各有 8 个独立处理槽，数据都在本地，暂时不考虑共享资源。运营准备把活动流量提高到每秒 1,080 个请求。工程师心算了一遍，A 能做 800 个，B 能做 400 个，合起来还有余量。</p>
+<p>问题出在「合起来」。若每次请求等概率选一路，A 和 B 平均各收到 540 个。B 每秒只完成约 400 个，剩下约 140 个进入等待。假设队列能放 700 个，不到活动预热结束，约 5 秒就会塞满。此时 A 平均还剩每秒 260 个的空间。只看总 CPU，可能还以为扩容太早。</p>
+<p><strong>被固定分配比例约束的入口，要先看最容易被压满的那条路。</strong> 若入口速率为 λ，B 分到一半，要求 λ 除以 2 不超过 400，所以这个方案的理想上限是每秒 800 个。若按 2 比 1 分配，A 与 B 分别收到约 720 和 360 个，两者平均都占到能力的九成。没有排队余量的理论上限不能直接写成延迟达标的承诺，尤其当大请求会成批出现时。</p>
+<h2 id="路由一次到底选了什么">路由一次，到底选了什么</h2>
+<p>想象所有目录查询来自少量长期运行的客户端。一个客户端可能在连接上发送大量请求，另一个只偶尔查一次。按连接轮流分配，即使连接数完全相等，两台机器处理的查询数也可能差得很远。</p>
+<p><a href="https://engineering.fb.com/2018/05/22/open-source/open-sourcing-katran-a-scalable-network-load-balancer/">Meta 在 Katran 的工程介绍</a>里解释了四层负载均衡的一种做法。它根据源地址、目的地址、源端口、目的端口和协议组成的五元组选择后端，让同一条流的包能送去同一个地方。设计这个步骤时，重要约束是维持已有传输的归属。若把后续数据包随手扔给最空闲的机器，它未必有相应的连接状态。</p>
+<p>应用层代理能理解 HTTP 请求，因而有机会按路径、租户或目标服务做更细的选择。它也要付出协议解析、连接维护和转发的代价。<a href="https://nginx.org/en/docs/http/load_balancing.html">NGINX 的 HTTP 负载均衡文档</a>列出默认轮询、权重、最少连接和基于客户端地址的选择。每种策略都在猜「下一次请求放在哪里更合适」，猜测依据不同。</p>
+<p>如果一条 HTTP/2 连接承载许多并发流，最少连接的机器可能已经处理很多请求。即使观察的是在途请求数，一个要生成整月报表的请求也可能比十次目录点查更重。实际系统可先把不同成本的流量划到不同后端池，再在每组里分配。代价是一个池很忙时，另一个池的空闲容量较难直接借用。</p>
+<h2 id="代理自己也会先用完资源">代理自己也会先用完资源</h2>
+<p>假设每个活动请求独占一条客户端连接和一条上游连接，代理工作进程能使用 512 个连接名额。先忽略空闲连接和其他开销，最多可同时容纳约 256 个这样的请求。平均占用 40 毫秒时，粗略换算为每秒 6,400 个。若上游变慢到 400 毫秒，同样的连接预算只剩每秒约 640 个。</p>
+<p><a href="https://nginx.org/en/docs/ngx_core_module.html#worker_connections">NGINX 的 worker_connections 定义</a>明确包括代理上游连接，默认值为 512，进程打开文件的上限也会限制实际数量。上面的除以二依赖独占连接这个前提。复用、空闲保留、协议多路复用以及进程数量都会改变结果。遇到连接告警时，分别列出客户端、上游、空闲池和文件句柄，不要直接把 512 当成整站每秒的请求配额。</p>
+<h2 id="故障检测够快系统也可能接不住">故障检测够快，系统也可能接不住</h2>
+<p>继续用 A 和 B。假设 B 突然掉线，代理能立刻把所有新流量送到 A。即使没有误判、没有重试、没有探测延迟，每秒 1,080 个请求仍超过 A 的 800 个。若反过来掉的是 A，B 更难承受。要承诺任意一台离线都能完整服务，在这组硬件上，健康时长期接入量的理论边界就得按每秒 400 个估。</p>
+<p>还有一种更棘手的故障。A 和 B 都要查同一个价格库，库变慢后，两台机器的深度健康检查一起超时。把全部实例摘除，连不依赖价格库的目录请求也失去了服务。先区分进程无法工作、节点暂时排队和共享依赖退化。可以对不同请求采用不同的可用条件，给故障恢复后的实例逐步增加流量，观察错误和积压是否重新上升。</p>
+<p>切到另一台机器也有语义条件。查询在发送响应前失败，有时可以换目标重试。创建订单可能已经提交，代理却没等到回复。<a href="https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_next_upstream">NGINX 的上游重试规则</a>对已发送给上游的非幂等请求有专门限制。重试策略要和业务能否识别原操作一起定。</p>
+<h2 id="面试时把策略变成可证伪的预测">面试时把策略变成可证伪的预测</h2>
+<p><a href="https://leetcode.com/discuss/post/1111039/">一位候选人的公开记录</a>提到设计负载均衡器，未经雇主核实，没有给出这里的机器配置。<a href="https://www.hellointerview.com/learn/system-design/in-a-hurry/key-technologies">Hello Interview 的技术选型材料</a>也比较了四层和七层。下面用目录服务自拟两轮追问。</p>
+<p><strong>只改权重，怎样证明你真的解决了问题？</strong> 在空白画布把 HTTP 请求接到负载均衡，再分两路接到自定义服务 A 和 B。选择平稳流量，固定间隔每秒到达 1,080 次，输入 20 秒。两个后端各 1 个实例、单实例并发 8、等待上限 700，耗时分别为 10 和 20 毫秒。各组件的耗时变异系数都设为零，主机配置保持不变。</p>
+<p>让代理单独使用一台 4 核自建服务器，按权重选一路，单实例并发调到 1,024，每实例连接上限设为 4,096。这样即使代理等待慢后端，也有足够位置接收新请求。若保留默认 16 个并发位置，先排队的可能是代理，B 的压力就被挡在了前面。</p>
+<p>两条出边先各填权重 1，观察 A 和 B 每秒各收到约 540 次请求。B 的等待队列会涨到 700 条，约两千次请求被拒。第二轮只把通往 A 的权重改为 2。预期每秒约 720 次到 A、360 次到 B，B 的峰值排队显著回落。选路有随机波动，以逐台到达、峰值排队和实际拒绝数为准。</p>
+<p><strong>把 B 调慢或停机，哪种策略应该赢？</strong> 先单独调慢 B，比较固定权重和最少在途请求。画布按在途量除以权重选择，和 NGINX 的真实活动连接数不同。再单独停机，比较按权重与跳过不可用后端。后者假设立即识别不可用。即使故障路由失败减少，也要检查健康机器的等待和截止未完成数，确认失败没有仅仅换了一个位置。</p>
+</div><section class="sd-next">
+<h2 id="practice">把取舍带回画布</h2>
+<p>共享数据库一变慢，所有后端健康检查都可能失败。此时继续摘除实例，可能把局部拥挤扩大成整站不可用。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=lb"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
+<details><summary>一台后端已经离线，负载均衡也完全跳过了它，为什么剩下的请求仍然超时？调整权重还有用吗？</summary><p>先算剩余机器能否承接转移过来的全部工作。如果总量超过健康容量，权重无法补足缺口，需要限流、降级或扩容。</p></details>
+<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
+<div class="sd-related">
+<a href="system-design-cases.html#v1-1"><small>卷一 · 01</small>从零扩展到百万用户</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-scale"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=scale"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><div class="sd-related">
+<a href="system-design-cases.html#v1-5"><small>卷一 · 05</small>一致性哈希</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-partition"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=partition"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><div class="sd-related">
+<a href="system-design-cases.html#v2-11"><small>卷二 · 11</small>支付系统</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-charge"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=charge"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
+<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#edge"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>接入与路由</a>
+<a href="design-gateway.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>API 网关限了每秒请求数，为什么导出报表还能挤垮全站？</a></nav>
+</main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API 网关限了每秒请求数，为什么导出报表还能挤垮全站？ · myNotes</title>
+<meta name="description" content="商家每秒只发十个报表请求，却把数百个查订单的用户堵在门外。先找出每种请求占着什么资源不放。">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+</head><body class="article-view design-reading" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design.html">系统设计</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design-components.html">组件笔记</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><span>API 网关</span></nav></div><div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>接入与路由 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="同类组件"><a href="design-lb.html">负载均衡</a><a href="design-gateway.html" aria-current="page">API 网关</a><a href="design-socket.html">WebSocket</a><a href="design-limiter.html">限流器</a><a href="design-ring.html">一致性哈希</a></nav>
+<nav class="rail-end" aria-label="系统设计">
+<a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
+<a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#先问商家在消耗什么">先问商家在消耗什么</a><a href="#网关能看见的证据有边界">网关能看见的证据有边界</a><a href="#扩了三台实例额度也跟着变了">扩了三台实例，额度也跟着变了</a><a href="#为什么用户在一秒里看到了两倍请求">为什么用户在一秒里看到了两倍请求</a><a href="#在画布上分离三种拒绝原因">在画布上分离三种拒绝原因</a><a href="#两道自拟追问">两道自拟追问</a><a href="#两台网关同时拿到不同版本的额度应该听谁的">两台网关同时拿到不同版本的额度，应该听谁的？</a><a href="#practice">把取舍带回画布</a></nav></details>
+<main id="main" class="reader sd-article">
+<header class="reader-head"><div class="kicker">组件笔记　/　接入与路由　/　API 网关</div>
+<h1>API 网关限了每秒请求数，为什么导出报表还能挤垮全站？</h1><p class="subtitle">商家每秒只发十个报表请求，却把数百个查订单的用户堵在门外。先找出每种请求占着什么资源不放。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=gateway,lb&amp;experiment=gateway&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 负载均衡</a>
+<a href="system-design-lab.html?compare=gateway,lb&amp;experiment=gateway&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<a href="system-design-lab.html?experiment=gateway"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<a href="system-design-lab.html?compare=gateway,lb&amp;experiment=gateway&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
+<div class="prose"><h2 id="先问商家在消耗什么">先问商家在消耗什么</h2>
+<p>假设订单平台开放了两个接口。查一笔订单平均需要 20 毫秒，导出一个月的明细平均需要 5 秒。两个接口在同一后端执行，每笔请求都会占住一个工作线程直到结束。平台给每位商家设置了每秒 100 次的频率上限。一家商户把导出频率调到每秒 10 次，完全符合这条规则。</p>
+<p>在稳定状态下，导出请求平均同时占用约 50 个线程。所有商家的订单查询合计每秒 500 次，却只占约 10 个。假设服务共有 64 个工作线程，平均只剩 4 个空位。一次查询变慢或几次导出重叠，就可能把等待时间拉长。把导出流量从每秒 10 次升到 15 次，光导出就需要约 75 个线程，原有频率限制仍然没有触发。</p>
+<p><a href="https://stripe.com/blog/rate-limiters">Stripe 工程团队的限流实践</a>把请求频率和并发请求数分开讨论，后者尤其适合发现少量昂贵操作造成的争用。这里的线程数和报表例子是教学设定。假如后端立即登记导出任务就返回，估算对象也要改变。入口线程占用下降，后台任务和数据库扫描仍需独立预算。</p>
+<h2 id="网关能看见的证据有边界">网关能看见的证据有边界</h2>
+<p>一条请求先匹配路径和方法，才能知道应由哪个服务处理。再确定调用者是谁，才能执行按租户划分的额度。以 <a href="https://developer.konghq.com/plugins/key-auth/">Kong Gateway 的 Key Auth 插件</a>为例，可以在服务或路由上要求调用方提供密钥。一个商家可能轮换凭据或给多个工具分配不同密钥。如果限制的是商家整体，就需要把这些凭据映射到同一个商家标识。</p>
+<p>若直接信任客户端自行填写的商家名称，账就记错了。另一方面，验证凭据本身也会耗用资源。可以在确认身份前先处理明显超限的请求大小，再按已验证的租户计数。哪些检查由上游代理执行、哪些需要解析完整内容，要和请求体能否流式读取一起确认。即使请求被网关拒绝，已经传到网关的字节和已执行的校验也有成本。</p>
+<p>网关通常知道路径，却未必知道查询会扫几行。「导出一天」与「导出三年」可能走同一路由。可以先限制导出并发，再由业务服务按时间跨度、预计扫描量和账户权限做细分。若真实成本只能在执行中确定，还需要取消机制或分段任务，不能要求入口提前准确猜出整笔耗时。</p>
+<h2 id="扩了三台实例额度也跟着变了">扩了三台实例，额度也跟着变了</h2>
+<p>假设三台网关分别在本地为每个商家保留每秒 100 个名额。请求足够分散时，同一商家一秒最多可能消耗约 300 个本地名额。粗暴地把每台改成 33 个，若一名商家的请求都落在同一台机器上，又可能只能用到 33 个。</p>
+<p><a href="https://developer.konghq.com/plugins/rate-limiting/">Kong 的限流插件文档</a>区分本地、集群数据存储与 Redis 计数策略。共享存储能减少各自计数的偏差，仍要查看计数更新是同步还是定期汇集。客户端发出请求、网关收到允许结果、上游真正开始工作，是三个不同的时点。某次额度扣减已经生效，答复却在网络中丢了，重新申请可能再扣一次。</p>
+<p>如果这是用于保护普通目录查询的软限制，可以允许有限超发，并在共享依赖异常时临时使用较保守的本地额度。如果这是合同里不可超出的硬额度，先分配不可重叠的本地份额可能更合适。每份额度都要有明确归属，回收时防止旧节点继续使用。某台网关有剩余而另一台已经拒绝，是这种设计要接受的代价。</p>
+<h2 id="为什么用户在一秒里看到了两倍请求">为什么用户在一秒里看到了两倍请求</h2>
+<p>想象按整秒清零的计数器。上一秒末尾放行 100 次，下一秒开头又放行 100 次。每个固定窗口都合规，但跨越边界的一小段时间内后端接到了 200 次。若系统只能承受短时间 30 个并发，即使长期平均速率很低，也要另外限制瞬时冲击。</p>
+<p>给调用方的反馈同样重要。<a href="https://www.rfc-editor.org/rfc/rfc6585.html#section-4">RFC 6585 关于 429 的规定</a>允许通过 Retry-After 指示何时再试。若所有客户端都在同一时刻立即重试，原来的峰值可能准时重演。建议把延迟重试、随机错开和总等待预算作为同一项接口契约讨论。对于已经转发给后端但调用方超时的写操作，还要单独解决是否已生效的问题。</p>
+<h2 id="在画布上分离三种拒绝原因">在画布上分离三种拒绝原因</h2>
+<p>把 HTTP 请求连到 API 网关，再接查询服务。给网关一台独立的 4 核自建服务器，保留 0.6 毫秒基础耗时，耗时变异系数设为零。用平稳流量等间隔输入 10 秒，每秒 1,500 次，正文 2 KiB，附加请求头 1 KiB。先把额外鉴权开销从零增加到 2 毫秒，观察网关的处理时间与 CPU 占用。若这段时间全是 CPU 工作，新增需求约为 3 个满载核心。若鉴权主要在等待远程服务，就要把网络调用单独建出来，不能把等待全部记成计算。</p>
+<p>下一轮把鉴权恢复原值，只把请求大小上限设成 2 KiB，核对超过上限的 3 KiB 请求在哪一步停止。再把上限改回零，入口限速降到每秒 1,000 次，预计约 5,000 次受到限流。比较两轮的失败原因。画布上的网关按整秒、按组件计数，没有真正解析密钥，也没有运行跨节点计数协议。要验证多租户公平性，需要在真实测试环境把多个身份打到不同网关，逐个对账。</p>
+<h2 id="两道自拟追问">两道自拟追问</h2>
+<p><a href="https://leetcode.com/discuss/post/6870939/amazon-sde2-hyderabad-by-anonymous_user-br96/">一位候选人的公开自述</a>记录的是把限流器做成服务内库，未经雇主核实。<a href="https://www.hellointerview.com/learn/system-design/problem-breakdowns/distributed-rate-limiter">Hello Interview 的分布式限流练习</a>则把入口网关作为一种选择。换一个部署位置，能看到的业务信息与要保护的资源就会改变。</p>
+<p><strong>服务内已经限流，为何入口还要做？</strong> 入口能提前挡掉一部分不合格请求，节省到后端的连接和解析。服务内更了解当前队列与数据库成本。两层要记录各自拒绝原因，否则用户看到同一个错误，团队却不知道该调哪层。</p>
+<p><strong>拒绝增加了，成功请求的延迟反而下降，算优化吗？</strong> 按路由比较全部发起请求中按时完成的比例，再看被保护的查询是否恢复、导出任务多久才完成。只把最慢的一批商家挡在门外，成功样本会自然变快，业务目标却可能更远了。</p>
+<h2 id="两台网关同时拿到不同版本的额度应该听谁的">两台网关同时拿到不同版本的额度，应该听谁的？</h2>
+<p>限流逻辑该放在分布式 API 网关的哪一层？缓存服务不可用或限流规则需要动态更新时怎么办？这份<a href="https://leetcode.com/discuss/post/7910157/apple-interview-experience-by-logic_pion-g7fl/">相关面经</a>是候选人自述，未经雇主核实。下面用本文的场景继续推演。</p>
+<p>给配置加版本、生效时刻和可容忍的滞后，区分控制面暂时断开与额度存储不可用。对关键写入保留保守的本地预算，对低风险读取可选短时降级。记录各版本的准入数，故障恢复后核对放行总量。</p>
+</div><section class="sd-next">
+<h2 id="practice">把取舍带回画布</h2>
+<p>如果所有接口共用相同的按次配额，一个慢请求可能比很多快请求占用更多并发，频率合规仍然会过载。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=gateway"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
+<details><summary>要求每个商家全站只有一份额度，现在多加两台网关且计数服务偶尔离线。如何避免额度悄悄翻倍？</summary><p>先确认能否少放或多放。严格额度需要能协调的准入记录，断连时拒绝或消耗事先划拨的份额，可用性与利用率都会受影响。</p></details>
+<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
+<div class="sd-related">
+<a href="system-design-cases.html#v1-4"><small>卷一 · 04</small>限流器</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-throttle"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=throttle"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><div class="sd-related">
+<a href="system-design-cases.html#v1-7"><small>卷一 · 07</small>分布式唯一 ID</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-ids"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=ids"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><div class="sd-related">
+<a href="system-design-cases.html#v1-8"><small>卷一 · 08</small>短链接服务</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-short"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=short"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
+<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#edge"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>接入与路由</a>
+<a href="design-lb.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>负载均衡把请求平均分了，为什么只有一台机器排长队？</a></nav>
+</main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

@@ -4,6 +4,7 @@ const interviewKey='yunchuan.design.interview.v1.';
 const workbook=new Map(),tasks=Object.values(L.interviews);
 const storedVersions=new WeakMap();
 const levels=['全部','入门','进阶','挑战'];
+let volumeFilter=0,bookTerm='';
 const taskIcons=['connect','play','search','layers','queue','layout','radio','bucket','wallet','stream'];
 let interview=null,suspended=null,drillFilter=0,reviewJob=null;
 const task=()=>interview&&L.interviews[interview.id];
@@ -101,7 +102,7 @@ function cleanBoard(d,selection='src'){
 }
 function drillUrl(id){
   const url=new URL(location.href);
-  for(const key of ['example','case','compare','trial','view','lens','interview'])url.searchParams.delete(key);
+  for(const key of ['example','experiment','case','compare','trial','view','lens','interview'])url.searchParams.delete(key);
   if(id)url.searchParams.set('interview',id);
   url.hash='';
   return url;
@@ -173,7 +174,7 @@ function paintInterviewBar(){
 const resourceLink=(url,label)=>`<a href="${esc(url)}" target="_blank" rel="noopener">${esc(label)} ${icon('external')}</a>`;
 function methodSources(){
   return `<details class="drill-method"><summary>${icon('book')} 题目与评审依据</summary>
-    <p>题目改编自公开架构案例和常见面试题型。数字、故障、资源点和通过线均为练习设定，不代表公司招聘评分表、生产流量或云报价。</p>
+    <p>依据 ${resourceLink('https://blog.bytebytego.com/p/system-design-interview-books-volume','Alex Xu 的两卷目录')} 和公开工程案例设计原创练习。数字、故障、资源点和通过线均为练习设定，不代表公司招聘评分表、生产流量或云报价。</p>
     <p>面试过程参考 ${resourceLink('https://www.atlassian.com/company/careers/resources/interviewing/engineering','Atlassian 工程面试指南')}、${resourceLink('https://careers.microsoft.com/v2/global/en/hiring-tips/technical-interviewing.html','Microsoft 技术面试指南')} 与 ${resourceLink('https://www.hellointerview.com/learn/system-design/in-a-hurry/delivery','Hello Interview 解题流程')}。公开题型见 ${resourceLink('https://github.com/donnemartin/system-design-primer#system-design-interview-questions-with-solutions','System Design Primer')}。</p>
     <p>把服务目标写成可测比例，参考 ${resourceLink('https://sre.google/workbook/implementing-slos/','Google SRE · 服务目标')}。把成本除以合格业务量，参考 ${resourceLink('https://docs.aws.amazon.com/wellarchitected/latest/framework/cost02-bp02.html','AWS · 单位成本')}。每题另附可追溯的工程资料。</p>
   </details>`;
@@ -181,7 +182,9 @@ function methodSources(){
 function interviewLibrary(focus=false){
   stopInterviewReview();
   const count=tasks.filter(q=>readDrill(q.id,true).passed).length;
-  const visible=tasks.filter(q=>!drillFilter||q.level===drillFilter);
+  const pool=volumeFilter===3?syllabus.filter(s=>s.extra).map(s=>L.interviews[s.extra]):
+    volumeFilter?courseKeys(volumeFilter).map(id=>L.interviews[id]):tasks;
+  const visible=pool.filter(q=>!drillFilter||q.level===drillFilter);
   const body=`<div class="drill studio-books">
     <div class="drill-hero">
       <div><small>系统设计 · 面试训练</small><h3>从需求澄清到方案评审</h3>
@@ -189,6 +192,9 @@ function interviewLibrary(focus=false){
       <div class="book-progress"><strong>${count}<small> / ${tasks.length}</small></strong><span>通过验收</span>
         <progress value="${count}" max="${tasks.length}" aria-label="通过验收的题目"></progress></div>
     </div>
+    <div class="study-chooser"><label>题目范围<select id="course-volume">${chooser([0,1,2,3].map(i=>[String(i),courseLabel(i)]),String(volumeFilter))}</select></label>
+      <label>查找题目<input id="course-search" type="search" placeholder="题目、组件或考点…" value="${esc(bookTerm)}"></label>
+      ${sourceLink('两卷导读','system-design-cases.html')}</div>
     <div class="book-levels" role="group" aria-label="筛选难度">${levels.map((v,i)=>`<button class="plain" data-level="${i}" aria-pressed="${i===drillFilter}">${v}</button>`).join('')}
     ${interview?'<button class="plain book-resume" data-drill="brief">当前题目 '+icon('arrow')+'</button>':''}</div>
     <div class="book-list">${visible.map(q=>{
@@ -196,21 +202,34 @@ function interviewLibrary(focus=false){
       const state=row.passed?'已通过':row.attempts?'待改进':row.draft||row.asked.length||Object.values(row.notes).some(Boolean)||Object.values(row.answers).some(Boolean)?'继续':'';
       const color=['','teal','blue','violet'][q.level];
       return `<button class="book-card plain" data-task="${q.id}">
-        <span class="emblem ${color}">${icon(taskIcons[q.number-1])}</span>
-        <span class="book-meta"><b>${q.title}</b><small>${levels[q.level]} · ${q.topic}</small></span>
+        <span class="emblem ${color}">${taskIcons[q.number-1]?icon(taskIcons[q.number-1]):emblemIcon(topicOf(q.id).parts[0])}</span>
+        <span class="book-meta"><b>${q.title}</b><small>${levels[q.level]} · ${q.topic}</small><small>${courseName(topicOf(q.id),q.id)} · ${topicOf(q.id).title}</small></span>
         ${state?'<span class="book-state">'+(row.passed?icon('check'):'')+state+'</span>':'<span class="book-index">'+taskNumber(q)+'</span>'}
         ${icon('next')}</button>`;
     }).join('')}</div>
+    <p role="status" id="course-result"></p>
     <p>每道题独立保存作答。参考副本和自由画布互不覆盖。关闭「提醒」可先自行判断，提交时仍会给出评审结果。</p>
     ${methodSources()}
     ${interview?'<div class="drill-foot"><button data-drill="exit">退出面试，返回自由画布</button></div>':''}
   </div>`;
   drillSheet('系统设计面试题库',body);
+  const select=$('#course-volume'),search=$('#course-search');
+  const filterCards=()=>{
+    let count=0;
+    for(const card of sheet.querySelectorAll('[data-task]')){
+      card.hidden=!taskMatches(L.interviews[card.dataset.task],bookTerm);
+      if(!card.hidden)count++;
+    }
+    $('#course-result').textContent=count?'显示 '+count+' / '+tasks.length+' 道题':'没有匹配的题目。试试清空搜索、切换卷别或难度。';
+  };
+  search.oninput=()=>{bookTerm=search.value;filterCards();};
+  select.onchange=()=>{volumeFilter=Number(select.value);interviewLibrary();$('#course-volume').focus({preventScroll:true});};
+  filterCards();
   if(focus)sheet.querySelector('[data-level="'+drillFilter+'"]').focus({preventScroll:true});
 }
 
 const drillSteps=[['brief','需求'],['estimate','估算'],['build','搭建'],['review','评审'],['debrief','复盘']];
-const asks=[['scope','这次要做什么？哪些功能可以先不做？'],['traffic','每天有多少用户？高峰和数据量有多大？'],['goals','延迟、可靠性和资源预算有什么要求？']];
+const asks=[['scope','这次要做什么？哪些功能可以先不做？'],['traffic','每天有多少输入？高峰和数据量有多大？'],['goals','延迟、可靠性和资源预算有什么要求？']];
 const estimateLabels={avg:'平均请求率',peak:'高峰请求率',band:'高峰数据量'};
 const unitFor=k=>k==='band'?'MiB/s':'RPS';
 function drillSheet(title,body){
@@ -235,7 +254,8 @@ function drillFrame(step,body){
     `<div class="drill">${shelf}${body}${footer}</div>`);
 }
 function trafficText(q){
-  return `日活 ${pretty(q.users)} 人，每人每天平均 ${q.each} 次，高峰为日均速率的 ${q.factor} 倍。每次按 ${q.kb} KiB 计算。`;
+  const population=q.actors?pretty(q.users)+' 个'+q.actors+'，每个':'日活 '+pretty(q.users)+' 人，每人';
+  return `${population}每天平均 ${q.each} 次，高峰为日均速率的 ${q.factor} 倍。每次按 ${q.kb} KiB 计算。`;
 }
 function targetText(q){
   return `入口 P95 ≤ ${q.ms} ms，成功率 ≥ ${q.success}%，按时响应和按期完整交付都要达到 ${q.timely}%。${q.delivery?'后台交付 P95 ≤ '+q.delivery+' ms，最终交付率 ≥ '+q.success+'%。':''}每千次按期完整交付最多 ${q.cap} 资源点。${q.change}`;
@@ -243,7 +263,7 @@ function targetText(q){
 function briefView(q,book,p){
   const replies={scope:p.scope,traffic:trafficText(q),goals:targetText(q)};
   return `<div class="drill-pitch"><span class="emblem teal">${icon('people')}</span><div><small>面试官 · ${levels[q.level]} · ${q.topic}</small>
-    <h3>${esc(p.pitch)}</h3></div></div>
+    <h3>${esc(p.pitch)}</h3></div></div>${chapterExercise(q)}
     <div class="drill-line"><h3>先向面试官提问</h3><span id="ask-count" aria-live="polite">已确认 ${book.asked.length} / 3</span></div>
     <div class="ask-list">${asks.map(([k,text])=>{
       const done=book.asked.includes(k);
@@ -336,7 +356,7 @@ function debriefView(q,book,p){
       <h4>追问的一种回答</h4><p>${esc(p.reply)}</p>
       <h4>还有哪些选择</h4><p>${esc(p.alternative)}</p><p>追问和扩展方案可超出画布能力或本题限定的业务契约。</p>
     </details>
-    <p>延伸阅读　${resourceLink(q.url,q.ref)}</p>
+    ${chapterExtension(q)}<p>延伸阅读　${resourceLink(q.url,q.ref)}</p>
     <div class="drill-foot"><button data-drill="notes">${icon('download')}导出复盘</button>
       ${nextStep('reference','对照参考解')}</div>`;
 }
@@ -361,7 +381,7 @@ function exportDrillNotes(){
   lines.push('','## 我的回答');
   for(const [key,title,hint] of noteQuestions(p))lines.push('','### '+title,'',hint,'',book.notes[key]||'（未作答）');
   lines.push('','## 自评','',...p.answer.map((v,i)=>'- ['+(book.self.includes(i)?'x':' ')+'] '+answerNames[i]+'　'+v),
-    '','追问参考　'+p.reply,'',q.ref+'　'+q.url,'');
+    '', '追问参考　'+p.reply,'','同章延伸　'+topicOf(q.id).ask,topicOf(q.id).answer,'',q.ref+'　'+q.url,'');
   download(lines.join('\n'),'text/markdown;charset=utf-8','-面试复盘.md');
 }
 function interviewScreen(step){
@@ -470,6 +490,10 @@ function initInterview(){
   const id=new URLSearchParams(location.search).get('interview');
   if(!id||preview||techPair?.exercise)return false;
   if(L.own(L.interviews,id)){enterInterview(id);return true;}
-  if(id==='library')interviewLibrary();
+  if(id==='library'){
+    const vol=Number(new URLSearchParams(location.search).get('volume'));
+    if([1,2,3].includes(vol))volumeFilter=vol;
+    interviewLibrary();
+  }
   return false;
 }

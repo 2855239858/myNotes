@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>用 Redis 有序集合做排行榜，重试和同分怎么算 · myNotes</title>
+<meta name="description" content="玩家明明只赢了一场，重试后却加了两次分。先拆开结算事实、榜单投影和展示规则，再决定如何更新全服名次。">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+</head><body class="article-view design-reading" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design.html">系统设计</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design-components.html">组件笔记</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><span>Redis 有序集合</span></nav></div><div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>检索与分析 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="同类组件"><a href="design-elastic.html">Elasticsearch</a><a href="design-vector.html">向量检索</a><a href="design-click.html">ClickHouse</a><a href="design-postgis.html">PostGIS</a><a href="design-osrm.html">OSRM 路由引擎</a><a href="design-prometheus.html">Prometheus</a><a href="design-zset.html" aria-current="page">Redis 有序集合</a></nav>
+<nav class="rail-end" aria-label="系统设计">
+<a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
+<a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#三个人都是一百分第三个算第几">三个人都是一百分，第三个算第几</a><a href="#队列重放后分数会不会倒退">队列重放后，分数会不会倒退</a><a href="#多开十个节点能不能分摊全服榜">多开十个节点能不能分摊全服榜</a><a href="#一段大范围读取怎样阻塞结算">一段大范围读取怎样阻塞结算</a><a href="#面试最后讲出一条纠错路径">面试最后讲出一条纠错路径</a><a href="#practice">把取舍带回画布</a></nav></details>
+<main id="main" class="reader sd-article">
+<header class="reader-head"><div class="kicker">组件笔记　/　检索与分析　/　Redis 有序集合</div>
+<h1>用 Redis 有序集合做排行榜，重试和同分怎么算</h1><p class="subtitle">玩家明明只赢了一场，重试后却加了两次分。先拆开结算事实、榜单投影和展示规则，再决定如何更新全服名次。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=zset,elastic&amp;experiment=zset&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 Elasticsearch</a>
+<a href="system-design-lab.html?compare=zset,elastic&amp;experiment=zset&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<a href="system-design-lab.html?experiment=zset"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<a href="system-design-lab.html?compare=zset,elastic&amp;experiment=zset&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
+<div class="prose"><h2 id="三个人都是一百分第三个算第几">三个人都是一百分，第三个算第几</h2>
+<p>假设榜单依次有 120 分、一百分、一百分、一百分和 90 分。按位置编号，90 分排第五。并列名次采用竞赛排名时，前面三人并列第二，90 分依旧第五。若只数不同的分数档，90 分变成第三。三种定义都可以合理，奖励发放必须选定一种。</p>
+<p>Redis 有序集合把一个成员和一个数值分数关联起来。同一分数下按成员字节的字典顺序排列，倒序读取也会反转这个次序。把玩家编号存成十进制字符串时，字符顺序甚至可能和数字大小不一致。若产品要求先到该分数的人优先，还得单独维护可比较且稳定的先后顺序。</p>
+<pre class="text"><code>ZADD season:42 120 alice 100 bob 100 chen 100 dana 90 ellie
+ZRANGE season:42 0 2 REV WITHSCORES
+ZREVRANK season:42 bob
+ZCOUNT season:42 (100 +inf</code></pre>
+<p><a href="https://redis.io/docs/latest/commands/zrange/">ZRANGE 的下标</a>从零开始，末尾包含在内。第二行只返回前三个位置，可能在一组并列分数中间截断。第三行得到 Bob 在倒序中的零基位置。第四行数严格高于一百分的人，加一就是竞赛排名。读取个人分数和统计高分人数之间若发生更新，还要说明允许怎样的时间偏差。</p>
+<h2 id="队列重放后分数会不会倒退">队列重放后，分数会不会倒退</h2>
+<p>一场对局把玩家分数从 80 改为 90。消费者完成榜单更新，尚未确认消息就崩溃。恢复后再执行一次加十分，分数变成 100。对同一个事件反复执行加法会改变结果。</p>
+<p>改用 <a href="https://redis.io/docs/latest/commands/zadd/">ZADD</a> 写入赛后分数 90，重放同一条消息时更容易保持结果。接着再来一场，玩家升到 105。第一场的旧消息此刻才到达，又可能把人改回 90。只允许分数增加可以保护历史最高分榜，但真实竞技积分还会因输掉比赛下降。</p>
+<p>一种设计是在结算事务中保存唯一对局标识、玩家赛后分数和递增版本。榜单更新器在同一个原子步骤里比较已应用版本并写入分数与版本。跨键操作若部署到 Redis Cluster，需要满足<a href="https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/">哈希槽约束</a>。同槽方便原子更新，也把这一组键的负载集中到同一处。保留账本才能在故障后重新投影和核对。</p>
+<h2 id="多开十个节点能不能分摊全服榜">多开十个节点能不能分摊全服榜</h2>
+<p>单个有序集合是一个键。往集群里加入机器可以迁移它，却不会让十个主节点同时分别更新这个键的一部分。<a href="https://aws.amazon.com/blogs/database/building-a-real-time-gaming-leaderboard-with-amazon-elasticache-for-redis/">AWS 的实时游戏排行榜案例</a>可以作为理解榜单访问方式的起点。扩展时先区分全服榜、好友榜和分区榜分别需要多新。</p>
+<p>若每个玩家只属于一个区，所有分区使用同一个全序和一致的快照时刻，想要全服前十可以先取每区前十再合并。一个人若连本区前十都进不了，全球已有至少十人排在他前面。若奖励规则要求第十名同分者全部入选，还要根据边界分数再补查。查询任意个人的全球位置也不能只靠每区前十。</p>
+<h2 id="一段大范围读取怎样阻塞结算">一段大范围读取怎样阻塞结算</h2>
+<p>打开“实时游戏排行榜”示例。把每榜成员从十万调到五百万，平均每人 128 字节，单榜成员预算从约 12.2 MiB 升到 610.4 MiB。这个系数可以用 <a href="https://redis.io/docs/latest/commands/memory-usage/">MEMORY USAGE</a> 对代表性键多次采样，用增量除以新增人数。别忘了另外记录复制、碎片与重建期间的峰值。</p>
+<p>在自由实验里保持五百万成员和同一批尖峰输入，改有序集合命令，观察串行入口。这里用一次查找或返回一微秒作演示，查找步数按向上取整的二进制对数近似。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>每次操作</th>
+<th style="text-align: right;">基础耗时以外的工作</th>
+<th>共 4,337 次请求</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>更新一名玩家</td>
+<td style="text-align: right;">0.023 毫秒</td>
+<td>全部完成</td>
+</tr>
+<tr class="even">
+<td>读取前十</td>
+<td style="text-align: right;">0.033 毫秒</td>
+<td>全部完成</td>
+</tr>
+<tr class="odd">
+<td>读取前一万</td>
+<td style="text-align: right;">10.023 毫秒</td>
+<td>完成 1,377 次，失败 2,452 次，还有 508 次未结算</td>
+</tr>
+</tbody>
+</table></div>
+<p>后两轮故意改变了业务含义，用于隔离返回长度。它们不能作为写榜练习的合格答案。模拟没有按真实成员长度自动生成响应体，大量返回时还应调整连线字节预算，实测服务端耗时与客户端读完的时间。</p>
+<h2 id="面试最后讲出一条纠错路径">面试最后讲出一条纠错路径</h2>
+<p><a href="https://leetcode.com/discuss/post/7620235/">一份在线国际象棋设计面经</a>讨论了全球和本地榜单，候选人提到了 Elo 评分与 Redis 有序集合。可以把问题再往前推进一步。结算后半小时发现一批作弊对局，要怎样撤销排名？</p>
+<p>先在权威记录上按规则冲正，产生新版本并重新计算相关玩家。用新榜单核对边界名次，完成后再切换读取。若奖品已经发放，补偿也要有独立的业务记录。一张界面上看起来排序正确的榜单，无法替团队决定应当怎样处理这些后果。</p>
+</div><section class="sd-next">
+<h2 id="practice">把取舍带回画布</h2>
+<p>相同分数按成员字节排列。重复增量会多算，旧的绝对值又可能覆盖新结果。事件去重和版本顺序都要处理。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=zset"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
+<details><summary>已经改成 ZADD 写绝对分数，为什么玩家刚赢完又掉回昨天的分数？</summary><p>一条延迟到达的旧结算可能最后执行。将版本比较与写入放在同一原子操作内，保留可回放的结算记录来校正和重建。</p></details>
+<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
+<div class="sd-related">
+<a href="system-design-cases.html#v2-10"><small>卷二 · 10</small>实时游戏排行榜</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-board"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=board"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
+<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#search"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>检索与分析</a>
+<a href="design-elastic.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>Elasticsearch 写入成功了，为什么还搜不到</a></nav>
+</main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

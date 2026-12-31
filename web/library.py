@@ -62,12 +62,15 @@ GUIDES = {
     'system-design': Guide('系统设计', 'System Design', 'network',
         '一条撤单请求经过网关、订单线程和查询服务。沿这条路径分清谁负责状态、失败怎样恢复，以及何时值得分片。', (
         ('system-design-lab.html', '系统设计实验室', '拖放服务、缓存和数据库，注入流量高峰或组件故障，找出吞吐和延迟的瓶颈。'),
-        ('system-design-lab.html?interview=library', '系统设计面试练习', '从短链到群聊，十道题练习需求澄清、容量估算与架构搭建。用相同负载比较两种参考设计。'),
+        ('system-design-cases.html', '系统设计面试案例', '按 System Design Interview 两卷的目录打开完整示例、练习和延伸追问。'),
+        ('system-design-components.html', '38 篇组件笔记', '按类别选择一项技术，从业务承诺、故障现场到架构权衡，再回到画布验证。'),
+        ('system-design-lab.html?interview=library', '系统设计面试练习', '31 道题练习需求澄清、容量估算与架构搭建。用相同负载比较两种参考设计。'),
         ('system-design-research.html', '40 篇架构案例与模拟方法', '对照工程案例、论文与测量条件，了解容量估计的依据和边界。'),
         ('supplement.html#route', '先决定状态归谁', '单笔订单和整本撮合簿的串行化边界不同。先画清哪个组件拥有写权限。'),
         ('ch4-09.html', '给失败定义可解释的结果', '等待超时后，调用方能知道什么？让迟到的确认仍有归属，避免盲目重试。'),
         ('ch6-07.html', '把一致性写进查询接口', '单键读取、近似巡检和全局对账各自要付出什么代价？'),
         ('16.html#lab', '估计单机加核的收益', '固定一批订单重放，调节串行比例与每核开销，估算加到多少核后耗时反而增加。')),
+        children=(('system-design-cases','两卷案例'),('system-design-components','组件笔记')),
         section='架构实验与并发笔记'),
     'streaming-systems': Guide('流式系统', 'Streaming Systems', 'stream',
         '把成交和撤单回报看作一串事件。从单机队列出发，追踪它们在哪里积压、如何保持同一订单的顺序，以及怎样停机才不丢已接收的工作。', (

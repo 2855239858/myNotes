@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>自定义服务只计算了 3 毫秒，为什么首页等了半秒？ · myNotes</title>
+<meta name="description" content="首页服务看着很轻，耗时都花在等候选和等排序。先画出一次请求占着哪些位置，再选线程池和实例数。">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+</head><body class="article-view design-reading" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design.html">系统设计</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design-components.html">组件笔记</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><span>自定义服务</span></nav></div><div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>应用计算 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="同类组件"><a href="design-service.html" aria-current="page">自定义服务</a><a href="design-worker.html">后台 Worker</a><a href="design-lambda.html">函数处理器</a><a href="design-snowflake.html">Snowflake 发号器</a><a href="design-smtp.html">SMTP 投递</a></nav>
+<nav class="rail-end" aria-label="系统设计">
+<a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
+<a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#一张首页里哪些工作真的可以并行">一张首页里，哪些工作真的可以并行</a><a href="#把一次调用拆成三本账">把一次调用拆成三本账</a><a href="#单个依赖偶尔慢为什么整页经常慢">单个依赖偶尔慢，为什么整页经常慢</a><a href="#先救排队的请求还是先重启进程">先救排队的请求，还是先重启进程</a><a href="#一次能在画布上做对的实验">一次能在画布上做对的实验</a><a href="#面试追问从热门账户转到容量归属">面试追问从热门账户转到容量归属</a><a href="#practice">把取舍带回画布</a></nav></details>
+<main id="main" class="reader sd-article">
+<header class="reader-head"><div class="kicker">组件笔记　/　应用计算　/　自定义服务</div>
+<h1>自定义服务只计算了 3 毫秒，为什么首页等了半秒？</h1><p class="subtitle">首页服务看着很轻，耗时都花在等候选和等排序。先画出一次请求占着哪些位置，再选线程池和实例数。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=service,worker&amp;experiment=service&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 后台 Worker</a>
+<a href="system-design-lab.html?compare=service,worker&amp;experiment=service&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<a href="system-design-lab.html?experiment=service"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<a href="system-design-lab.html?compare=service,worker&amp;experiment=service&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
+<div class="prose"><h2 id="一张首页里哪些工作真的可以并行">一张首页里，哪些工作真的可以并行</h2>
+<p>用户打开社区首页。产品要求展示关注对象的新内容，并把不适合当前用户的内容排除。团队已经有候选库、用户偏好服务和排序服务，只需再写一个接口把它们组合起来。有人估算，拼装结果只要 3 毫秒，几台机器就够了。</p>
+<p>请先沿用户小程的一次请求走一遍。根据账户编号，接口能同时读取候选列表和偏好。如果排序要用到这两份结果，它必须等两边都完成。若展示头像是可选项，头像缺失时可使用占位图。若权限校验失败，则不能把尚未确认可见的帖子先发出去。把所有下游都标成「可降级」，会改变首页本来承诺的内容。</p>
+<p><a href="https://engineering.fb.com/2021/01/26/ml-applications/news-feed-ranking/">Meta 对动态消息排序的工程介绍</a>描述了前端请求、聚合服务、候选数据和模型预测之间的分工。下面用一个简化的自拟首页做估算，重点是调用先后和资源占用。实际系统中候选来源、特征依赖与多轮筛选会更复杂。</p>
+<h2 id="把一次调用拆成三本账">把一次调用拆成三本账</h2>
+<p>第一本记响应时间。假设候选读取需要 30 毫秒，偏好读取需要 8 毫秒，二者并行。排序在两者完成后再用 12 毫秒，本地前后共用 3 毫秒。忽略排队和额外传输，一次典型请求约需 30 加 12 再加 3，合计 45 毫秒。把两条独立读取串起来才会得到 53 毫秒。</p>
+<p>第二本记本地计算。每秒 1,000 次请求，若本地 3 毫秒全在做 CPU 工作，合计每秒需要 3 个核心秒。这里还没有给运行时、垃圾回收和峰值波动留余量。若只有两个核心，增加线程也无法让它们在一秒里完成三秒的纯计算。</p>
+<p>第三本记占用时间。同步接口若在等待期间一直占用工作线程，稳态平均需要约 45 个并发位置。假设一台机器给了 64 个线程，却只允许同时执行 24 个候选查询，每次连接占用 30 毫秒，那么仅这个池的理想上限约为每秒 800 次。请求先在连接池外等待，等得越久，占着的线程越多。看到 CPU 低就继续加线程，很可能只让更多请求进来等。</p>
+<p>这三本账不能互相替代。<a href="https://tomcat.apache.org/tomcat-11.0-doc/config/http.html">Tomcat 11 的 HTTP 连接器文档</a>举出了一个具体边界，非异步请求会在处理期间占用线程。使用内部线程池时，默认最多 200 个处理线程，默认连接上限为 8,192。若使用独立执行器，则不能直接用这个内部线程参数推算。换到异步运行时，也需要按实际调度模型重算。</p>
+<h2 id="单个依赖偶尔慢为什么整页经常慢">单个依赖偶尔慢，为什么整页经常慢</h2>
+<p>现在给首页增加 40 个独立的小查询，页面要等全部结果。假设每个查询有 1% 的概率超过 100 毫秒，并且是否超时彼此独立。全部都在门槛内的概率是 0.99 的 40 次方，约为 66.9%。至少一个慢的概率就到了约 33.1%。</p>
+<p>这也解释了为什么不能拿每个组件的平均值或高分位简单相加来承诺整页延迟。<a href="https://research.google/pubs/the-tail-at-scale/">Google 的 The Tail at Scale</a>讨论过大规模交互服务中偶发慢请求的影响。现实里这些查询可能共享某个分片、机架或连接池，独立假设未必成立。要从同一批完整请求里观察依赖关系，不能把上面的 33.1% 当成生产预测。</p>
+<p>一个改法是把几十次点查合成批量查询。调用次数减少，单次载荷、超时重试成本和最慢分片的影响可能上升。另一个改法是只取首屏需要的字段，把其余内容延后。能不能这么做，要由页面必须展示什么来决定。</p>
+<h2 id="先救排队的请求还是先重启进程">先救排队的请求，还是先重启进程</h2>
+<p>假如偏好服务突然变慢，首页的存活探针也跟着去查偏好，所有实例可能在同一时间被判定需要重启。启动过程又会预热连接与缓存，给原来就忙的依赖追加工作。<a href="https://kubernetes.io/docs/concepts/workloads/pods/probes/">Kubernetes 的探针说明</a>区分了启动、存活和就绪。反复未通过存活检查可以触发容器重启，未就绪则影响能否继续接收相应服务的新流量。</p>
+<p>设计探针时先问一句，重启能修复眼前这类故障吗？若只有个性化模型不健康，产品允许展示经过权限校验的基础排序，可以优先退化到这条路径。若所有请求都必须经过的本地处理循环已经卡死，重启的理由才更充分。每种降级都要有单独计数，否则返回成功的比例很容易掩盖功能退化。</p>
+<h2 id="一次能在画布上做对的实验">一次能在画布上做对的实验</h2>
+<p>先只保留 HTTP、自定义服务和候选读取服务三段。给中间服务一个实例，64 个并发槽，打开「等待下游时占用并发槽」，下游连接池上限填 24。候选读取也用自定义服务，1 个实例、64 个并发槽。分别给中间服务和候选服务分配独立的 4 核与 32 核自建服务器。两段平均耗时分别填 3 毫秒和 30 毫秒，耗时变异系数和两条链路的固定延迟都设为零。平稳输入每秒 900 次，等间隔运行 10 秒。</p>
+<p>看中间几秒每秒成功数能否跟上输入。画布按整段占槽近似计算，理论值接近每秒 24 除以 0.033，即 727 次。真实连接若只在那 30 毫秒内被占用，则与前面的 800 次更接近。</p>
+<p>只关闭等待占槽，观察入口吞吐和候选服务的在途量。此时模型不再用那个同步池字段限制中间服务，数值变化包含约束被移除的影响。生产改造要另测异步客户端池，不能把画布结果解释成更换编程语言的加速比。若要继续加排序步骤，把读取接到排序，保留数据依赖。两条边都连到同一个排序节点会触发两次调用，不能用它表达等待两份输入后只执行一次。</p>
+<h2 id="面试追问从热门账户转到容量归属">面试追问从热门账户转到容量归属</h2>
+<p><a href="https://leetcode.com/discuss/post/6379540/">候选人关于信息流设计的公开回忆</a>提到热门账户的分发，内容未经雇主核实。<a href="https://www.hellointerview.com/learn/system-design/problem-breakdowns/fb-news-feed">信息流设计练习</a>也讨论了提前计算。这里把问题收窄到首页读取，以下追问为自拟。</p>
+<p><strong>所有人都关注同一个账号，可以直接共享一份首页吗？</strong> 可以共享公开候选和基础特征，最终可见范围、屏蔽关系、分页进度仍要按用户处理。给缓存明确内容边界，才能判断哪些工作真的只需做一次。</p>
+<p><strong>加一倍服务副本会怎样？</strong> 先把每实例的连接池上限乘以新实例数，再与数据库允许的并发核对。如果原来瓶颈在本地计算，扩容有机会改善。如果所有新副本都在争同一批数据库连接，先分配总预算再把它拆给各实例。</p>
+</div><section class="sd-next">
+<h2 id="practice">把取舍带回画布</h2>
+<p>把读取候选和使用候选的排序画成并行，算出的延迟会很漂亮，实际排序却必须等数据准备好才能开始。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=service"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
+<details><summary>调成异步后本地线程不再紧张，数据库却开始拒绝连接。为什么优化一个服务会让整条路径更不稳定？</summary><p>原来的线程数顺带限制了下游并发。改为异步后要另设在途上限、连接池和超时预算，在入口过载时明确怎样降级。</p></details>
+<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
+<div class="sd-related">
+<a href="system-design-cases.html#v1-11"><small>卷一 · 11</small>信息流</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-feed"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=feed"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><div class="sd-related">
+<a href="system-design-cases.html#v2-11"><small>卷二 · 11</small>支付系统</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-charge"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=charge"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><div class="sd-related">
+<a href="system-design-cases.html#v1-1"><small>卷一 · 01</small>从零扩展到百万用户</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-scale"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=scale"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
+<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#app"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>应用计算</a>
+<a href="design-worker.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>后台 Worker 已经把任务领走，为什么十分钟后还没执行？</a></nav>
+</main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>业务事件装进 CloudEvents 信封后，为什么同一次点击仍会算两遍？ · myNotes</title>
+<meta name="description" content="同一条广告点击在两分钟的报表里各出现一次。先找出是哪一层换了编号，别急着把统计结果除以二。">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+</head><body class="article-view design-reading" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design.html">系统设计</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design-components.html">组件笔记</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><span>业务事件</span></nav></div><div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>流量源 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="同类组件"><a href="design-http.html">HTTP 请求</a><a href="design-event.html" aria-current="page">业务事件</a><a href="design-iot.html">IoT 传感器</a></nav>
+<nav class="rail-end" aria-label="系统设计">
+<a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
+<a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#先给一条点击取三个名字">先给一条点击取三个名字</a><a href="#有了事件格式还差两道交接">有了事件格式，还差两道交接</a><a href="#什么时候算昨天的点击">什么时候算昨天的点击</a><a href="#同样的点击量为什么少发了这么多字节">同样的点击量，为什么少发了这么多字节？</a><a href="#从计数器追问到可核对的证据">从计数器追问到可核对的证据</a><a href="#practice">把取舍带回画布</a></nav></details>
+<main id="main" class="reader sd-article">
+<header class="reader-head"><div class="kicker">组件笔记　/　流量源　/　业务事件</div>
+<h1>业务事件装进 CloudEvents 信封后，为什么同一次点击仍会算两遍？</h1><p class="subtitle">同一条广告点击在两分钟的报表里各出现一次。先找出是哪一层换了编号，别急着把统计结果除以二。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=event,http&amp;experiment=event&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 HTTP 请求</a>
+<a href="system-design-lab.html?compare=event,http&amp;experiment=event&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<a href="system-design-lab.html?experiment=event"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<a href="system-design-lab.html?compare=event,http&amp;experiment=event&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
+<div class="prose"><h2 id="先给一条点击取三个名字">先给一条点击取三个名字</h2>
+<p>投放平台早上收到一份投诉。明细里只有一条点击，报表却在相邻两分钟各计了一次。把原始事件和传输日志分开看，假设查到下面这段记录。</p>
+<ul>
+<li>12 时 00 分 59 秒，网页记录了一次点击。事件来源为站点 A，事件标识为 E7，广告为 P5。采集端把它和其他事件装进批次 B41。</li>
+<li>服务收到 B41，事件已经进入持久队列。回复在途中丢失，采集端保留了尚未确认的 E7。</li>
+<li>12 时 01 分 03 秒，采集端把 E7 和新收到的事件装进 B42。流处理程序按接收时刻分分钟统计，两个窗口各加了一次。</li>
+</ul>
+<p>三个编号都很有用。P5 回答用户点了哪个广告，E7 识别这次点击，B41 和 B42 用于追查哪次投递发生了重试。若按广告编号去重，下一位顾客的点击会被抹掉。若按批次编号去重，重组之后的重复事件会穿过去。</p>
+<p><a href="https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md">CloudEvents 1.0.2 核心规范</a>要求生产方让来源和标识的组合能区分不同事件。另一个站点恰好也产生 E7，并不表示两次点击相同。规范允许重发时沿用原标识。工程上还得把这一点写进采集端契约，并在第一次落本地记录时就保存标识。每次重发都生成新标识，接收端再认真比较也辨认不出来。</p>
+<h2 id="有了事件格式还差两道交接">有了事件格式，还差两道交接</h2>
+<p>第一道在生产端。假如业务是积分到账后发送通知，先改余额、再发事件，进程在两步之间终止，就留下了一笔无人知晓的变更。反过来先发事件，事务可能回滚，用户却收到错误通知。可以把积分变更和一条待发记录放进同一笔本地事务，再由转发进程读取已提交记录。<a href="https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html">AWS 的事务发件箱示例</a>展示了这个边界，也提醒转发过程可能重复。</p>
+<p>第二道在消费端。以点击计数为例，消费者先给报表加一，再登记 E7 已处理，恰好在两步之间崩溃，重放时仍会重复加一。可以在同一存储事务里用来源和事件标识限制重复写入，只有首次插入成功才更新汇总。如果两者分属不同系统，先保留能重放且可辨认的明细，再从明细重建汇总，往往比声称每层都能精确执行一次更容易验收。</p>
+<p><strong>不要让一个消费者的确认替其他订阅者作证。</strong> <a href="https://engineering.atspotify.com/2019/11/spotifys-event-delivery-life-in-the-cloud">Spotify 公开的事件投递设计</a>举过歌曲播放结束事件的例子。同一种事实会被用于版税计算和业务指标。对一个用途足够及时的数据，对另一个用途可能还要等待补传与复核。给不同订阅者分别统计最老未完成事件的年龄，比只看采集接口是否成功更能解释数据为何缺失。</p>
+<h2 id="什么时候算昨天的点击">什么时候算昨天的点击</h2>
+<p>E7 应该算在 12 时 00 分，还是 12 时 01 分？先问报表在描述广告发生的事，还是在描述处理系统当前的负载。前者通常按事件时间，后者可以按处理时间。把两者混为一谈，断网期间的点击会全部堆到恢复那一分钟。</p>
+<p>按发生时间分窗只能把重复的 E7 放回同一时间段，仍需要去重。再设想真实的新点击 E8，比 E7 晚几秒才上传。不能因为 E7 已经出现过，就把窗口里其他晚到的记录全拒绝。可以给报表标出暂估和已结算两种状态，明确多久后关闭窗口、关闭后如何补记。<a href="https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/time/">Flink 关于事件时间与水位的说明</a>解释了乱序输入与等待时间的取舍。水位是处理进度的判断依据，无法证明某台离线设备再也没有旧数据。</p>
+<h2 id="同样的点击量为什么少发了这么多字节">同样的点击量，为什么少发了这么多字节？</h2>
+<p>设每秒 9,600 个事件，每个编码后 0.75 KiB，每个独立信封另有 0.5 KiB 固定开销。每个事件单发时，每秒要送出 12,000 KiB，约 98.3 Mbit/s。每 16 个装一包后，每秒 600 包，每包 12.5 KiB，总量降至约 61.4 Mbit/s。减少的是信封开销，每秒 9,600 次字段检查没有消失。</p>
+<p>稀疏流量下，为等满 16 个事件，首条可能等很久。实际组包器可以在数量、总字节或等待时限任一条件达到时发送。若整包重试，里面已经处理成功的事件仍可能再次出现。<a href="https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/formats/json-format.md">CloudEvents 的 JSON 批量格式</a>允许把多个事件装入数组，普通 JSON 事件实现不一定支持这种独立格式。核心规范中的 64 KB 互操作基线也不能替你确定所有中间件的单包上限。</p>
+<p>在实验室把业务事件连到自定义服务，选择事件转换，耗时变异系数设为零。用平稳流量等间隔发送 10 秒，单条大小填 0.75 KiB，信封开销填 0.5 KiB。假设一包有 0.1 毫秒固定成本，每条另用 0.1 毫秒。单发时入口每秒 9,600 包，服务平均耗时填 0.2 毫秒。第二轮把单个信封的事件数调到 16，入口速率改成每秒 600 包，服务耗时填 1.7 毫秒。</p>
+<p>两轮各有 96,000 条业务事件，却分别只有 96,000 和 6,000 次服务调用。核对链路传输量与服务总工作量。画布以信封驱动一次下游调用，不会拆包、保存事件标识或自动等待组包。若只调信封大小却没调入口速率，测到的其实是业务量扩大了 16 倍。</p>
+<h2 id="从计数器追问到可核对的证据">从计数器追问到可核对的证据</h2>
+<p><a href="https://www.hellointerview.com/learn/system-design/problem-breakdowns/ad-click-aggregator">Hello Interview 的广告点击聚合练习</a>讨论了跨窗口重复。<a href="https://leetcode.com/discuss/post/6975862/">一份候选人自述</a>还提到传感器分析与按时间分区，未经雇主核实。设备上报和广告点击都可能迟到，材料没有要求使用 CloudEvents。下面是由此延伸的自拟追问。</p>
+<p><strong>把去重记录保留一天，可以保证账目永远正确吗？</strong> 要先查常规重试、离线补传和人工回放各自允许的最长跨度。若允许回放上个月的数据，一天的热状态只能挡住近期重发。历史数据可按明确范围重新计算并替换旧结果，避免把旧事件再次累加进在线计数。</p>
+<p><strong>入口接收量与归档行数相等，就能验收吗？</strong> 让测试端发送 E7、E8，再故意重复 E7 并漏掉 E8。归档仍是两行。核对时按来源与标识比较集合，再查每个标识的出现次数，最后逐窗复算。漏记和重复可以刚好相抵，这也是只给出一个吞吐数字最容易漏掉的反例。</p>
+</div><section class="sd-next">
+<h2 id="practice">把取舍带回画布</h2>
+<p>用消息批次号去重，重新组批就会多算。用广告和用户去重，又可能吞掉同一用户确实发生的第二次点击。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=event"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
+<details><summary>同一个点击跨过整分钟边界才重投，两个统计窗口里各自都只有一条记录。每个窗口内部去重够不够？</summary><p>先按稳定的来源和事件标识处理重复，再按事件发生时间归窗。保留去重状态要覆盖允许的重放期，过期后另有对账办法。</p></details>
+<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
+<div class="sd-related">
+<a href="system-design-cases.html#v1-9"><small>卷一 · 09</small>网页抓取调度</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-crawler"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=crawler"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><div class="sd-related">
+<a href="system-design-cases.html#v1-10"><small>卷一 · 10</small>通知系统</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-notify"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=notify"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><div class="sd-related">
+<a href="system-design-cases.html#v2-5"><small>卷二 · 05</small>指标监控与告警</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-metrics"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=metrics"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
+<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#source"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>流量源</a>
+<a href="design-http.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>HTTP 创建请求超时了，再发一次会多出一张订单吗？</a></nav>
+</main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

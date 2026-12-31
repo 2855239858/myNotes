@@ -30,6 +30,55 @@
   });
   function product(n) {
     switch(n.type) {
+      case 'limiter':return {
+        algorithm:choice('放行算法','bucket',{bucket:'令牌桶',fixed:'固定秒窗'},'整组共享一份放行速率，模拟已协调的配额。真实的进程内桶不能自动跨机器共享。'),
+        burst:count('桶容量',150,10000000,'初始满桶，每个请求消耗 1 枚，按毫秒间隔连续补充。固定秒窗忽略此项。')
+      };
+      case 'ring':return {
+        routing:choice('分片算法','ring',{ring:'虚拟节点环',modulo:'按节点数取余'},'仅在「按权重选一路」下生效。按目标 ID 固定映射。取余模式下所有正权重节点等权。'),
+        tokens:count('每单位权重的虚拟节点',64,512,'每个正权重目标取权重乘本值并四舍五入，至少 1 个，最多 512 个。增大可改善区间不均，无法拆开单个热键。'),
+        skew:percent('额外热点流量',0,'这部分请求固定落到同一个键。其余均匀抽取 4,096 个示例键。下游失效时保留原归属，不自动复制数据。')
+      };
+      case 'snowflake':return {
+        bits:count('毫秒内序列位数',12,20,'每台每毫秒有 2 的该次方个序号。示例保留 41 位时间，同 10 位机器号共享其余 22 位。'),
+        batch:count('每次申请 ID 数',1,1048576,'同一批必须在一个节点、同一毫秒内分配。超额立即拒绝，可在上游排队。未产生真实 ID。')
+      };
+      case 'smtp':return {
+        domains:count('均匀受载的目的域',1,1000000,'假设收件人均匀分布。集中投递到一个域时请填 1。'),
+        perDomain:count('每实例每域并发',20,100000,'参考 Postfix 的 default_destination_concurrency_limit。实际还受退避与服务进程数影响。'),
+        replyMs:ms('等待下一跳应答',25,'每封占用连接，计入网络与远端接收处理。示例耗时请用实测替换。'),
+        setupMs:ms('建连与握手',30,'复用连接时把该成本均摊到多封邮件。'),
+        reuseMail:count('每连接邮件数',5,100000,'平均复用数。不同收件域之间无法任意复用连接。')
+      };
+      case 'postgis':return {
+        spatial:choice('候选筛选','gist',{gist:'GiST 包围盒',scan:'遍历所有位置'},'局部平面、均匀密度模型。先用正方形框选，再做精确距离判断。无需表达全部 SQL 查询计划。'),
+        points:count('位置总数',1000000,1000000000,'本实例可检索地点总量。'),
+        density:count('每平方公里地点数',100,1000000,'用城市热点区域的实际密度替换。'),
+        radius:number('搜索半径',1,'km',10000,'矩形粗筛面积约 4 × 半径²，候选数不超过位置总数。',.001),
+        distanceUs:number('每个候选核验',1,'μs',1000000,'输入本机测得的单次距离判断成本。基础耗时另计。'),
+        indexMB:mb('GiST 索引工作集',64,'索引模式才保留，填入驻留内存的部分。')
+      };
+      case 'osrm':return {
+        graphMB:mb('路网驻留内存',512,'按实际切片和预处理算法测量。此值仅为练习输入。'),
+        origins:count('出发点数',1,10000,'单条路线填 1 × 1。表查询按出发点数乘目的地数计算。'),
+        destinations:count('目的地数',1,10000,'矩阵中的每个结果按额外 8 B 暂存，响应序列化另计。'),
+        pairUs:number('每多一对地点',30,'μs',1000000,'首对包含在基础耗时，追加项按实测均摊。实际耗时还取决于路网与搜索范围。')
+      };
+      case 'prometheus':return {
+        series:count('活跃时间序列',100000,1000000000,'每个指标名与完整标签组合对应一条序列。用于估计已有数据，含历史已过期序列时另加磁盘。'),
+        seriesKB:formatKB('每序列实测内存',3,'示例预算，实测 Head 增量除以新增序列数。'),
+        interval:count('采集周期（秒）',15,86400,'用于推算全量采集速率和保留空间。模拟的实际入口流量由上游决定。'),
+        days:count('保留天数',15,3650,'未另设保留策略时常用 15 天。按每样本压缩后 2 B 估算数据块，WAL 和索引另加。'),
+        samples:count('每批样本数',100,1000000,'一次请求包含多少个样本。上游负载大小应覆盖整批。'),
+        sampleUs:number('每样本追加',1,'μs',1000000,'根据实测 CPU 时间填写，额外计入单批处理成本。')
+      };
+      case 'zset':return {
+        command:choice('有序集合命令','add',{add:'ZADD 更新一个分数',range:'ZRANGE 读取区间'},'单榜单的写入由一个主节点串行执行。多个实例表示独立分榜，不能直接合成全局名次。'),
+        members:count('每榜成员数',100000,1000000000,'用大集合的对数查找成本近似。小集合的紧凑编码和具体实现可能不同。'),
+        memberBytes:count('实测平均成员开销（B）',128,1048576,'用 MEMORY USAGE 增量除以新增成员数，包含索引和分配开销。'),
+        returned:count('读取名次数',10,1000000,'仅按排名读取时有效，最多取实际成员数。'),
+        stepUs:number('每次查找或返回开销',1,'μs',1000000,'示例将查找步数取为向上取整的 log₂(N+1)，读取再加返回成员数。按实测校准。')
+      };
       case 'http':return {
         reuse:choice('HTTP/1.1 连接','keep',{keep:'复用已建连接',fresh:'每次新建'},'重建时给每次调用增加下方握手延迟。'),
         handshake:ms('连接建立耗时',0,'填入 TCP、TLS 建连时延，0 代表尚未计入。'),
@@ -178,6 +227,8 @@
   function fields(n) {
     const app=L.familyOf(n)==='app';
     const base=product(n);
+    if(L.familyOf(n)==='stream')base.emit=choice('窗口输出','each',{each:'逐条转发',count:'按窗口计数'},
+      '计数时，每个实例在一个非空处理时间窗口只发一条汇总。下游成功才确认整组。窗口为 0 时仍逐条发。未重建事件时间、水位线或去重状态。');
     if(!L.isSource(n)&&!managed.has(n.type)) Object.assign(base,{
       rss:mb('额外常驻内存',app?45:n.type==='gateway'?500:0,app?'示例为实测 Node.js 进程 RSS 向上取整。用本服务实测常驻量覆盖。':n.type==='gateway'?'以 Kong 单 worker 的参考预算起步。按实际 worker 数和插件调高。':'实例的进程、系统库等额外常驻量，不重复计上面的缓存和堆。0 为未校准。'),
       cpuPct:percent('本地耗时中 CPU 占比',100,'未校准时按本地固定处理完全占用一个核的上界估算。磁盘传输和网络等待不占核。'),
@@ -250,13 +301,18 @@
     if(t.clients)slots=Math.min(slots,Math.floor(t.clients/(n.type==='lb'?2:1)));
     if(n.type==='service'&&t.pool&&hold)slots=Math.min(slots,t.pool);
     if(n.type==='memcached')slots=Math.min(slots,t.threads);
-    if(n.type==='redis')slots=1;
+    if(n.type==='smtp')slots=Math.min(slots,t.domains*t.perDomain);
+    if(['redis','zset','snowflake'].includes(n.type))slots=1;
     return Math.max(1,slots);
   }
   function staticMemory(n,t,limit) {
     const p=n.p;
     let reserved=t.rss||0;
     switch(n.type) {
+      case 'zset':reserved+=t.members*t.memberBytes/1048576;break;
+      case 'postgis':if(t.spatial==='gist')reserved+=t.indexMB;break;
+      case 'osrm':reserved+=t.graphMB;break;
+      case 'prometheus':reserved+=t.series*t.seriesKB/1024;break;
       case 'mysql': case 'postgres': reserved+=t.bufferMB;break;
       case 'mongo':reserved+=t.bufferMB||Math.max(256,(limit-1024)*.5); break;
       case 'objectdb':reserved+=t.bufferMB+t.resultMB;break;
@@ -276,12 +332,14 @@
   }
   function staticDisk(n,t) {
     let total=t.volume||0;
+    if(n.type==='prometheus')total+=t.series/t.interval*t.days*86400*2/1048576;
     if(n.type==='vector') total+=t.vectors*t.dims*(t.precision==='int8'?5:4)/1048576;
     if(n.p.rows&&n.type!=='sqlite'&&!managed.has(n.type))total+=n.p.rows*n.p.rowBytes/1048576;
     return total;
   }
   function workMB(n,t,op,kb) {
     let amount=((t.workKB||0)+(t.batchKB||0)+kb)/1024;
+    if(n.type==='osrm')amount+=t.origins*t.destinations*8/1048576;
     if(n.type==='postgres'&&op==='scan')amount+=Math.min(t.workMB,t.sortMB);
     if(n.type==='click')amount+=Math.min(n.p.rows,t.block)*n.p.rowBytes/1048576+t.aggregateMB;
     return amount;
@@ -291,7 +349,19 @@
     const spill=n.type==='postgres'&&op==='scan'?Math.max(0,t.sortMB-t.workMB):0;
     const wait=(write&&t.flush==='sync'?t.flushMs:0)+
       ((required(n,t,op)>1&&t.majority!=='one')||n.type==='kafka'&&t.acks==='all'&&t.voters>1?t.replicaMs||0:0);
-    return {wait,spill,io:spill*2*1000/(n.p.readMB||1)};
+    return {wait:wait+(n.type==='smtp'?t.replyMs+t.setupMs/t.reuseMail:0),spill,io:spill*2*1000/(n.p.readMB||1)};
+  }
+  function spatialChecks(t) {
+    return t.spatial==='scan'?t.points:Math.min(t.points,Math.ceil(4*t.radius**2*t.density));
+  }
+  function extraWork(n,t) {
+    switch(n.type){
+      case 'postgis':return spatialChecks(t)*t.distanceUs/1000;
+      case 'osrm':return (t.origins*t.destinations-1)*t.pairUs/1000;
+      case 'prometheus':return t.samples*t.sampleUs/1000;
+      case 'zset':return (Math.ceil(Math.log2(t.members+1))+(t.command==='range'?Math.min(t.returned,t.members):0))*t.stepUs/1000;
+      default:return 0;
+    }
   }
   function storageRatio(n,t) {
     return n.type==='minio'&&t.action==='put'?t.drives/(t.drives-t.parity):1;
@@ -318,6 +388,7 @@
       Math.ceil(Math.max(.001,op==='scan'?n.p.rows*t.itemKB:t.itemKB)/4)*(t.consistency==='strong'?1:.5);
   }
   function serviceLimit(n,t,kb) {
+    if(n.type==='snowflake')return n.p.copies>2**(22-t.bits)?0:n.p.copies*1000*Math.floor(2**t.bits/t.batch);
     if(n.type==='sqs'&&t.mode==='fifo')return 300;
     if(n.type==='pubsub'&&t.ordered&&kb)return t.ordered*1e6/(kb*1024);
     if(n.type==='s3'&&t.quota)return t.prefixes*t.quota;
@@ -344,6 +415,6 @@
     if(n.type==='pubsub'&&t.ordered)cap=Math.min(cap,t.ordered);
     return cap;
   }
-  Object.assign(L,{managed,fields,tune,validateTuning,tuningConflict,inputKB,inputDelay,hitRate,copiesFor,required,
+  Object.assign(L,{managed,fields,tune,validateTuning,tuningConflict,inputKB,inputDelay,hitRate,copiesFor,required,extraWork,spatialChecks,
     maxSlots,staticMemory,staticDisk,workMB,costExtra,storageRatio,opsFor,dynUnits,serviceLimit,fitsPayload,delivery});
 })();

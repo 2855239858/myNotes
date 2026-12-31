@@ -17,6 +17,14 @@
     notify: ['消息推送', 4, '送达回执'],
     rank: ['候选排序', 12, '排序结果'],
     encode: ['媒体转码', 250, '媒体分片'],
+    fetch: ['抓取与解析', 24, '去重后的网页'],
+    sync: ['校验文件版本', 3, '文件变更'],
+    reserve: ['条件预订', 5, '库存变更'],
+    ledger: ['复式记账校验', 5, '借贷分录'],
+    match: ['价格时间撮合', 0.5, '成交事件'],
+    dedup: ['按事件去重', 1, '唯一事件'],
+    location: ['可见性与时效检查', 2, '可见位置'],
+    alarm: ['评估告警规则', 2, '规则状态'],
     custom: ['自定义逻辑', 4, '处理结果']
   };
   const catalog = {};
@@ -29,9 +37,13 @@
   add('lb','edge','负载均衡','route','teal','按权重选择一个下游',{ms:0.25,lanes:16,policy:'split'},'load balancer Nginx HAProxy');
   add('gateway','edge','API 网关','shield','teal','鉴权、转发与入口限速',{ms:0.6,lanes:16,limit:8000},'gateway proxy');
   add('socket','edge','WebSocket','radio','teal','双向收发消息的长连接网关',{ms:0.45,lanes:12},'实时 chat');
+  add('limiter','edge','限流器','shield','teal','令牌桶或固定窗口，超额立即拒绝',{ms:0.15,lanes:2,limit:1000},'rate limiter token bucket 429');
+  add('ring','edge','一致性哈希','ring','teal','按键选择分片，观察热点与扩容迁移',{ms:0.12,lanes:2,policy:'split'},'分片 consistent hashing sharding 哈希环');
   add('service','app','自定义服务','code','violet','编排、查询或自定义业务',{job:'query',copies:2,lanes:10},'service software 业务 API 微服务');
   add('worker','app','后台 Worker','cpu','violet','消费消息，执行后台任务',{job:'convert',lanes:8},'consumer 异步 消费者');
   add('lambda','app','函数处理器','lambda','orange','事件处理 · 可部署为云函数',{job:'convert',lanes:1},'Lambda serverless 云函数');
+  add('snowflake','app','Snowflake 发号器','dots','violet','按时间、节点与序列分配唯一 ID',{ms:0.08,lanes:1,data:'唯一 ID'},'雪花 分布式 ID generator');
+  add('smtp','app','SMTP 投递','queue','violet','按目的域限制并发，等待下一跳接收',{ms:1,lanes:20,data:'邮件接收回执'},'mail Postfix 邮件 邮箱');
   add('redis','cache','Redis','redis','coral','命中直接返回，未命中回源',{ms:0.15,lanes:4,hit:80},'key value KV');
   add('memcached','cache','Memcached','layers','teal','内存键值缓存',{ms:0.15,lanes:4,hit:75});
   add('cdn','cache','CDN','cloud','blue','边缘命中与分层回源',{ms:1,lanes:64,hit:90},'CloudFront Cloudflare');
@@ -55,6 +67,10 @@
   add('elastic','search','Elasticsearch','search','orange','倒排索引检索',{ms:8,lanes:16,units:1,data:'候选集'},'ES 文本 search');
   add('vector','search','向量检索','dots','violet','向量近邻查询',{ms:12,lanes:12,units:1,data:'近邻结果'},'Qdrant vector');
   add('click','search','ClickHouse','bars','orange','分析查询 · 投影行与列',{ms:2,lanes:10,rows:100000,rowBytes:32,readMB:1024,data:'分析结果'},'OLAP 列存');
+  add('postgis','search','PostGIS','postgres','blue','空间索引粗筛后核验距离',{ms:0.7,lanes:8,data:'半径内的地点'},'地理位置 geography PostgreSQL GiST 周边');
+  add('osrm','search','OSRM 路由引擎','route','teal','路网最短路与时间矩阵',{ms:3,lanes:8,data:'路线与预计耗时'},'导航 地图 ETA route');
+  add('prometheus','search','Prometheus','pulse','orange','时序样本写入与标签基数',{ms:0.35,lanes:6,data:'采样记录'},'监控 告警 指标 metrics time series');
+  add('zset','search','Redis 有序集合','redis','coral','写入分数或读取排名区间',{ms:0.12,lanes:1,data:'榜单位置'},'排行榜 zset ZADD ZRANGE sorted set');
   const policies = {parallel:'并行调用全部',split:'按权重选一路',serial:'依次调用全部'};
   const modes = {steady:'平稳',spike:'突发',ramp:'爬坡',wave:'周期',trace:'自定义'};
   const faults = {off:'无故障',all:'全部停机',one:'一台停机',slow:'处理变慢'};
@@ -65,7 +81,8 @@
     if (family==='source') return {...settings,policy:'parallel'};
     const p = {copies:1,lanes:8,ms:1,cv:35,queue:1000,policy:'parallel',data:'',kb:0,error:0,
       fault:'off',at:12,down:5,slow:5};
-    if (family==='app') Object.assign(p,{hold:false,ms:jobs[settings.job][1],data:jobs[settings.job][2]});
+    if (family==='app') p.hold=false;
+    if (settings.job) Object.assign(p,{ms:jobs[settings.job][1],data:jobs[settings.job][2]});
     if (family==='edge') p.limit=0;
     if (family==='db') Object.assign(p,{hot:0,scanMs:0,data:'查询结果'});
     if (family==='broker') Object.assign(p,{buffer:20000,retries:2,backoff:200,cv:20,early:false,data:'队列消息'});
@@ -100,6 +117,8 @@
     } else if(kind==='broker')added+=L.costExtra(n,t,'publish').wait;
     else if(n.type==='gateway')ms+=t.authMs;
     else if (p.units) ms*=p.units;
+    ms+=L.extraWork(n,t);
+    if(n.type==='smtp')added+=L.costExtra(n,t,'read').wait;
     return {ms:ms+added,io,lock,cpu:Math.max(0,ms-io)};
   }
   const pass=(n,t,kb=1)=>familyOf(n)==='cache'?1-globalThis.DesignLab.hitRate(n,t||globalThis.DesignLab.tune(n),kb)/100:familyOf(n)==='stream'?n.p.keep/100:1;
@@ -226,9 +245,76 @@
     if (detached.length) add('detached','没有输入路径的组件为 '+detached.map(n=>n.name).join('、')+'。请连接或删除。',detached);
     return issues;
   }
+  // Deterministic synthetic sharding keys, unrelated to client request IDs.
+  // Keep the same key universe when users add a new target. No ring rebuild
+  // on a temporary failure; managing ownership requires a separate protocol.
+  function bucketHash(s){
+    let v=2166136261;
+    for(let i=0;i<s.length;i++)v=Math.imul(v^s.charCodeAt(i),16777619);
+    v=Math.imul(v^(v>>>16),0x7feb352d);
+    v=Math.imul(v^(v>>>15),0x846ca68b);
+    return (v^(v>>>16))>>>0;
+  }
+  const sampleKeys=Array.from({length:4096},(_,i)=>bucketHash('example-key-'+i));
+  function distribution(edges,t) {
+    const targets=edges.filter(e=>e.weight>0);
+    const shares=new Map(),tokens=[],owners=[];
+    if(!targets.length)return {shares,owners};
+    if(t.routing==='ring'){
+      for(const e of targets){
+        const size=Math.max(1,Math.min(512,Math.round(e.weight*t.tokens)));
+        for(let i=0;i<size;i++)tokens.push({hash:bucketHash(e.to+'#'+i),to:e.to});
+      }
+      tokens.sort((a,b)=>a.hash-b.hash);
+    }
+    for(const key of sampleKeys){
+      let lo=0,hi=tokens.length;
+      while(lo<hi){
+        const mid=(lo+hi)>>>1;
+        if(tokens[mid].hash<key)lo=mid+1;
+        else hi=mid;
+      }
+      const target=tokens.length?tokens[lo%tokens.length]:targets[key%targets.length];
+      const fraction=(1-t.skew/100)/sampleKeys.length+(owners.length?0:t.skew/100);
+      owners.push(target.to);
+      shares.set(target.to,(shares.get(target.to)||0)+fraction);
+    }
+    return {shares,owners};
+  }
+  function expansion(edges,t){
+    const current=distribution(edges,t);
+    const next=distribution([...edges,{to:'_added',weight:1}],t);
+    const moved=current.owners.filter((v,i)=>v!==next.owners[i]).length;
+    return {shares:current.shares,after:next.shares,moved,keys:current.owners.length};
+  }
   // Propagate visits and expected message bytes. This computes the sustainable
   // rate bound for the source mix, not a percentile or an SLO guarantee.
   function analyze(d,payloadFloor) {
+    if(!d.nodes.some(n=>n.p.windowMs>0&&n.tune?.emit==='count'))return project(d,payloadFloor);
+    // Window output saturates. Prices and hardware demand use the offered
+    // peak mix. Evaluate the bound again near its own rate, otherwise a
+    // sparse initial workload falsely caps the whole pipeline at sink RPS.
+    const base=d.nodes.filter(isSource).reduce((v,n)=>v+n.p.rps,0);
+    const peak=Math.max(1,...Array.from({length:d.flow.seconds},(_,i)=>rateAt(d.flow,i,base)));
+    const a=project(d,payloadFloor,peak);
+    if(!a.bottleneck||!a.bottleneck.cap)return a;
+    const rows=rate=>project(d,payloadFloor,Math.max(1e-9,rate)).bounds;
+    let high=rows(1e12)[0].cap,low=0;
+    if(!high||!Number.isFinite(high))return a;
+    let result=rows(high);
+    if(result[0].cap+1e-9<high){
+      for(let i=0;i<44;i++){
+        const mid=(high+low)/2;
+        const test=rows(mid);
+        if(test[0].cap<mid)high=mid;
+        else low=mid;
+      }
+      result=rows(high);
+    }
+    a.bounds=result;a.bottleneck=result[0];a.windowed=true;
+    return a;
+  }
+  function project(d,payloadFloor,rate) {
     const L=globalThis.DesignLab;
     const {order,out,roots,map}=graph(d);
     const base=roots.reduce((v,n)=>v+n.p.rps,0);
@@ -245,11 +331,14 @@
       Object.assign(s,cost(n,s.kb,t));
       s.pass=pass(n,t,s.kb);
       const total=edges.reduce((v,e)=>v+e.weight,0);
+      const forwarded=rate&&t.emit==='count'&&n.p.windowMs?
+        Math.min(s.ratio*s.pass,n.p.copies*1000/n.p.windowMs/rate):s.ratio*s.pass;
+      const ring=n.type==='ring'&&n.p.policy==='split'&&total?L.distribution(edges,t):null;
       for(const e of edges) {
         const fixed=e.kb||(isSource(n)?s.kb:n.p.kb);
         let kb=fixed||s.kb;
-        const share=n.p.policy==='split'?(total?e.weight/total:0):1;
-        const ratio=s.ratio*s.pass*share*e.calls;
+        const share=ring?ring.shares.get(e.to)||0:n.p.policy==='split'?(total?e.weight/total:0):1;
+        const ratio=forwarded*share*e.calls;
         if(mixes&&ratio){
           const min=payloadFloor.get(e.id)||0,dest=mixes.get(e.to);
           const input=fixed?[[fixed,s.ratio]]:mixes.get(n.id);
@@ -325,6 +414,7 @@
   };
   function example(key='shop') {
     if (!own(examples,key)) key='shop';
+    if(key.startsWith('study-'))return globalThis.DesignLab.interviewDesign(key.slice(6),true);
     const d={format:'myNotes-system-design',version:1,name:examples[key][0],flow:profile(),nodes:[],edges:[]};
     const node=(type,x,y=0,name='',opts={})=>{
       const n=makeNode('n'+(d.nodes.length+1),type,Math.round(x*236),Math.round(y*188),name,opts);
@@ -402,7 +492,7 @@
   }
   globalThis.DesignLab={groups,catalog,jobs,policies,modes,faults,limits,keys,ranges,profile,defaults,makeNode,makeEdge,
     familyOf,isSource,isBroker,dispatchSlots,scanIO,pointMs,scanTime,transfer,cost,pass,outName,serial,
-    rateAt,own,assert,validate,graph,preflight,analyze,examples,example};
+    rateAt,own,assert,validate,graph,preflight,analyze,examples,example,distribution,expansion};
 })();
 
 /* Technology-specific decisions, resource parameters and validation.
@@ -437,6 +527,55 @@
   });
   function product(n) {
     switch(n.type) {
+      case 'limiter':return {
+        algorithm:choice('放行算法','bucket',{bucket:'令牌桶',fixed:'固定秒窗'},'整组共享一份放行速率，模拟已协调的配额。真实的进程内桶不能自动跨机器共享。'),
+        burst:count('桶容量',150,10000000,'初始满桶，每个请求消耗 1 枚，按毫秒间隔连续补充。固定秒窗忽略此项。')
+      };
+      case 'ring':return {
+        routing:choice('分片算法','ring',{ring:'虚拟节点环',modulo:'按节点数取余'},'仅在「按权重选一路」下生效。按目标 ID 固定映射。取余模式下所有正权重节点等权。'),
+        tokens:count('每单位权重的虚拟节点',64,512,'每个正权重目标取权重乘本值并四舍五入，至少 1 个，最多 512 个。增大可改善区间不均，无法拆开单个热键。'),
+        skew:percent('额外热点流量',0,'这部分请求固定落到同一个键。其余均匀抽取 4,096 个示例键。下游失效时保留原归属，不自动复制数据。')
+      };
+      case 'snowflake':return {
+        bits:count('毫秒内序列位数',12,20,'每台每毫秒有 2 的该次方个序号。示例保留 41 位时间，同 10 位机器号共享其余 22 位。'),
+        batch:count('每次申请 ID 数',1,1048576,'同一批必须在一个节点、同一毫秒内分配。超额立即拒绝，可在上游排队。未产生真实 ID。')
+      };
+      case 'smtp':return {
+        domains:count('均匀受载的目的域',1,1000000,'假设收件人均匀分布。集中投递到一个域时请填 1。'),
+        perDomain:count('每实例每域并发',20,100000,'参考 Postfix 的 default_destination_concurrency_limit。实际还受退避与服务进程数影响。'),
+        replyMs:ms('等待下一跳应答',25,'每封占用连接，计入网络与远端接收处理。示例耗时请用实测替换。'),
+        setupMs:ms('建连与握手',30,'复用连接时把该成本均摊到多封邮件。'),
+        reuseMail:count('每连接邮件数',5,100000,'平均复用数。不同收件域之间无法任意复用连接。')
+      };
+      case 'postgis':return {
+        spatial:choice('候选筛选','gist',{gist:'GiST 包围盒',scan:'遍历所有位置'},'局部平面、均匀密度模型。先用正方形框选，再做精确距离判断。无需表达全部 SQL 查询计划。'),
+        points:count('位置总数',1000000,1000000000,'本实例可检索地点总量。'),
+        density:count('每平方公里地点数',100,1000000,'用城市热点区域的实际密度替换。'),
+        radius:number('搜索半径',1,'km',10000,'矩形粗筛面积约 4 × 半径²，候选数不超过位置总数。',.001),
+        distanceUs:number('每个候选核验',1,'μs',1000000,'输入本机测得的单次距离判断成本。基础耗时另计。'),
+        indexMB:mb('GiST 索引工作集',64,'索引模式才保留，填入驻留内存的部分。')
+      };
+      case 'osrm':return {
+        graphMB:mb('路网驻留内存',512,'按实际切片和预处理算法测量。此值仅为练习输入。'),
+        origins:count('出发点数',1,10000,'单条路线填 1 × 1。表查询按出发点数乘目的地数计算。'),
+        destinations:count('目的地数',1,10000,'矩阵中的每个结果按额外 8 B 暂存，响应序列化另计。'),
+        pairUs:number('每多一对地点',30,'μs',1000000,'首对包含在基础耗时，追加项按实测均摊。实际耗时还取决于路网与搜索范围。')
+      };
+      case 'prometheus':return {
+        series:count('活跃时间序列',100000,1000000000,'每个指标名与完整标签组合对应一条序列。用于估计已有数据，含历史已过期序列时另加磁盘。'),
+        seriesKB:formatKB('每序列实测内存',3,'示例预算，实测 Head 增量除以新增序列数。'),
+        interval:count('采集周期（秒）',15,86400,'用于推算全量采集速率和保留空间。模拟的实际入口流量由上游决定。'),
+        days:count('保留天数',15,3650,'未另设保留策略时常用 15 天。按每样本压缩后 2 B 估算数据块，WAL 和索引另加。'),
+        samples:count('每批样本数',100,1000000,'一次请求包含多少个样本。上游负载大小应覆盖整批。'),
+        sampleUs:number('每样本追加',1,'μs',1000000,'根据实测 CPU 时间填写，额外计入单批处理成本。')
+      };
+      case 'zset':return {
+        command:choice('有序集合命令','add',{add:'ZADD 更新一个分数',range:'ZRANGE 读取区间'},'单榜单的写入由一个主节点串行执行。多个实例表示独立分榜，不能直接合成全局名次。'),
+        members:count('每榜成员数',100000,1000000000,'用大集合的对数查找成本近似。小集合的紧凑编码和具体实现可能不同。'),
+        memberBytes:count('实测平均成员开销（B）',128,1048576,'用 MEMORY USAGE 增量除以新增成员数，包含索引和分配开销。'),
+        returned:count('读取名次数',10,1000000,'仅按排名读取时有效，最多取实际成员数。'),
+        stepUs:number('每次查找或返回开销',1,'μs',1000000,'示例将查找步数取为向上取整的 log₂(N+1)，读取再加返回成员数。按实测校准。')
+      };
       case 'http':return {
         reuse:choice('HTTP/1.1 连接','keep',{keep:'复用已建连接',fresh:'每次新建'},'重建时给每次调用增加下方握手延迟。'),
         handshake:ms('连接建立耗时',0,'填入 TCP、TLS 建连时延，0 代表尚未计入。'),
@@ -585,6 +724,8 @@
   function fields(n) {
     const app=L.familyOf(n)==='app';
     const base=product(n);
+    if(L.familyOf(n)==='stream')base.emit=choice('窗口输出','each',{each:'逐条转发',count:'按窗口计数'},
+      '计数时，每个实例在一个非空处理时间窗口只发一条汇总。下游成功才确认整组。窗口为 0 时仍逐条发。未重建事件时间、水位线或去重状态。');
     if(!L.isSource(n)&&!managed.has(n.type)) Object.assign(base,{
       rss:mb('额外常驻内存',app?45:n.type==='gateway'?500:0,app?'示例为实测 Node.js 进程 RSS 向上取整。用本服务实测常驻量覆盖。':n.type==='gateway'?'以 Kong 单 worker 的参考预算起步。按实际 worker 数和插件调高。':'实例的进程、系统库等额外常驻量，不重复计上面的缓存和堆。0 为未校准。'),
       cpuPct:percent('本地耗时中 CPU 占比',100,'未校准时按本地固定处理完全占用一个核的上界估算。磁盘传输和网络等待不占核。'),
@@ -657,13 +798,18 @@
     if(t.clients)slots=Math.min(slots,Math.floor(t.clients/(n.type==='lb'?2:1)));
     if(n.type==='service'&&t.pool&&hold)slots=Math.min(slots,t.pool);
     if(n.type==='memcached')slots=Math.min(slots,t.threads);
-    if(n.type==='redis')slots=1;
+    if(n.type==='smtp')slots=Math.min(slots,t.domains*t.perDomain);
+    if(['redis','zset','snowflake'].includes(n.type))slots=1;
     return Math.max(1,slots);
   }
   function staticMemory(n,t,limit) {
     const p=n.p;
     let reserved=t.rss||0;
     switch(n.type) {
+      case 'zset':reserved+=t.members*t.memberBytes/1048576;break;
+      case 'postgis':if(t.spatial==='gist')reserved+=t.indexMB;break;
+      case 'osrm':reserved+=t.graphMB;break;
+      case 'prometheus':reserved+=t.series*t.seriesKB/1024;break;
       case 'mysql': case 'postgres': reserved+=t.bufferMB;break;
       case 'mongo':reserved+=t.bufferMB||Math.max(256,(limit-1024)*.5); break;
       case 'objectdb':reserved+=t.bufferMB+t.resultMB;break;
@@ -683,12 +829,14 @@
   }
   function staticDisk(n,t) {
     let total=t.volume||0;
+    if(n.type==='prometheus')total+=t.series/t.interval*t.days*86400*2/1048576;
     if(n.type==='vector') total+=t.vectors*t.dims*(t.precision==='int8'?5:4)/1048576;
     if(n.p.rows&&n.type!=='sqlite'&&!managed.has(n.type))total+=n.p.rows*n.p.rowBytes/1048576;
     return total;
   }
   function workMB(n,t,op,kb) {
     let amount=((t.workKB||0)+(t.batchKB||0)+kb)/1024;
+    if(n.type==='osrm')amount+=t.origins*t.destinations*8/1048576;
     if(n.type==='postgres'&&op==='scan')amount+=Math.min(t.workMB,t.sortMB);
     if(n.type==='click')amount+=Math.min(n.p.rows,t.block)*n.p.rowBytes/1048576+t.aggregateMB;
     return amount;
@@ -698,7 +846,19 @@
     const spill=n.type==='postgres'&&op==='scan'?Math.max(0,t.sortMB-t.workMB):0;
     const wait=(write&&t.flush==='sync'?t.flushMs:0)+
       ((required(n,t,op)>1&&t.majority!=='one')||n.type==='kafka'&&t.acks==='all'&&t.voters>1?t.replicaMs||0:0);
-    return {wait,spill,io:spill*2*1000/(n.p.readMB||1)};
+    return {wait:wait+(n.type==='smtp'?t.replyMs+t.setupMs/t.reuseMail:0),spill,io:spill*2*1000/(n.p.readMB||1)};
+  }
+  function spatialChecks(t) {
+    return t.spatial==='scan'?t.points:Math.min(t.points,Math.ceil(4*t.radius**2*t.density));
+  }
+  function extraWork(n,t) {
+    switch(n.type){
+      case 'postgis':return spatialChecks(t)*t.distanceUs/1000;
+      case 'osrm':return (t.origins*t.destinations-1)*t.pairUs/1000;
+      case 'prometheus':return t.samples*t.sampleUs/1000;
+      case 'zset':return (Math.ceil(Math.log2(t.members+1))+(t.command==='range'?Math.min(t.returned,t.members):0))*t.stepUs/1000;
+      default:return 0;
+    }
   }
   function storageRatio(n,t) {
     return n.type==='minio'&&t.action==='put'?t.drives/(t.drives-t.parity):1;
@@ -725,6 +885,7 @@
       Math.ceil(Math.max(.001,op==='scan'?n.p.rows*t.itemKB:t.itemKB)/4)*(t.consistency==='strong'?1:.5);
   }
   function serviceLimit(n,t,kb) {
+    if(n.type==='snowflake')return n.p.copies>2**(22-t.bits)?0:n.p.copies*1000*Math.floor(2**t.bits/t.batch);
     if(n.type==='sqs'&&t.mode==='fifo')return 300;
     if(n.type==='pubsub'&&t.ordered&&kb)return t.ordered*1e6/(kb*1024);
     if(n.type==='s3'&&t.quota)return t.prefixes*t.quota;
@@ -751,7 +912,7 @@
     if(n.type==='pubsub'&&t.ordered)cap=Math.min(cap,t.ordered);
     return cap;
   }
-  Object.assign(L,{managed,fields,tune,validateTuning,tuningConflict,inputKB,inputDelay,hitRate,copiesFor,required,
+  Object.assign(L,{managed,fields,tune,validateTuning,tuningConflict,inputKB,inputDelay,hitRate,copiesFor,required,extraWork,spatialChecks,
     maxSlots,staticMemory,staticDisk,workMB,costExtra,storageRatio,opsFor,dynUnits,serviceLimit,fitsPayload,delivery});
 })();
 
@@ -845,6 +1006,9 @@
     if(L.isSource(n))return '外部流量源无需部署。';
     if(L.managed.has(n.type))return '该产品由供应商托管。请调整服务配额或改用可自行部署的实现。';
     if(h.kind==='server')return '';
+    if(n.type==='snowflake')return '本实验需要固定节点编号。动态平台的编号租约或围栏机制须另行设计。';
+    if(n.type==='smtp')return '本实验按固定服务器上的邮件中继建模，含连接复用和每域并发。';
+    if(n.type==='limiter')return '本实验按一组共享配额建模。动态扩缩需要额外协调配额。';
     if(h.kind==='keda')return L.familyOf(n)==='app'?'':'KEDA 示例仅接收队列下游的应用处理器。';
     if(h.kind==='hpa'&&L.familyOf(n)==='edge')return '';
     return L.familyOf(n)==='app'?'':'此模板仅部署无状态处理器。持久化存储请使用独立主机或托管产品。';
@@ -1296,7 +1460,7 @@
       if(preferred!=null&&s.instances[preferred]?.up)return preferred;
       const length=s.instances.length;
       if(length===1)return 0;
-      if(s.cfg.type==='private'){
+      if(s.cfg.type==='private'&&s.n.type!=='snowflake'){
         let best=-1;
         for(let i=0;i<length;i++)if(s.instances[i].up&&(best<0||s.instances[i].used<s.instances[best].used))best=i;
         return Math.max(0,best);
@@ -1388,11 +1552,20 @@
       if(s.budgetAt!==sec){s.budgetAt=sec;s.usedRead=s.usedWrite=s.quota=s.byteQuota=0;}
       if(s.cfg.type==='lambda'&&s.quota>=h.max*10)return 'quota';
       if(s.n.type==='pubsub'&&s.t.ordered&&(s.byteQuota+kb)*1024>s.t.ordered*1e6)return 'quota';
-      if(!['pubsub','dynamo'].includes(s.n.type)&&s.quota>=s.clientLimit)return 'quota';
+      // Snowflake's budget resets every millisecond per live node. Requests
+      // rejected there must not consume a second, whole-second allowance.
+      if(s.n.type==='snowflake'&&s.clientLimit===0)return 'quota';
+      if(!['pubsub','dynamo','snowflake'].includes(s.n.type)&&s.quota>=s.clientLimit)return 'quota';
       s.quota++;s.byteQuota+=kb;
       return '';
     }
     function policy(s,job) {
+      if(s.n.type==='snowflake'){
+        const r=s.instances[job.replica],ms=Math.floor(time());
+        if(r.tick!==ms){r.tick=ms;r.sequence=0;}
+        if(r.sequence+s.t.batch>2**s.t.bits)return 'quota';
+        r.sequence+=s.t.batch;
+      }
       const {n,t}=s,op=job.op;
       if(n.type==='dynamo'){
         const sec=Math.floor(time()/1000);
@@ -2156,7 +2329,7 @@
     // Reuse the workload even if its values happened to match the old preset.
     // Keep deliberate overrides on common controls. Technology-specific defaults
     // (e.g. SQLite's measured timings and Kafka partitions) belong to the target.
-    const workload=['rps','kb','policy','job','data','write','scan','rows','rowBytes','early','hold','keep','fault','at','down','slow','error'];
+    const workload=['rps','kb','policy','job','data','write','scan','rows','rowBytes','early','hold','keep','windowMs','fault','at','down','slow','error'];
     for(const key of Object.keys(base))if(key in was&&(old.p[key]!==was[key]||workload.includes(key)))base[key]=old.p[key];
     if(base.job&&base.job!=='custom'&&old.p.ms===L.jobs[old.p.job]?.[1])base.ms=L.jobs[base.job][1];
     if(type==='sqlite'&&old.type!=='sqlite'&&!old.p.scanMs&&base.rows!==100000)base.scanMs=0;
@@ -2165,7 +2338,7 @@
     if(old.on?.length&&old.on.every(h=>!L.hostReason(node,d.hosts.find(v=>v.id===h))))node.on=old.on.slice();
     const next=L.fields(node);
     for(const [k,v] of Object.entries(old.tune||{})){
-      if(next[k]&&(common.includes(k)||['activeMB','dataset','quota','flush','flushMs','action'].includes(k))&&
+      if(next[k]&&(common.includes(k)||['activeMB','dataset','quota','flush','flushMs','action','emit'].includes(k))&&
         (!next[k].options||L.own(next[k].options,v))) (node.tune??={})[k]=v;
     }
     d.nodes[d.nodes.indexOf(old)]=node;
@@ -2233,7 +2406,12 @@
         const relevant=r.resources.hosts.filter(m=>m.members.some(v=>v.id===slot));
         const notices=report.issues.filter(v=>v.level!=='info'&&
           (v.id===slot||v.host&&relevant.some(m=>m.id===v.host)));
+        const outgoing=d.edges.filter(e=>e.from===slot);
         Object.assign(row,{sent:r.sent,throughput:r.throughput,p95:r.p95,loss:r.loss,deadline:r.deadline,timely:pct(r.timely,r.sent),
+          scores:report.scores,ok:r.ok,hits:s.hits,filtered:s.filtered,summaries:s.summaries,
+          forwarded:outgoing.length?outgoing.reduce((sum,e)=>sum+r.links[e.id].count,0):null,
+          published:s.published,acked:s.acked,retried:s.retried,exhausted:s.exhausted,
+          scans:s.scans,writes:s.writes,reads:s.reads,
           arrived:s.arrived,dropped:s.dropped,background:r.background.loss,peakBuffer:s.peakBuffer,mem:w.maxMemory,
           peak:w.peakOnline,hosts:w.peakHosts,physical:report.physical,
           cpuMs:w.cpuMs,cpuWait:w.cpuWait,diskMiB:w.diskMiB,ioWait:w.ioWait,
@@ -2275,7 +2453,7 @@
       L.assert(Number.isFinite(v)&&v>=0,'测量值需要是非负数。');
     if(localMs!=null){
       L.assert(L.familyOf(n)==='app','请用组件设置中的各操作均值表示当前工作负载。');
-      n.p.ms=localMs;n.p.job='custom';
+      n.p.ms=localMs;if(n.p.job)n.p.job='custom';
     }
     const t=L.tune(n),updated={...n.tune};
     if(cpuSeconds!=null){
@@ -2322,6 +2500,14 @@
       else if(c.dynamic)services++;
       else fixed+=c.max;
       const state=a.stat.get(id);
+      if(n.type==='snowflake'&&p.copies>2**(22-t.bits))
+        alert('idSpace','节点编号不够用','时间占 41 位，序列占 '+t.bits+' 位，机器号只剩 '+(22-t.bits)+' 位。先缩小序列或减少实例，否则停发。','bad');
+      if(n.type==='snowflake'&&t.batch>2**t.bits)
+        alert('idBatch','整批无法在同一毫秒内分配','每毫秒每实例最多 '+2**t.bits+' 个编号，请拆分批次或调整序列位数。','bad');
+      if(n.type==='ring'&&(p.policy!=='split'||d.edges.filter(e=>e.from===id&&e.weight>0).length<2))
+        alert('shards','尚未形成按键分片','连接两个以上正权重目标，并在输出中选择「按权重选一路」。并行或依次调用会绕过分片算法。');
+      if(n.type==='zset'&&p.copies>1)
+        alert('boards','多份实例按独立榜单计量','单个热榜仍由一个主节点更新。分榜需要归并才能得到全局顺序。','info');
       if(!c.managed&&c.slots.length&&c.slots.every(v=>!v.ram))
         alert('rss','尚未计入进程常驻内存','当前只计活动工作集等已设置的开销。在实例资源预算里填入实测值，再判断能否安全混部。','info');
       if(!c.dynamic&&!c.managed&&c.count<c.initial)
@@ -2491,7 +2677,7 @@
     mysql:'bufferMB',postgres:'bufferMB',mongo:'bufferMB',objectdb:'bufferMB resultMB',
     sqlite:'rows rowBytes pageMB',cassandra:'heap',socket:'idle socketKB',lambda:'initMB',kafka:'heap',
     flink:'taskMB stateMB',spark:'heap cacheMB',rabbit:'walMB',elastic:'heap',vector:'vectors dims graphM',
-    redis:'dataset quota',memcached:'dataset quota'
+    redis:'dataset quota',memcached:'dataset quota',zset:'members memberBytes',postgis:'spatial indexMB',osrm:'graphMB',prometheus:'series seriesKB'
   };
   function diagnose(d,a,r) {
     const report=L.inspect(d,a,r),{g}=report;
@@ -2570,7 +2756,7 @@
         const node=lookup.get(owner),cfg=nodes.get(owner);
         if(!node)return;
         for(const key of keys.split(' ')){
-          if(!key||key==='copies'&&cfg.dynamic||key==='lanes'&&(cfg.type==='lambda'||node.type==='redis')||
+          if(!key||key==='copies'&&cfg.dynamic||key==='lanes'&&(cfg.type==='lambda'||['redis','snowflake','zset'].includes(node.type))||
             key==='rowBytes'&&node.type==='dynamo'||key==='hot'&&node.type==='sqlite')continue;
           if(key==='type'&&!cfg.source)target('part',owner,key);
           else if(L.own(cfg.t,key))target('tune',owner,key);
@@ -2601,7 +2787,8 @@
       }
       function processing(owner){
         const node=lookup.get(owner),params=node.p;
-        if(L.familyOf(node)!=='db')return part('ms',owner);
+        if(L.familyOf(node)!=='db')return part(({osrm:'ms origins destinations pairUs',postgis:'ms spatial radius density distanceUs',
+          smtp:'ms perDomain domains replyMs setupMs reuseMail',prometheus:'ms samples sampleUs',zset:'ms command members returned stepUs'})[node.type]||'ms',owner);
         if(params.write)part('writeMs',owner);
         if(params.write+params.scan<100||params.scan&&!params.scanMs)part('ms',owner);
         if(params.scan&&params.scanMs)part('scanMs',owner);
@@ -2713,7 +2900,7 @@
       }
       function quota(){
         if(c.type==='lambda')env('max');
-        else part(({dynamo:'keys itemKB consistency',sqs:'mode',pubsub:'ordered',cdn:'rate',s3:'quota prefixes'})[n.type]||'clients');
+        else part(({snowflake:'bits batch copies',dynamo:'keys itemKB consistency',sqs:'mode',pubsub:'ordered',cdn:'rate',s3:'quota prefixes'})[n.type]||'clients');
       }
       function payload(){
         const size=a.stat.get(id).kb;
@@ -2864,7 +3051,10 @@
         case 'fault.down':case 'fault.host':case 'fault.crash':
           outage(id);if(!targets.length)location();break;
         case 'fault.error':part('error');break;
-        case 'fault.limit':part('limit');v.evidence='每秒放行 '+fmt(p.limit)+' 次';break;
+        case 'shards':part('policy routing');break;
+        case 'idSpace':part('bits copies');break;
+        case 'idBatch':part('bits batch');break;
+        case 'fault.limit':part(t.algorithm==='bucket'?'limit burst':'limit');v.evidence='每秒放行 '+fmt(p.limit)+' 次'+(t.algorithm==='bucket'?'，桶容量 '+fmt(t.burst):'');break;
         case 'fault.quota':quota();break;
         case 'quorum':case 'fault.quorum':
           part('voters minISR queueType copies readCL writeCL');location();break;
@@ -3056,14 +3246,15 @@
       clicks:['原始明细日增量','每次点击归档一份明细。按全天平均流量估算，忽略压缩、副本和索引，每天新增多少 GiB？',
         'GiB/天',q.users*q.each*q.kb/1048576,`${q.users} × ${q.each} × ${q.kb} ÷ 1,024²`,'用全天输入总量估算存储。高峰速率更适合计算瞬时写入能力。']
     };
-    const [title,prompt,unit,value,formula,why]=jobs[id];
+    const [title,prompt,unit,value,formula,why]=q.sizing||jobs[id];
     const raw=Number(input),entered=Number.isFinite(raw)&&raw>0?raw:null;
-    const exact=id==='image'||id==='payment';
+    const exact=id==='image'||id==='payment'||!!q.exact;
     const pass=entered!=null&&(exact?entered===value:Math.abs(entered-value)<=value*.05+1e-10);
     return {title,prompt,unit,value,formula,why,entered,exact,pass};
   }
   function interviewDesign(id,reference=false){
     const q=interviews[id];L.assert(L.own(interviews,id),'未知练习题');
+    if(q.course)return L.courseDesign(id,reference);
     const d=L.example('empty');
     d.name=q.title;
     Object.assign(d.flow,{seconds:9,begin:2,length:3,factor:q.factor,drain:5});
@@ -3156,6 +3347,7 @@
     Object.assign(interviews[id],{primary,second,discussion});
   }
   function interviewAlternative(id){
+    if(interviews[id]?.course)return L.courseDesign(id,true,true);
     const d=interviewDesign(id,true);
     const get=key=>d.nodes.find(n=>n.id===key);
     const replace=(key,type,name,p)=>{
@@ -3202,7 +3394,611 @@
       {key:'shock',label:q.shock,rps:q.peak,seconds:9}
     ];
   }
-  Object.assign(L,{interviews,interviewDesign,interviewAlternative,estimateWorkload,sizingExercise,interviewStages});
+  Object.assign(L,{registerTask:task,interviews,interviewDesign,interviewAlternative,estimateWorkload,sizingExercise,interviewStages});
+})();
+
+/* Individual drills use synthetic workloads, not measurements from the books.
+ * The first ten IDs keep their progress keys. New drills start at number 11. */
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab;
+  const add=(id,title,level,topic,users,each,factor,kb,ms,delivery,cap,settings)=>
+    L.registerTask(id,title,level,topic,users,each,factor,kb,ms,delivery,cap,{course:true,...settings});
+  add('scale','百万用户的首页',1,'扩容与回源',1080000,16,5,1,50,0,85,{
+    input:'用户首页请求',output:'返回个人资料',shock:'热数据换代',hit:80,cold:10,
+    change:'命中率上限降到 10%。没有缓存时按全量回源测试。',
+    need:['负载均衡后由「查询与组装」服务处理。至少两台独立常驻主机或托管实例。移除任一查询主机，仍被选中的路径要可用。','在服务后可加一层缓存。未命中时由持久库按键读取，写入与扫描均为 0%。'],
+    primary:'缓存热点',second:'全量回源',
+    choice:'把入口、无状态服务与资料库分开。缓存只挡住可复用的资料读取，过期时仍保留数据库容量。',
+    discussion:'拿掉缓存，同时增加读库并发，省去一致性维护和一跳等待。比较平时读量和工作集切换时的排队。',
+    watch:'按实际秒数折算数据库到达率。命中率从 80% 降到 10% 时，回源压力约为原来的 4.5 倍。',
+    sizing:['突发回源','峰值 1,000 RPS 下只有 10% 命中，资料库每秒约接到几次读取？','次/s',900,'1,000 × (1 − 10%)','压力应按未命中量估算，仍要留意不同节点同时过期。'],
+    ref:'Amazon · 缓存陷阱与策略',url:'https://aws.amazon.com/builders-library/caching-challenges-and-strategies/'});
+  add('throttle','保护限额接口',1,'令牌桶与过载',864000,10,4,1,65,0,68,{
+    input:'租户 API 请求',output:'返回受保护的查询',shock:'下游处理变慢',
+    change:'第 2 至 5 秒，查询时间翻倍。额外用每秒 2,000 次等间隔流量单测 1 秒准入。',
+    need:['第一个组件必须是唯一的限流器，整组每秒放行 500 次。可用固定秒窗，或容量 25 至 100 的令牌桶。','查询端执行「查询与组装」。额外准入探针须放行 500 至 600 次，其余在限流器拒绝。正常三种场景仍要满足成功率。'],
+    primary:'令牌桶',second:'固定秒窗',
+    choice:'用 60 个初始令牌吸收短突发。消耗速度超过补充速度后，限流发生在昂贵查询之前。',
+    discussion:'固定秒窗容易解释，单秒内的额度集中在秒末消耗时，下一秒开始能立即再花一整份。单秒探针检测不了跨界双突发。',
+    watch:'设想 0.99 秒和 1.01 秒分别收到一批请求。比较固定边界和连续补充的差异，再考虑重试退避。',
+    sizing:['满桶出发','令牌桶容量 60，每秒补 500 枚，开始时已满。持续有请求，100 ms 内可用令牌的理论上界是多少？','枚',110,'60 + 500 × 0.1','边界时刻是否收到最后一笔请求会影响实测。'],exact:true,
+    ref:'Envoy · 本地限流',url:'https://www.envoyproxy.io/docs/envoy/latest/configuration/http/http_filters/local_rate_limit_filter'});
+  add('partition','扩容时搬多少键',2,'一致性哈希',864000,12,5,1,55,0,95,{
+    input:'按商品键查询',output:'合成一份商品结果',shock:'单一热键',
+    change:'峰值总量不变，其中 40% 固定打到同一个热键。扩容检查另在无热点时增加权重为 1 的目标，测量样本键迁移率与最忙片占比。',
+    need:['用一个一致性哈希组件按键选一路，直接接至少两个等权为 1 的不同持久库，各自点查。每次只读其中一个库。','按键路由后再由给定的「查询与组装」服务返回。新增一片时迁移率须在均匀期望的 0.5 至 1.5 倍内，最忙片至多承担平均值两倍。'],
+    primary:'两个分片',second:'三个分片',
+    choice:'固定键集，经虚拟节点环选两个分片之一。均匀时先看每片请求数，切换热点后定位最忙分片。',
+    discussion:'多一片会降低均匀负载下的单片压力，单个热键仍不能摊薄。实际扩容要处理路由版本、复制和在途写入。',
+    watch:'选择路由节点查看新增一片会改变多少键的归属。迁移比例按键计，负载按请求计，两个比例未必相近。',
+    sizing:['理想搬迁量','原有三个等容量分片，加入同容量的第四片。分布均匀且只搬必须的键，1,200 万个键预计迁移多少万个？','万个',300,'1,200 ÷ (3 + 1)','理想情况下只搬给新节点的那一份。'],
+    ref:'Amazon Dynamo · 键分区与复制',url:'https://www.cs.cornell.edu/courses/cs5414/2017fa/papers/dynamo.pdf'});
+  add('kv','键值存储的写入确认',2,'副本与可用性',432000,12,5,1,65,0,195,{
+    input:'写入一个键值',output:'多数副本确认',shock:'一个数据节点离线',
+    change:'第 2 至 5 秒，写入端一个实例停机。未重放已在故障节点上中断的请求。',
+    need:['经网关或服务「查询与组装」解析键，再向给定存储写入，写入比例 100%。','用 Cassandra 三副本 QUORUM 写，或 MongoDB 三个投票数据节点 majority 写。三个实例分散在三台主机，确认往返至少 2 ms。'],
+    primary:'Cassandra',second:'MongoDB',
+    choice:'按单数据中心三副本部署，写请求需两份确认。再失去一个副本时必须重新面对可用性和确认强度的取舍。',
+    discussion:'换成有主节点的副本集，多数确认仍需两份。本实验没有模拟选主时间、冲突修复和分区容忍的全部语义。',
+    watch:'尝试把写确认提高到 ALL。先看结构检查的反馈，再到普通模拟手动故障，观察存活数和写失败率。',
+    sizing:['读写交集','复制因子 3，写确认数为 2。若要求读写集合必有交集，读至少要几份？','份',2,'3 − 2 + 1','交集是必要的推理步骤，不能排除并发更新或过期版本。'],exact:true,
+    ref:'Apache Cassandra · 复制策略和确认级别',url:'https://cassandra.apache.org/doc/latest/cassandra/architecture/dynamo.html'});
+  add('ids','批量分配订单 ID',1,'位数与时钟',864000,20,5,0.25,25,0,42,{
+    input:'批量申请编号',output:'返回一批 128 个 ID',shock:'一个发号点离线',
+    change:'第 2 至 5 秒发号端停掉一个实例。用毫秒级序列上限检查批次，超额不等待。',
+    need:['先经网关或「查询与组装」服务。使用 Snowflake 发号器，每次分配 128 个 ID。','至少两个实例，分散到独立主机。保留 41 位毫秒时间，剩余位数必须容纳所有机器号和单批序号。'],
+    primary:'大序列空间',second:'多发号节点',
+    choice:'每台使用 12 位序列，给一毫秒内的多批申请留空间。独立的机器号要由外部分配并防止旧进程复用。',
+    discussion:'多一台发号实例再缩短序列，留给机器号的空间更大。短时间请求偏向同一台时，批次仍会耗尽单点序列。',
+    watch:'关注一毫秒能分配几批。演练停机能验证剩余容量，不能证明回拨后无重复 ID。',
+    sizing:['单毫秒容量','某发号节点有 12 位序列，每次必须完整发出 128 个编号。同一毫秒最多几批？','批',32,'2¹² ÷ 128','留意序号从零开始，整批不可跨到另一个机器号。'],exact:true,
+    ref:'Snowflake · 编号组成',url:'https://github.com/bwmarrin/snowflake'});
+  add('crawler','公开文档抓取与归档',2,'抓取调度与解耦',86400,20,4,2,65,1600,425,{
+    source:'event',actors:'授权文档源',input:'许可范围内的 URL',output:'归档一份页面',shock:'来源响应变慢',
+    change:'第 2 至 5 秒，「抓取与解析」耗时增至三倍。只模拟已获许可的调度任务，不访问外部站点。',
+    need:['先由「按事件去重」处理调度项。再交给一层队列，入队即返回。练习输入均为首次访问。','消费端执行「抓取与解析」，将至少 32 KiB 的页面写入对象存储。是否遵守各来源约定另行讨论。'],
+    primary:'托管队列',second:'自建任务队列',
+    choice:'调度层保留 URL 版本，队列缓冲慢源任务。用独立处理槽抓取解析，归档成功才确认。',
+    discussion:'自建队列可调预取与消费者，但要照管磁盘和副本。按来源限速和遵守 robots 约定要独立实现。',
+    watch:'总输入按任务数计。观察抓取后字节数、共享消费槽与积压。按来源隔离和公平调度留作口述。',
+    sizing:['归档带宽','每秒 80 个授权页面，每个抓取结果 32 KiB，压缩前每秒新增多少 MiB？','MiB/s',2.5,'80 × 32 ÷ 1,024','任务信封很小，不代表归档流量也小。'],
+    ref:'RFC 9309 · Robots Exclusion Protocol',url:'https://www.rfc-editor.org/rfc/rfc9309.html'});
+  add('vod','视频上传与转码',3,'点播制作链路',86400,6,4,512,110,2200,1450,{
+    input:'原始视频片段',output:'原片与播放分片落盘',shock:'编码器变慢',
+    change:'第 2 至 5 秒编码耗时增至两倍。配套「视频分片分发」训练播放器读取路径。',
+    need:['先完整写入给定的原片对象存储，再经一层队列入队即返回。为计入编码读量，练习让队列携带整个 512 KiB 片段。','消费者用「媒体转码」生成至少 128 KiB 的单一清晰度分片，再写入给定的成品存储。'],
+    primary:'托管上传',second:'自建原片层',
+    choice:'两个存储端点分开保留原片与成品，缓冲编码任务。用户看到上传成功时还不能承诺已经可播。',
+    discussion:'把原片层换为自建纠删存储，比较入库时间和磁盘开销。生产队列常只传对象引用，编码器需要另读源文件。',
+    watch:'观察编码变慢后队列未确认条数、交付 P95 和两段数据大小。发布播放清单前还要核实所有必需分片就绪。',
+    sizing:['编码并发','每秒 24 个片段，持续慢速时每片占槽 500 ms。忽略额外开销，理论上至少需要多少编码槽？','个',12,'24 × 0.5','这是满负荷下界，实际要留排队余量。'],exact:true,
+    ref:'AWS · 点播制作与分发',url:'https://docs.aws.amazon.com/solutions/latest/video-on-demand-on-aws/architecture-overview.html'});
+  add('drive','多端文件同步',2,'版本发布与冲突',216000,12,4,128,120,0,315,{
+    input:'一个增量文件块',output:'新版本元数据提交',shock:'块存储变慢',
+    change:'第 2 至 5 秒对象写入成本变成三倍。版本发布必须等到块写入完成。',
+    need:['先执行「校验文件版本」，再写一个对象存储，最后将新版本写到给定的元数据库。','元数据库用一个 MySQL 或 PostgreSQL 写入实例，写入 100%，同步提交。模型保守地把块大小计入后续链路。'],
+    primary:'块存储托管',second:'自建纠删组',
+    choice:'先保存不可变文件块，随后发布引用它的版本。最后一步失败只会留下未被引用的块，可单独回收。',
+    discussion:'自建存储能控制盘组与冗余，同时要承担容量和修复成本。两者都需要元数据提交时再次核对基版本。',
+    watch:'盯住块存储等待时间和元数据库的提交次序。让两台设备离线修改同一版本，说明冲突副本由谁生成。',
+    sizing:['增量同步','每天发生 259.2 万次同步，每次仅上传 128 KiB，忽略元数据和冗余。每天新增多少 GiB？','GiB/天',2592000*128/1048576,'2,592,000 × 128 ÷ 1,024²','保留历史版本时需要再乘以保留天数，并扣除实际可复用的块。'],
+    ref:'Dropbox · 重写同步引擎',url:'https://dropbox.tech/infrastructure/rewriting-the-heart-of-our-sync-engine'});
+  add('places','附近的营业门店',1,'地理半径检索',864000,10,5,1,50,0,65,{
+    input:'附近门店请求',output:'半径内的地点候选',shock:'市中心高密度',
+    change:'场景固定搜索半径 1 km、100 万个地点。平时每平方公里 100 个，高峰扰动时升到 1,200 个。',
+    need:['经 API 网关或「查询与组装」服务解析经纬度，使用 PostGIS 返回半径内候选。','课堂模型限定地点数、半径和密度，单个候选核验至少 1 μs。营业状态与距离精度留作追问。'],
+    primary:'网关直查',second:'服务预处理',
+    choice:'GiST 先缩小候选，逐一核验距离。集中在城市中心的查询会产生远高于全城平均的候选数。',
+    discussion:'改由应用层预处理筛选条件，便于统一营业规则。查询层增加的等待和资源是否值得，取决于规则复杂度。',
+    watch:'切换到遍历所有位置，对照 CPU 成本和队列，再根据选择率考虑索引。模型没有执行真实 SQL。',
+    sizing:['粗筛候选量','局部密度为每平方公里 1,200 个，半径 1 km。按外接正方形粗筛要精查多少个地点？','个',4800,'(2 × 1)² × 1,200','外接方形比圆形多出四角，需要再验距。'],
+    ref:'PostGIS · 索引与精确过滤',url:'https://postgis.net/workshops/postgis-intro/indexing.html'});
+  add('nearby','附近好友的位置更新',2,'实时性与隐私',432000,20,4,0.5,70,0,115,{
+    input:'在线好友位置更新',output:'仅交付可见位置',shock:'连接节点失效',
+    change:'第 2 至 5 秒每个 WebSocket 入口有一个实例离线。查询半径固定 1 km，密度固定每平方公里 300 个位置。',
+    need:['每条更新需经过 WebSocket 和一次 PostGIS 邻域检索。接入层至少两个常驻实例并跨主机。','候选最后交给「可见性与时效检查」，禁止整页命中绕开授权。模拟器不持有真实位置或权限数据。'],
+    primary:'先查范围',second:'入口增加鉴权',
+    choice:'双实例接收位置，先选附近候选，再按好友权限和过期时间过滤。仅返回仍可见的结果。',
+    discussion:'接入后先验证身份可挡住无效请求，但合法用户也会多一次等待。对象级权限仍要在交付前核对。',
+    watch:'检查失去一个入口后剩余容量。真实系统还要测设备重连、撤销授权和乱序坐标。',
+    sizing:['过期前的位置','设备每 5 秒上报一次，保留最近 60 秒的明细。稳定状态下 4 万台设备约保留多少条记录？','条',480000,'40,000 × 60 ÷ 5','只存最后一条可以降低存储，但不能据此重建完整轨迹。'],
+    ref:'Android · 前台和后台位置权限',url:'https://developer.android.com/develop/sensors-and-location/location/permissions'});
+  add('maps','导航与到达时间矩阵',2,'路网与矩阵查询',432000,10,5,1,90,0,115,{
+    input:'一组司机位置',output:'返回道路耗时矩阵',shock:'派单范围扩大',
+    change:'每次从 4 个出发点到 8 个目的地。扰动时改为 16 × 32，追加每对地点至少按 30 μs 计。',
+    need:['由 API 网关或「查询与组装」验证坐标，使用 OSRM 返回路网时间矩阵。','至少预留 512 MiB 路网数据。输入规模由评审固定。不可用直线距离绕过道路搜索。'],
+    primary:'一个路网进程',second:'分摊查询',
+    choice:'复用一份预处理路网，多槽服务矩阵请求。计算和结果内存都随矩阵增大。',
+    discussion:'用两份独立路网分担请求，减小单点影响，代价是重复驻留并需要协调地图版本。',
+    watch:'比较单对路线成本和矩阵增加的成本。若某些路段不可达，要说明如何表达缺失时间。',
+    sizing:['返回矩阵下界','一次计算 16 个出发点到 32 个目的地。每个耗时占 8 B，数值部分一共多少 KiB？','KiB',4,'16 × 32 × 8 ÷ 1,024','实际返回还包含坐标、状态和序列化额外开销。'],
+    ref:'OSRM · Table 服务',url:'https://project-osrm.org/docs/v5.24.0/api/#table-service'});
+  add('mq','分布式队列的确认',3,'复制与故障恢复',864000,10,5,1,60,1000,140,{
+    source:'event',input:'异步工作项',output:'消费端执行回执',shock:'一台消息节点离线',
+    change:'第 2 至 5 秒有一个消息实例离线。确认往返至少 2 ms，考察发布和消费两条路径。',
+    need:['一层队列，开启入队即返回。三个实例分布在三台主机上。选 Kafka 时 RF 3、acks=all、最少两个 ISR，或使用三成员 RabbitMQ 仲裁队列。','消费端执行「事件转换」，每条只确认一次。应用去重和日志恢复另行设计。'],
+    primary:'复制日志',second:'仲裁工作队列',
+    choice:'日志保留与消费确认分开。写时等当前同步副本，存活同步副本低于 2 时拒绝写入。',
+    discussion:'仲裁队列靠多数派接受任务，确认后可回收占用。需要历史重放时还要考虑额外事件存储。',
+    watch:'对照已发布条数与已确认条数。实验将存活副本近似视为同步副本，不模拟选主或追赶过程。',
+    sizing:['日志日增量','全天平均每秒写 100 条，每条 1 KiB，复制因子 3，不考虑压缩与清理。合计每天写入多少 GiB？','GiB/天',100*86400*3/1048576,'100 × 86,400 × 3 ÷ 1,024²','副本增加写盘量。接收一条消息不代表所有消费者都处理了它。'],
+    ref:'RabbitMQ · 仲裁队列',url:'https://www.rabbitmq.com/docs/quorum-queues'});
+  add('metrics','服务监控与告警',2,'标签基数与规则',8640,1000,3,4,50,0,95,{
+    source:'event',actors:'采集目标',input:'一批指标样本',output:'完成一次规则评估',shock:'标签组合暴涨',
+    change:'每批 100 个样本，活跃序列从 15 万到 150 万。每条至少 3 KiB 内存。按全量 15 秒采一次、至少保留 15 天估算磁盘。模拟入口是单独的抽样负载。',
+    need:['经一次 Prometheus 样本写入，再由给定的「评估告警规则」处理，每批评估一次。','把一个时间序列库放到手动配置的服务器上，保留至少 15 天，三种场景保持同样规格。实际定时评估、持续时间和通知分组需另外讨论。'],
+    primary:'集中部署',second:'采集与评估分离',
+    choice:'给指标库预留足够的内存和磁盘，规则评估与采集同机。将闲置成本与一次故障停两项工作的风险放在一起看。',
+    discussion:'把规则执行放到独立主机，降低争用和共同故障的代价，但要计入额外主机与访问开销。模拟用一批触发一次评估近似工作量。',
+    watch:'标签数量暴涨时检查常驻内存、预留磁盘和 OOM。真实告警要区分没有样本与观测到零。',
+    sizing:['活跃序列内存','150 万条活跃序列，每条占 3 KiB。仅这部分需要多少 GiB？','GiB',1500000*3/1048576,'1,500,000 × 3 ÷ 1,024²','留出 WAL、查询与操作系统空间。3 KiB 是本题给出的测量假设。'],
+    ref:'Prometheus · 存储估算',url:'https://prometheus.io/docs/prometheus/latest/storage/'});
+  add('aggregate','按窗口汇总广告点击',3,'聚合与交付凭据',864000,20,5,1,65,700,85,{
+    source:'event',input:'一个广告位的点击',output:'写入非空窗口计数',shock:'汇总存储变慢',
+    change:'第 2 至 5 秒汇总表写入工作变成四倍。按处理时间每 100 ms 聚合一次，每个非空窗口写一条汇总。',
+    need:['经一层队列入队即返回。队列后先用「按事件去重」，再用一个 Flink 或 Spark 实例，输出比例 100%，窗口 100 ms，窗口输出设为按窗口计数。','末端用同步提交的 MySQL 或 PostgreSQL，写入 100%。每个非空窗口只提交一次，不得失败后重新分窗。所有输入均为唯一点击，每条必须覆盖一次。真实迟到与去重由口述评审。'],
+    primary:'流式计数',second:'微批计数',
+    choice:'延长队列确认窗口，允许多条点击同时进入同一处理时间窗口。每笔点击都要等汇总落库才确认。',
+    discussion:'使用 Spark 处理相同窗口。比较消息系统的在途上限、CPU 和批次大小。实验只复现时间边界，不代表两个引擎生产实测。',
+    watch:'查看流处理到达数与末端写入数。少量消费者若必须等写入才收下一条，窗口内甚至装不满一批。',
+    sizing:['连续窗口写入','一个广告位每 100 ms 生成一条非空窗口计数。无重试时，一分钟最多写几条完整窗口？','条',600,'60 × 1,000 ÷ 100','本题只有一个广告位。多键时还要估算每个窗口的不同键数。'],exact:true,
+    ref:'Apache Flink · 窗口与触发器',url:'https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/datastream/operators/windows/'});
+  add('hotel','抢订最后一间客房',2,'条件更新与热点',216000,10,4,1,90,0,275,{
+    input:'预订一间房',output:'库存事务提交',shock:'同一房型抢订',
+    change:'写入中命中同一热点的比例从 10% 升至 80%，每次写入额外刷盘至少 1 ms。',
+    need:['先由「条件预订」计算入住日期和库存条件，交给唯一的 MySQL 或 PostgreSQL 写入实例，100% 写入、同步提交。','热点比例由评审固定。所有请求都要拿到处理结果，业务拒绝和成功预订需自行区分。'],
+    primary:'MySQL 条件更新',second:'PostgreSQL 条件更新',
+    choice:'把库存条件和订单落库纳入一笔事务，单写入口按热点串行估算。支付过程放在持锁范围之外。',
+    discussion:'相同的教学写入成本下，两种数据库有可能跑出相近结果。面试时进一步解释隔离级别、行版本、重试与过期占位。',
+    watch:'在热点被锁住时，增加连接数未必增加吞吐。模拟结果不能证明没有超售，要补充并发更新反例和事务约束。',
+    sizing:['热点写入上界','若每次持有同一热点行锁 4 ms 且全部请求访问该行，理论上每秒最多处理多少次？','次/s',250,'1,000 ÷ 4','锁内等待越长，同一库存行能串行完成的请求越少。'],
+    ref:'PostgreSQL · 行锁与死锁',url:'https://www.postgresql.org/docs/current/explicit-locking.html'});
+  add('mail','跨域邮件投递',2,'下一跳确认与限速',432000,12,5,8,60,1900,170,{
+    source:'event',input:'待发送邮件',output:'下一跳接受邮件',shock:'单域集中投递',
+    change:'收件域从 8 个集中到 1 个。每实例每域并发上限 10，等待应答至少 25 ms，新连接握手至少 30 ms。',
+    need:['使用一层消息队列，入队即返回。交给 SMTP 投递并等待下一跳接受，不以已读为目标。','连接复用最多按每连接 10 封计。域分布由评审固定，拒收、退信与重复投递另作追问。'],
+    primary:'复用投递连接',second:'多中继分摊',
+    choice:'调整消费预取和 SMTP 连接复用，避免对同一目的域反复握手。观察单域并发限制是否先于工作线程饱和。',
+    discussion:'增加一台中继以换取更少的连接复用。模型按各中继独立限额，真实接收方也可能按来源组织统一限速。',
+    watch:'区别受理耗时和下一跳确认耗时。永久拒收时应生成退信，不能靠不断重试清空队列。',
+    sizing:['单域吞吐','一个目的域、10 个并发槽。每封等待 25 ms、处理 1 ms，每 5 封共用一次 30 ms 握手。每秒理论可投递几封？','封/s',312.5,'10 × 1,000 ÷ (25 + 1 + 30 ÷ 5)','对方的限速还可能进一步降低可用吞吐。'],
+    ref:'RFC 5321 · 交付和重试',url:'https://datatracker.ietf.org/doc/html/rfc5321#section-4.5.4.1'});
+  add('objects','对象存储的写入路径',3,'分片冗余与发布',86400,12,5,256,160,0,980,{
+    input:'上传一个对象块',output:'块就绪并发布清单',shock:'数据盘变慢',
+    change:'第 2 至 5 秒对象层本地写入开销加倍。容量按盘数与校验片比例计量。',
+    need:['网关或「查询与组装」服务后，每个块只写一个 MinIO 纠删组。可分流到不同组，每组单实例，至少 4 片数据和 2 片校验，校验片不得超过一半。','写完数据才可向唯一 MySQL 或 PostgreSQL 目录提交清单。写入 100%，同步提交。'],
+    primary:'四份数据两份校验',second:'八份数据两份校验',
+    choice:'小盘组让每组包含四个数据片和两个校验片。只在数据写完后公布清单，可避免读者引用未完成的对象。',
+    discussion:'增大盘组，在校验片数不变时减少空间放大。每次修复涉及的盘和故障域也会变化。模拟只估字节，不演算重建时间。',
+    watch:'比较两组的写盘字节与 P95。此处用 MinIO 练习公开的纠删布局，不推测 S3 内部盘组。',
+    sizing:['物理写入量','4 片数据、2 片校验，忽略对齐与元数据，上传 256 KiB 需要写入多少 KiB？','KiB',384,'256 × 6 ÷ 4','先算数据片数，再把校验片加回去。'],
+    ref:'AWS · 对象分段上传与完成',url:'https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html'});
+  add('board','实时游戏排行榜',2,'热榜与重复事件',864000,20,5,0.5,45,0,45,{
+    source:'event',input:'一场对局的结算',output:'更新全服榜分数',shock:'赛季参与者增多',
+    change:'榜单成员从 10 万扩到 500 万。每个成员至少预留 128 B，单步工作按至少 1 μs 计。',
+    need:['先执行「按事件去重」，再使用 Redis 有序集合的 ZADD 更新一个全服榜单。','同一榜单只设一个写实例。练习按绝对分数更新，版本顺序和跨榜合并另作追问。'],
+    primary:'单组结算器',second:'多实例校验',
+    choice:'把可并行的校验工作放在榜单写入之前。单键串行更新分数，按成员覆盖并由业务保证版本单调。',
+    discussion:'为去重服务多加一个实例能隔离单点故障，也要维护共享的事件身份表。写榜仍然只有一个串行入口。',
+    watch:'看成员增长后的驻留内存，再切到按排名读取，比较前 10 与前一万名的开销。',
+    sizing:['榜单内存','500 万个成员，每个平均占 128 B。忽略其他进程，至少需要多少 MiB？','MiB',5000000*128/1048576,'5,000,000 × 128 ÷ 1,024²','单榜驻留量需用真实成员长度和编码采样。'],
+    ref:'Redis · 有序集合与排名',url:'https://redis.io/docs/latest/develop/data-types/sorted-sets/'});
+  add('charge','支付请求与渠道确认',3,'幂等与外部调用',216000,4,5,2,250,0,980,{
+    input:'发起一笔支付',output:'记录渠道返回结果',shock:'渠道响应变慢',
+    change:'第 2 至 5 秒「支付调用」处理时间变为三倍。只测试明确得到结果的路径，未决支付另设追问。',
+    need:['先用「按事件去重」核对幂等键，再执行唯一一次「支付调用」。渠道结果必须在调用之后提交。','给定账本使用单个 MySQL 或 PostgreSQL 写实例，100% 写入、同步提交。另有配套支付回执题。'],
+    primary:'单组渠道客户端',second:'按请求分流',
+    choice:'支付请求先绑定操作标识，渠道调用结束后在本地提交结果。一次调用的拓扑不能证明外部幂等。',
+    discussion:'去重与分流共用入口主机，降低空闲资源，同时引入共同故障点。两组独立客户端只选一路调用。即便存在多个实例，重试也得复用同一个渠道请求标识。',
+    watch:'对照慢渠道期间的在途量和占槽时间。若渠道已扣款而本地提交失败，必须有可查询的未决状态和对账路径。',
+    sizing:['慢渠道并发','高峰每秒 50 笔，渠道平均耗时 105 ms。忽略队列，向上取整至少需要多少并发槽？','个',6,'向上取整（50 × 0.105）','这是平均工作量的容量下界，峰值波动还要额外余量。'],exact:true,
+    ref:'Stripe · 幂等重试',url:'https://stripe.com/blog/idempotency'});
+  add('wallet','账户转账与复式记账',3,'原子提交与对账',432000,6,4,1,115,0,355,{
+    input:'一笔同币种转账',output:'借贷分录一起提交',shock:'热门商家收款',
+    change:'账本热点写比例从 5% 上升到 75%。每次写入含至少 1 ms 额外刷盘。',
+    need:['先执行「按事件去重」，再做「复式记账校验」，最后将借贷两侧作为同一事务提交一次。','给定账本使用单个 MySQL 或 PostgreSQL 写入实例，同步提交，写入比例 100%。不向外部渠道扣款。'],
+    primary:'单库转账',second:'分离校验负载',
+    choice:'把对称分录放入一个本地事务。应用预检不能替代提交时的余额条件、唯一转账号和借贷平衡检查。',
+    discussion:'把校验服务拆成两份独立处理能力，保持账本单写。高峰时分别看 CPU 等待和热点锁，判断哪一层值得扩。',
+    watch:'尝试把借方和贷方分成两个并行写入，观察审核为何拒绝。模型只核对提交边界，不验证账本数值守恒。',
+    sizing:['分录增长','每天 259.2 万笔内部转账，每笔一借一贷，不计其他费用，每天增加多少万条分录？','万条',518.4,'259.2 × 2','一笔事务可以写两条记录，事务提交次数不等于分录条数。'],
+    ref:'Stripe · 资金流与账本核验',url:'https://stripe.com/blog/ledger-stripe-system-for-tracking-and-validating-money-movement'});
+  add('exchange','单一交易对的撮合',3,'串行撮合与可重放日志',864000,20,2,0.5,75,0,125,{
+    source:'event',input:'限价委托',output:'按序生成撮合结果',shock:'撮合运算变慢',
+    change:'第 2 至 5 秒撮合成本翻倍。所有委托属于同一交易对，不能靠增加撮合器分流。',
+    need:['用一个 Kafka 分区作为顺序日志，消费者数 1。RF 3、acks=all、最少两个 ISR，三个实例跨机，不提前返回。','给定的「价格时间撮合」处理器固定为一个实例、一个槽。评审不执行真实订单簿或证明严格顺序。'],
+    primary:'直接进入日志',second:'先做入口校验',
+    choice:'把同一交易对的命令放进同一个分区，顺序驱动单个状态机。回放还需要可重现的时钟、快照和外部副作用控制。',
+    discussion:'增加订单校验层，可以提前拒绝格式问题，也引入一次网络跳转。到达顺序的定义要明确放在校验前还是日志追加时。',
+    watch:'观察单分区消费窗口和单槽撮合能力。失败后从哪一个偏移恢复，以及迟到撤单如何排序，都要另行说明。',
+    sizing:['串行撮合能力','一个撮合器一次只处理一条委托，变慢后每条耗时 1 ms。忽略网络与日志，理论上每秒最多处理多少条？','条/s',1000,'1,000 ÷ 1','单分区和传输确认可能把实际吞吐进一步压低。'],
+    ref:'Martin Fowler · LMAX 架构',url:'https://martinfowler.com/articles/lmax.html'});
+  for(const q of Object.values(L.interviews))L.examples['study-'+q.id]=[q.title,q.topic+' · '+q.output];
+})();
+
+/* Companion architectures for the book workshops. A and B have the same
+ * external contract. Nodes use editor presets, including measured overrides. */
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab;
+  function courseDesign(id,reference=false,b=false){
+    const q=L.interviews[id],d=L.example('empty');
+    d.name=q.title;
+    Object.assign(d.flow,{seconds:9,begin:2,length:3,factor:q.factor,drain:5});
+    d.goals={...L.goalDefaults,p95:q.ms,success:q.success,slo:q.timely};
+    const read={write:0,scan:0},write={write:100,scan:0};
+    const make=(key,type,col,name,p={},tune,y=0)=>{
+      const n=L.makeNode(key,type,236*col,y,name,p);
+      if(p.job)Object.assign(n.p,{ms:L.jobs[p.job][1],data:L.jobs[p.job][2]});
+      if(tune)n.tune=tune;
+      d.nodes.push(n);
+      return key;
+    };
+    const wire=(...ids)=>ids.slice(1).forEach((to,i)=>d.edges.push(L.makeEdge('w'+d.edges.length,ids[i],to)));
+    const end=(type,col,name,p,t)=>make('end',type,col,name,p,t);
+    const app=(key,col,name,job,lanes=2,copies=1,kb=0)=>make(key,'service',col,name,{job,lanes,copies,kb});
+    const gate=(x=1)=>make('gateway','gateway',x,'接入网关',{lanes:2});
+    const put=(key,type,col,name,lanes=4)=>make(key,type,col,name,{lanes},{action:'put'});
+    const queue=(type,col,p={},t)=>make('jobs',type,col,L.catalog[type].title,{early:true,lanes:3,buffer:3000,...p},t);
+    const filter=(col=1)=>app('dedup',col,'幂等校验','dedup',2);
+    const ledger=(col,name,lanes=4,hot=0)=>end(id==='hotel'&&!b?'mysql':'postgres',col,name,{...write,lanes,hot},{flush:'sync',flushMs:1});
+    make('src',q.source,0,q.input,{rps:q.avg,kb:q.kb,data:q.input});
+    switch(id){
+      case 'scale':
+        end('mysql',b?3:4,'资料库',{...read,lanes:b?4:3});
+        if(reference){
+          wire('src',make('entry','lb',1,'均衡入口',{lanes:12}),app('query',2,'主页组装','query',4,2),
+            ...(b?[]:[make('cache','redis',3,'主页缓存',{hit:80})]),'end');
+        }
+        break;
+      case 'throttle':
+        end('service',2,'受保护的查询',{job:'query',lanes:5,copies:1});
+        if(reference)wire('src',make('rate','limiter',1,'租户限额',{limit:500,lanes:1},{algorithm:b?'fixed':'bucket',burst:60}),'end');
+        break;
+      case 'partition':{
+        end('service',3,'结果组装',{job:'query',lanes:5,copies:1});
+        if(reference){
+          wire('src',make('router','ring',1,'按键路由',{lanes:1},{tokens:128}));
+          const count=b?3:2;
+          for(let i=0;i<count;i++){
+            wire('router',make('part'+i,'mysql',2,'数据分片 '+(i+1),{...read,lanes:2},null,(i-(count-1)/2)*165),'end');
+          }
+        }
+        break;
+      }
+      case 'kv':
+        end(b?'mongo':'cassandra',2,'键值副本组',{...write,copies:3,lanes:3},b?{voters:3,majority:'majority',replicaMs:2}:
+          {voters:3,writeCL:'majority',replicaMs:2});
+        if(reference)wire('src',gate(),'end');
+        break;
+      case 'ids':
+        end('snowflake',2,'批量发号',{copies:b?3:2},{bits:b?11:12,batch:128});
+        if(reference)wire('src',gate(),'end');
+        break;
+      case 'crawler':
+        put('end','s3',4,'页面归档');
+        if(reference)wire('src',filter(),queue(b?'rabbit':'sqs',2,{lanes:2}),make('fetch','worker',3,'提取页面',{job:'fetch',lanes:8,kb:32}),'end');
+        break;
+      case 'vod':
+        put('original',b?'minio':'s3',1,'原片存储',2);
+        put('end','s3',4,'可播分片',2);
+        if(reference)wire('src','original',queue('sqs',2,{lanes:1}),make('encode','worker',3,'制作分片',{job:'encode',lanes:10,kb:128}),'end');
+        break;
+      case 'drive':
+        ledger(3,'文件版本');
+        if(reference)wire('src',app('version',1,'同步检查','sync'),put('chunk',b?'minio':'s3',2,'不可变文件块',6),'end');
+        break;
+      case 'places':
+        end('postgis',2,'半径内候选',{lanes:6});
+        if(reference)wire('src',b?app('query',1,'坐标预处理','query',4):gate(),'end');
+        break;
+      case 'nearby':
+        end('service',b?4:3,'权限与时效',{job:'location',lanes:3,copies:1});
+        if(reference)wire('src',make('entry','socket',1,'位置通道',{lanes:2,copies:2}),...(b?[app('auth',2,'验证身份','auth',5)]:[]),
+          make('where','postgis',b?3:2,'附近候选',{lanes:3},{density:300}),'end');
+        break;
+      case 'maps':
+        end('osrm',2,'道路耗时矩阵',{lanes:b?4:8,copies:b?2:1},{origins:4,destinations:8});
+        if(reference)wire('src',gate(),'end');
+        break;
+      case 'mq':
+        end('worker',2,'任务执行',{lanes:5,job:'convert'});
+        if(reference)wire('src',queue(b?'rabbit':'kafka',1,{copies:3,consumers:12,...(b?{}:{partitions:12})},
+          b?{queueType:'quorum',replicaMs:2}:{voters:3,minISR:2,acks:'all',replicaMs:2}),'end');
+        break;
+      case 'metrics':
+        end('service',2,'规则状态',{job:'alarm',lanes:3,copies:1});
+        if(reference){
+          wire('src',make('ts','prometheus',1,'监控采集',{lanes:2},{series:150000}),'end');
+          d.hosts=[L.host('hMetrics','server','监控主机',{cores:4,ram:8192,reserve:512,storage:320})];
+          for(const n of d.nodes)if(n.id==='ts'||!b&&n.id==='end')n.on=['hMetrics'];
+        }
+        break;
+      case 'aggregate':
+        ledger(4,'窗口计数',2);
+        if(reference)wire('src',queue('rabbit',1,{lanes:3,consumers:16,prefetch:20}),filter(2),
+          make('window',b?'spark':'flink',3,'窗口计数',{windowMs:100,keep:100,lanes:4},{emit:'count'}),'end');
+        break;
+      case 'hotel':
+        ledger(2,'库存与预订',4,10);
+        if(reference)wire('src',app('reserve',1,'校验日历','reserve',3),'end');
+        break;
+      case 'mail':
+        end('smtp',2,'收件域中继',{lanes:b?10:16,copies:b?2:1},{domains:8,perDomain:10,reuseMail:b?2:10});
+        if(reference)wire('src',queue('rabbit',1,{consumers:10,prefetch:4}),'end');
+        break;
+      case 'objects':
+        ledger(3,'对象目录',2);
+        if(reference)wire('src',gate(),make('data','minio',2,'纠删盘组',{lanes:3},{drives:b?10:6,parity:2,action:'put'}),'end');
+        break;
+      case 'board':
+        end('zset',2,'全服总榜');
+        if(reference)wire('src',app('dedup',1,'赛果核验','dedup',b?2:3,b?2:1),'end');
+        break;
+      case 'charge':
+        ledger(b?4:3,'支付记录',2);
+        if(reference){
+          if(b){
+            wire('src',filter(),make('pool','lb',2,'渠道分流',{lanes:14},{balance:'least'}));
+            for(const i of [0,1])wire('pool',make('psp'+i,'service',3,'渠道客户端 '+(i+1),{job:'payment',lanes:5,copies:1},null,180*i-90),'end');
+            d.hosts=[L.host('hPay','server','支付入口',{cores:3,ram:4096})];
+            for(const n of d.nodes)if(['pool','dedup'].includes(n.id))n.on=['hPay'];
+          }else wire('src',filter(),app('psp',2,'渠道客户端','payment',11),'end');
+        }
+        break;
+      case 'wallet':
+        ledger(3,'转账分录',4,5);
+        if(reference)wire('src',filter(),app('verify',2,'借贷平衡','ledger',b?2:4,b?2:1),'end');
+        break;
+      case 'exchange':
+        end('service',b?3:2,'单交易对撮合',{job:'match',copies:1,lanes:1});
+        if(reference)wire('src',...(b?[app('order',1,'格式校验','order',10)]:[]),
+          queue('kafka',b?2:1,{copies:3,lanes:3,partitions:1,consumers:1,early:false},{voters:3,minISR:2,acks:'all',replicaMs:2}),'end');
+        break;
+      default:throw Error('未登记的练习');
+    }
+    return L.validate(d);
+  }
+  function limiterProbe(node){
+    const d=L.example('empty');
+    d.flow={...L.profile(),mode:'steady',seconds:1,arrival:'fixed'};
+    d.nodes=[L.makeNode('probe','http',0,0,'',{rps:2000,kb:1}),
+      {...L.makeNode('rate','limiter',240,0,'',{limit:node.p.limit}),tune:{algorithm:L.tune(node).algorithm,burst:L.tune(node).burst}}];
+    d.edges=[L.makeEdge('wire','probe','rate',{delay:0})];
+    const r=L.simulate(d,{light:true,trace:false});
+    return {admitted:r.ok,rejected:r.nodes.rate.faults.limit};
+  }
+  function checkCourse(id,d,ctx){
+    const {check,through,paths,links,read,write,app,lookup,db,stored,stream,early,map,end,queues}=ctx;
+    const {nodes}=d,source=map.get('src'),plan=L.analyze(d).plan;
+    const is=type=>n=>n.type===type;
+    const step=job=>n=>app(job)(n);
+    const singleton=(n)=>plan.nodes.get(n.id).max===1;
+    const independent=(n,count)=>{
+      const cfg=plan.nodes.get(n.id);
+      return new Set(cfg.usable.filter(s=>s.initial).map(s=>s.host)).size>=count;
+    };
+    const redundant=pred=>{
+      const hosts=new Map(nodes.map(n=>[n.id,plan.nodes.get(n.id).usable.filter(s=>s.initial).map(s=>s.host)]));
+      const domains=new Set(nodes.filter(pred).flatMap(n=>hosts.get(n.id)));
+      // A health-aware load balancer can route around a dead single-instance
+      // service only if it observes that backend directly.
+      return domains.size>=2&&[...domains].every(failed=>{
+        const live=n=>!hosts.get(n.id).length?!pred(n):hosts.get(n.id).some(h=>h!==failed);
+        const reachable=new Map();
+        for(const n of L.graph(d).order.reverse()){
+          const health=n.type==='lb'&&n.p.policy==='split'&&L.tune(n).balance!=='weighted';
+          const active=links(n).filter(e=>!health||live(map.get(e.to)));
+          reachable.set(n.id,live(n)&&(n===end||active.length>0&&active.every(e=>reachable.get(e.to))));
+        }
+        return reachable.get('src');
+      });
+    };
+    // All possible routes to a stage must include every earlier step.
+    // Count both sides of fan-out and the min/max of competing paths.
+    const once=(pred,label,after=null)=>{
+      const matches=nodes.filter(pred),counts=paths(pred).get('src');
+      check(through('end',pred)&&counts.every(v=>v===1)&&(!after||matches.every(n=>through(n.id,after))),
+        label,'每条有效路径都需要'+label+'，只执行一次。检查业务预设、分支和调用次数。',matches[0]?.id);
+      return matches;
+    };
+    const finalJob=(job,label)=>check(step(job)(end),label,'交付点需要执行「'+L.jobs[job][0]+'」。','end','job');
+    const put=n=>check(stored(n)&&L.tune(n).action==='put','对象写入 · '+n.name,'存储需要执行 PUT 写入。',n.id,stored(n)?'action':'type',stored(n)?'tune':'part');
+    const activeFrom=links(source);
+    const first=pred=>activeFrom.length===1&&activeFrom[0].calls===1&&pred(map.get(activeFrom[0].to));
+    const exclusive={ids:is('snowflake'),mail:is('smtp'),board:n=>is('zset')(n)&&L.tune(n).command==='add',
+      nearby:step('location'),metrics:step('alarm'),kv:n=>db(n)&&n.p.write>0}[id];
+    if(exclusive){
+      const extra=nodes.find(n=>n!==end&&exclusive(n));
+      if(extra)check(false,'交付动作不能重复','只在给定的交付点执行本次最终操作。额外调用了 '+extra.name+'。',extra.id,'type');
+    }
+    if(id!=='charge'){
+      const extra=nodes.find(step('payment'));
+      if(extra)check(false,'避免发起额外支付','此流程不应向外部支付渠道发起扣款。',extra.id,'job');
+    }
+    if(['drive','aggregate','hotel','objects','charge','wallet'].includes(id)){
+      write(end);
+      check(['mysql','postgres'].includes(end.type)&&singleton(end),'单一事务提交点','用一个 MySQL 或 PostgreSQL 写实例，提交一次完整结果。','end',!['mysql','postgres'].includes(end.type)?'type':'copies');
+      const extra=nodes.find(n=>n!==end&&L.familyOf(n)==='db'&&n.p.write>0);
+      if(extra)check(false,'不得分拆提交','删除额外数据库写入。此次练习只核验一个事务提交点。',extra.id,'write');
+    }
+    if(id==='scale'){
+      once(is('lb'),'负载均衡');
+      const services=once(step('query'),'查询与组装',is('lb'));
+      check(redundant(step('query')),'服务跨机','查询层跨两台主机。移除任一查询主机后，被选中的路径仍然要可用。单实例分组可用健康感知负载均衡直连。',services[0]?.id,'place','place');
+      const earlyCache=nodes.find(n=>L.familyOf(n)==='cache'&&!through(n.id,step('query')));
+      if(earlyCache)check(false,'查询后再缓存','命中不可绕过查询层。',earlyCache.id);
+      read(end);
+    }
+    if(id==='throttle'){
+      const limiter=once(is('limiter'),'限流器')[0];
+      check(first(is('limiter')),'在入口限流','先放行，再进行下游处理。','src');
+      if(limiter){
+        const t=L.tune(limiter),p=limiterProbe(limiter);
+        check(limiter.p.limit===500,'共享速率','整组每秒放行设为 500 次。',limiter.id,'limit');
+        check(t.algorithm!=='bucket'||t.burst>=25&&t.burst<=100,'限制突发','容量需在 25 到 100 之间。',limiter.id,'burst','tune');
+        check(p.admitted>=500&&p.admitted<=600&&p.admitted+p.rejected===2000,'单秒准入探针',
+          '单测限额策略，等间隔输入 2,000 次，实际放行 '+p.admitted+' 次、拒绝 '+p.rejected+' 次。目标放行 500 至 600 次。',limiter.id,'limit');
+      }
+      finalJob('query','受保护的查询');
+    }
+    if(id==='partition'){
+      const routers=once(is('ring'),'一致性哈希'),n=routers[0];
+      check(routers.length===1,'一份统一分片表','本题只允许一个分片路由节点。',n?.id);
+      if(n){
+        const t=L.tune(n),edges=links(n);
+        check(n.p.policy==='split'&&t.routing==='ring','按键选一路','输出选择按权重选一路，分片算法使用虚拟节点环。',n.id,n.p.policy==='split'?'routing':'policy',n.p.policy==='split'?'tune':'part');
+        const shardCount=edges.length;
+        check(shardCount>=2&&edges.every(e=>e.weight===1&&db(map.get(e.to))),'独立分片','路由须直连至少两个权重为 1 的不同持久数据库。',n.id);
+        if(shardCount>=2){
+          const sample=L.expansion(edges,{...t,skew:0}),moved=sample.moved/sample.keys,max=Math.max(...sample.after.values());
+          check(moved>=.5/(shardCount+1)&&moved<=1.5/(shardCount+1)&&max<=2/(shardCount+1),
+            '分片扩容试验','无额外热点时，扩容后最忙片占 '+(100*max).toFixed(1)+'%。加入一片，'+sample.keys+' 个键中 '+sample.moved+
+            ' 个换归属，理想值约 '+(100/(shardCount+1)).toFixed(1)+'%。调整虚拟节点数。',n.id,'tokens','tune');
+        }
+      }
+      for(const part of once(db,'单片点查',is('ring')))read(part);
+      finalJob('query','组装结果');
+    }
+    if(id==='kv'){
+      once(lookup,'网关或查询服务');
+      write(end);
+      const t=L.tune(end);
+      check(end.p.copies===3&&t.voters===3&&independent(end,3),'数据副本跨机','实例数和投票数或 RF 都为 3，分别部署在不同主机。','end','place','place');
+      check(end.type==='cassandra'&&t.writeCL==='majority'||end.type==='mongo'&&t.majority==='majority','多数确认','选择 Cassandra 的 QUORUM 写或 MongoDB 的 majority 写。','end','type');
+    }
+    if(id==='ids'){
+      once(lookup,'网关或查询服务');
+      check(is('snowflake')(end),'发号服务','交付点需要分布式发号器。','end','type');
+      if(is('snowflake')(end)){
+        const t=L.tune(end);
+        check(independent(end,2),'独立节点号','至少部署两个独立发号节点。','end','place','place');
+        check(t.batch===128,'每批申请量','每次申请 128 个 ID。','end','batch','tune');
+        check(t.bits>=7&&end.p.copies<=2**(22-t.bits),'检查位数','需要至少 7 位序列，且每台机器须有独立编号。','end','bits','tune');
+      }
+    }
+    if(id==='crawler'){
+      once(step('dedup'),'调度去重');
+      check(queues.every(n=>through(n.id,step('dedup'))),'去重后入队','每个队列前都要按事件去重。');
+      once(step('fetch'),'抓取与解析',early);
+      put(end);
+    }
+    if(id==='vod'){
+      put(map.get('original'));put(end);
+      check(queues.every(n=>through(n.id,v=>v.id==='original'))&&through('end',v=>v.id==='original'),'先保存原片','把原片存储置于任务队列上游。','original');
+      once(step('encode'),'后台媒体转码',early);
+    }
+    if(id==='drive'||id==='objects'){
+      const before=id==='drive'?step('sync'):lookup;
+      once(before,id==='drive'?'校验文件版本':'网关或查询服务');
+      for(const n of once(stored,'数据块写入',before)){
+        put(n);
+        if(id==='objects'){
+          const t=L.tune(n);
+          check(n.type==='minio'&&t.drives-t.parity>=4&&t.parity>=2&&singleton(n),'纠删布局','每组使用一个 MinIO 实例，至少 4 片数据和 2 片校验。',n.id,n.type==='minio'?'parity':'type',n.type==='minio'?'tune':'part');
+        }
+      }
+    }
+    if(id==='places'||id==='maps'){
+      once(lookup,'网关或查询服务');
+      const type=id==='places'?'postgis':'osrm';
+      check(end.type===type,'地理计算','输出必须由 '+L.catalog[type].title+' 计算。','end','type');
+    }
+    if(id==='nearby'){
+      const channels=once(is('socket'),'双向位置通道');
+      check(channels.every(n=>independent(n,2)),'接入跨机','每个连接入口至少有两台独立常驻实例。',channels[0]?.id,'place','place');
+      once(is('postgis'),'邻域检索',is('socket'));
+      finalJob('location','交付前检查权限');
+    }
+    if(id==='mq'||id==='exchange'){
+      const n=queues[0],t=n&&L.tune(n);
+      const kafka=n?.type==='kafka'&&t.acks==='all'&&t.voters===3&&t.minISR===2;
+      check(queues.length===1&&(kafka||id==='mq'&&t?.queueType==='quorum'),'日志确认策略',
+        '仅用一个 Kafka 日志，RF 3、acks=all、最少两个 ISR。'+(id==='mq'?'也可以用 RabbitMQ 仲裁队列。':''),n?.id);
+      if(n)check(n.p.copies===3&&independent(n,3),'消息副本跨机','三个消息实例分散到三台主机。',n.id,'place','place');
+      if(id==='mq')finalJob('convert','消费任务');
+      else{
+        check(n&&through('end',L.isBroker)&&n.p.partitions===1&&n.p.consumers===1&&links(n).length===1&&links(n)[0].to==='end',
+          '串行命令通道','撮合器必须紧接单分区、单消费者的 Kafka 日志。',n?.id,'partitions');
+        once(step('match'),'一次撮合',L.isBroker);finalJob('match','交易对撮合');
+        check(singleton(end)&&plan.nodes.get('end').lanes===1,'一个串行状态机','仅一个实例、一个并发槽。','end','lanes');
+      }
+    }
+    if(id==='metrics'){
+      const stores=once(is('prometheus'),'写入时序样本'),n=stores[0];
+      check(stores.length===1&&singleton(n),'单库时间序列','只接入一个 Prometheus 实例。',n?.id,'copies');
+      if(n)check(!!n.on?.length,'固定监控主机','请把监控库放到手动配置的服务器上，确保标签增长前后使用同样的资源上限。',n.id,'place','place');
+      finalJob('alarm','评估规则');
+    }
+    if(id==='aggregate'){
+      once(step('dedup'),'按事件去重',early);
+      const jobs=once(stream,'窗口汇总',step('dedup')),n=jobs[0];
+      check(jobs.length===1&&singleton(n)&&n.p.windowMs===100,'一个处理时间窗口','用单个流处理实例，窗口设为 100 ms。',n?.id,'windowMs');
+      if(n)check(L.tune(n).emit==='count','定时写入汇总','把窗口输出设为按窗口计数，不能只延迟后逐条转发。',n.id,'emit','tune');
+    }
+    if(id==='hotel')once(step('reserve'),'条件预订');
+    if(id==='mail'){
+      check(is('smtp')(end),'下一跳接受','把交付端点设为 SMTP 投递。','end','type');
+      const extra=nodes.find(step('notify'));
+      if(extra)check(false,'只投递一次','不要在 SMTP 交付前再次执行消息推送。',extra.id,'job');
+    }
+    if(['charge','wallet','board'].includes(id))once(step('dedup'),'按事件去重');
+    if(id==='charge')once(step('payment'),'支付调用',step('dedup'));
+    if(id==='wallet')once(step('ledger'),'复式记账校验',step('dedup'));
+    if(id==='board'){
+      check(end.type==='zset'&&L.tune(end).command==='add'&&singleton(end),'单榜更新','选一个 Redis 有序集合实例，ZADD 更新分数。','end','type');
+    }
+  }
+  // The examiner owns workload dimensions and disturbance schedules. A
+  // faster local assumption must not erase part of the assigned task.
+  function courseRun(id,n,t,shock,normalized,floor){
+    const p=n.p,job=p.job;
+    const force=(obj,key,value,label)=>{
+      if(obj[key]!==value&&!shock)normalized.add(n.name+' · '+label);
+      obj[key]=value;
+    };
+    const min=(key,v,label)=>floor(t,key,v,n.name+' · '+label);
+    const fault=(kind='slow',slow=2)=>Object.assign(p,{fault:kind,at:2,down:3,slow});
+    if(id==='partition'&&n.type==='ring')force(t,'skew',shock?40:0,'热点流量');
+    if(['kv','mq','exchange'].includes(id)&&t.replicaMs!=null)min('replicaMs',2,'副本往返');
+    if(id==='places'||id==='nearby'){
+      if(n.type==='postgis'){
+        force(t,'radius',1,'搜索半径');force(t,'points',1000000,'地点数');
+        force(t,'density',id==='nearby'?300:shock?1200:100,'密度');
+        min('distanceUs',1,'距离核验');
+        if(t.spatial==='gist')min('indexMB',64,'索引工作集');
+      }
+    }
+    if(id==='maps'&&n.type==='osrm'){
+      force(t,'origins',shock?16:4,'出发点数');force(t,'destinations',shock?32:8,'目的地数');
+      min('pairUs',30,'地点对耗时');min('graphMB',512,'路网');
+    }
+    if(id==='metrics'&&n.type==='prometheus'){
+      force(t,'series',shock?1500000:150000,'活跃序列');force(t,'samples',100,'样本数');force(t,'interval',15,'采集周期');
+      min('days',15,'保留天数');min('seriesKB',3,'序列内存');min('sampleUs',1,'样本开销');
+    }
+    if(['hotel','wallet'].includes(id)&&n.id==='end'){
+      force(p,'hot',id==='hotel'?shock?80:10:shock?75:5,'热点写入');
+      min('flushMs',1,'刷盘等待');
+    }
+    if(id==='mail'&&n.type==='smtp'){
+      force(t,'domains',shock?1:8,'目的域数');
+      if(t.perDomain>10)force(t,'perDomain',10,'每域并发');
+      if(t.reuseMail>10)force(t,'reuseMail',10,'连接复用');
+      min('replyMs',25,'接收应答');min('setupMs',30,'新建连接');
+    }
+    if(id==='board'&&n.type==='zset'){
+      force(t,'members',shock?5000000:100000,'参赛成员');
+      min('memberBytes',128,'成员开销');min('stepUs',1,'查找成本');
+    }
+    if(!shock)return;
+    if(id==='throttle'&&n.id==='end'||id==='vod'&&job==='encode'||id==='objects'&&n.type==='minio'||id==='exchange'&&job==='match')fault();
+    if((id==='kv'||id==='ids')&&n.id==='end'||id==='nearby'&&n.type==='socket'||id==='mq'&&L.isBroker(n))fault('one');
+    if(id==='crawler'&&job==='fetch'||id==='drive'&&L.familyOf(n)==='store'||id==='charge'&&job==='payment')fault('slow',3);
+    if(id==='aggregate'&&n.id==='end')fault('slow',4);
+  }
+  Object.assign(L,{courseDesign,courseRun,checkCourse,limiterProbe});
 })();
 
 /* Review service semantics first, then replay a common workload. A passing
@@ -3279,12 +4075,15 @@
       const [low,high]=paths(n=>n.id===target.id,true).get('src');
       const leaf=target.id==='original'||!out.get(target.id).length;
       const actual=low===4?'至少 4':low===high?low:low+'–'+(high===4?'4+':high);
-      check(low===expected&&high===expected&&leaf,target.name+' × '+expected,
-        !leaf?'交付点应当结束这条路径，不能再接无关下游。':'每次入口预计调用 '+actual+' 次（按全部未命中计算）。'+
+      const grouped=id==='aggregate'&&target.id==='end';
+      check(low===expected&&high===expected&&leaf,grouped?'每个非空窗口一次提交':target.name+' × '+expected,
+        !leaf?'交付点应当结束这条路径，不能再接无关下游。':(grouped?'合并前每条输入应进入一条计数路径，当前为 '+actual+' 条。合并后以窗口为单位写入。':'每次入口预计调用 '+actual+' 次（按全部未命中计算）。')+
         (expected===3?'选中连线，将调用次数设为 3。':expected!==low||expected!==high?'检查分支策略、权重及重复连线。':''),target.id);
     }
     if(unused.length||invalid.length||leaves.length)return checks;
     const filters=d.nodes.filter(n=>stream(n)&&n.p.keep!==100);
+    const combined=d.nodes.find(n=>stream(n)&&n.p.windowMs>0&&L.tune(n).emit==='count');
+    if(combined&&id!=='aggregate')check(false,'保留逐条交付','汇总改变了下游调用次数。请把窗口输出改回逐条转发。',combined.id,'emit','tune');
     check(!filters.length,'保留每次输入',filters.length?names(filters)+' 会过滤记录。把输出比例调到 100%。':'没有把过滤掉的记录当作已完成。',
       filters[0]?.id,'keep');
     const queues=d.nodes.filter(L.isBroker),front=queues.filter(early);
@@ -3308,8 +4107,12 @@
     }
     function write(n){
       const t=L.tune(n);
-      check(db(n)&&n.p.write===100,'逐条写入 · '+n.name,'选持久数据库，将写入比例调至 100%，不做扫描。',n.id,db(n)?'write':'type');
+      check(db(n)&&n.p.write===100,(id==='aggregate'?'按窗口写入 · ':'逐条写入 · ')+n.name,'选持久数据库，将写入比例调至 100%，不做扫描。',n.id,db(n)?'write':'type');
       if(t.flush)check(t.flush==='sync','等待本地提交','异步刷盘存在丢失窗口。请改为同步提交。',n.id,'flush','tune');
+    }
+    if(q.course){
+      L.checkCourse(id,d,{check,through,paths,links,read,write,app,lookup,db,stored,stream,early,map,end,queues});
+      return checks;
     }
     if(['short','suggest','product'].includes(id)){
       check(through('end',lookup)&&(id!=='product'||through('goods',lookup)&&commonEntry(lookup)),'请求处理',
@@ -3410,6 +4213,7 @@
         p.hit=Math.min(p.hit,shock&&q.cold!=null?q.cold:q.hit);
       }
       n.tune=t;
+      if(q.course)L.courseRun(id,n,t,shock,normalized,floor);
       if(!shock)continue;
       const fault=(kind,down=3,slow=2)=>Object.assign(p,{fault:kind,at:2,down,slow});
       if(id==='product'&&n.id==='end')fault('slow',3,4);
@@ -3424,7 +4228,8 @@
     const bytes=new Map([['src',q.kb]]);
     const smallest=new Map([['src',L.inputKB(entry)]]);
     for(const n of order){
-      const min=id==='image'&&app('encode')(n)?16:id==='feed'&&candidate(n)?16:bytes.get(n.id)||q.kb;
+      const min=id==='image'&&app('encode')(n)?16:id==='feed'&&candidate(n)?16:
+        id==='vod'&&app('encode')(n)?128:id==='crawler'&&app('fetch')(n)?32:bytes.get(n.id)||q.kb;
       for(const e of out.get(n.id)){
         // Keep 0 as inherit. In particular, never shrink a larger packet
         // after a hop or erase differences between two incoming routes.
@@ -3495,9 +4300,10 @@
     const a=L.analyze(d,payloadFloor);
     const expected={end:q.id==='chat'?3:1};
     if(q.id==='product')expected.goods=1;
-    if(q.id==='image')expected.original=1;
+    if(q.id==='image'||q.id==='vod')expected.original=1;
     if(q.id==='chat')expected.history=1;
-    const receipts={expected,cached:q.id==='product'?'goods':'end'};
+    if(q.id==='charge')expected._payment=1;
+    const receipts={expected,cached:q.id==='product'?'goods':'end',singleCharge:q.id==='charge'};
     const r=L.simulate(d,{trace:false,light:true,deliveryMs:q.delivery,receipts,quotaArrivals:true,payloadFloor});
     const pct=n=>r.sent?100*n/r.sent:0,delivery=r.delivery;
     const success=pct(r.ok),onTime=pct(r.timely),complete=r.receipts.complete;
@@ -3511,6 +4317,14 @@
     ];
     if(delivery)checks.push(['交付 P95',delivery.p95,q.delivery,'≤','ms'],
       ['最终交付比例',pct(complete),q.success,'≥','%'],['截止未确认',background.pending,0,'≤','条']);
+    if(q.id==='aggregate'){
+      const summaries=Object.values(r.nodes).reduce((sum,s)=>sum+s.summaries,0);
+      const included=Object.values(r.nodes).reduce((sum,s)=>sum+s.included,0);
+      checks.push(['生成的非空窗口',summaries,Math.ceil(r.observedMs/100),'≤','条'],
+        ['未成功写入的窗口',r.nodes.end.dropped,0,'≤','条'],
+        ['窗口与提交次数差异',Math.abs(r.nodes.end.arrived-summaries),0,'≤','条'],
+        ['汇总覆盖条数与输入差异',Math.abs(included-r.sent),0,'≤','条']);
+    }
     checks.push(['重复交付的请求',r.receipts.duplicate,0,'≤','笔'],['已报完成却缺少输出',r.receipts.missing,0,'≤','笔']);
     const tests=checks.map(([label,value,target,dir,unit])=>({label,value,target,dir,unit,
       pass:value!=null&&(dir==='≤'?value<=target+1e-9:value+1e-9>=target)}));
@@ -3527,7 +4341,8 @@
       return {id:n.id,arrived:s.arrived,served:s.served,fail:s.dropped,hits:s.hits,acked:s.acked,
         wait:s.meanWait,buffer:s.peakBuffer,confirmed:s.published,peak: r.resources.workloads[n.id].peakOnline};
     });
-    const cause=r.receipts.duplicate?{title:'一次输入产生了多余的成功输出',detail:'检查重试范围。一个分支失败时重放整组会重复推送或写入。缩小重试范围，并在实际服务验证业务幂等。'}:
+    const cause=r.receipts.duplicate?{title:q.id==='charge'?'渠道调用或结果提交重复':'一次输入产生了多余的成功输出',detail:q.id==='charge'?
+      '核对同一入口请求触发的渠道调用次数。账本提交失败后不能重放整段支付流程。先按幂等标识查询渠道结果。':'检查重试范围。一个分支失败时重放整组会重复推送或写入。缩小重试范围，并在实际服务验证业务幂等。'}:
       problem?{title:problem.title,detail:problem.detail,evidence:problem.evidence,focus}:
       {title:'核对排队与慢路径',detail:'比较入口等待、处理时间和交付时限，逐段检查调用。'};
     return {seed:d.flow.seed,pass:tests.every(v=>v.pass),tests,p95,success,onTime,good,complete,useful,
@@ -3729,6 +4544,7 @@
     const endTimes=[];
     function recordOutput(ticket,id){
       if(!ticket||!contract||!Object.hasOwn(contract.expected,id))return;
+      if(Array.isArray(ticket)){for(const member of ticket)recordOutput(member,id);return;}
       const hits=ticket.outputs;
       hits[id]=(hits[id]||0)+1;
       if(hits[id]>contract.expected[id]&&!ticket.duplicate){
@@ -3815,10 +4631,20 @@
           const best=Math.min(...targets.map(w=>(w.pending||0)/w.e.weight));
           targets=targets.filter(w=>(w.pending||0)/w.e.weight===best);
         }
-        const total=targets.reduce((sum,w)=>sum+w.e.weight,0);
-        let pick=total*s.route();
-        const chosen=targets.find(w=>(pick-=w.e.weight)<0)||targets.find(w=>w.e.weight>0);
-        targets=[chosen];
+        if(s.n.type==='ring'){
+          if(!s.keys){
+            const links=new Map(targets.map(w=>[w.e.to,w]));
+            s.keys=L.distribution(targets.map(w=>w.e),s.t).owners.map(id=>links.get(id));
+          }
+          const draw=s.route(),hot=s.t.skew/100;
+          const i=draw<hot?0:Math.min(s.keys.length-1,Math.floor((draw-hot)*s.keys.length/(1-hot)));
+          targets=[s.keys[i]];
+        }else{
+          const total=targets.reduce((sum,w)=>sum+w.e.weight,0);
+          let pick=total*s.route();
+          const chosen=targets.find(w=>(pick-=w.e.weight)<0)||targets.find(w=>w.e.weight>0);
+          targets=[chosen];
+        }
       }
       function send(w,finish) {
         assert(++emitted<=limits.visits,'下游调用过多，请减少调用倍数或缩短时长。');
@@ -3928,6 +4754,30 @@
         } else b.failed++;
       };
     }
+    // A processing-time count, per task instance. One downstream call settles
+    // every member, including its own delivery deadline and queue receipt.
+    function collect(s,job,done,r){
+      const end=(Math.floor(now/s.p.windowMs)+1)*s.p.windowMs;
+      const pending=s.batches??=new Map(),key=job.replica+'/'+end;
+      if(pending.has(key)){pending.get(key).push([job,done]);return;}
+      const batch=[[job,done]];
+      pending.set(key,batch);
+      at(end,()=>{
+        pending.delete(key);
+        const kept=batch.filter(([item])=>s.windows.delete(item));
+        if(!kept.length)return;
+        s.summaries=(s.summaries||0)+1;
+        s.included=(s.included||0)+kept.length;
+        let size=0;
+        for(const [item] of kept){
+          hw.give(r,item.kb/1024);size=Math.max(size,item.kb);
+          if(item.span){item.span.release=now;item.span.action='汇总 '+kept.length+' 条';}
+        }
+        const trace=kept.find(([item])=>item.trace?.spans)?.[0].trace;
+        const group=contract?{...trace,ticket:kept.map(([item])=>item.trace?.ticket)}:trace;
+        route(s,size,success=>{for(const [,settle] of kept)settle(success);},group,null,job.replica);
+      });
+    }
     function forward(s,job,done) {
       const {n,p}=s;
       if(isBroker(n)) {
@@ -3954,6 +4804,7 @@
         const r=s.instances[job.replica],why=hw.claim(s,r,job.kb/1024);
         if(why)return fail(s,why,done,job.span);
         s.windows.add(job);
+        if(s.t.emit==='count')return collect(s,job,done,r);
         return at(Math.ceil(now/p.windowMs)*p.windowMs,()=>{
           if(s.windows.delete(job)) {
             hw.give(r,job.kb/1024);
@@ -3990,6 +4841,7 @@
       else if(n.type==='click')io=scanIO(p);
       else if(n.type==='gateway')work+=s.t.authMs;
       else if(p.units)work*=p.units;
+      work+=L.extraWork(n,s.t);
       const extra=L.costExtra(n,s.t,job.op);
       job.hot=locked;job.spill=extra.spill;job.extra=extra.wait*factor;
       job.io=(io+extra.io)*factor;job.work=work*s.vary()*factor;
@@ -4053,16 +4905,20 @@
     function start(s,job){
       job.queued=false;
       update(s);
-      let replica=-1;
+      let replica=-1,minimum=Infinity;
       for(let i=0;i<s.instances.length;i++){
         const r=s.instances[i];
         if(!r.up||r.used>=s.lanes||r.m?.offline||r.evicted)continue;
-        if(replica===-1||r.used<s.instances[replica].used||
-          r.used===s.instances[replica].used&&i===job.preferred)replica=i;
+        const spent=s.n.type==='snowflake'&&r.tick===Math.floor(now)?r.sequence:0;
+        const load=r.used+spent;
+        if(load<minimum||load===minimum&&i===job.preferred){replica=i;minimum=load;}
       }
       hw.unbuffer(job);
       if(replica<0)return fail(s,'down',job.done,job.span);
       job.replica=replica;s.instances[replica].used++;s.active.add(job);
+      // A payment attempt is visible at the external boundary, even when
+      // the subsequent commit fails and a queue redelivers the command.
+      if(contract?.singleCharge&&s.p.job==='payment')recordOutput(job.trace?.ticket,'_payment');
       if(job.span){job.span.start=now;job.span.replica=replica+1;}
       s.started++;s.waitTime+=now-job.arrival;
       serviceTime(s,job);
@@ -4108,7 +4964,12 @@
       const why=hw.traffic(s,kb)||hw.onDemand(s);
       if(why==='payload')wire.rejectedKB=Math.max(wire.rejectedKB||0,kb);
       if(why)return fail(s,why,done,span);
-      if(s.p.limit>0){
+      if(s.p.limit>0&&s.t.algorithm==='bucket'){
+        const credit=Math.min(s.t.burst,(s.credit??s.t.burst)+(now-(s.refilled??now))*s.p.limit/1000);
+        s.refilled=now;s.credit=credit;
+        if(credit<1-1e-10)return fail(s,'limit',done,span);
+        s.credit=Math.max(0,credit-1);
+      }else if(s.p.limit>0){
         const sec=Math.floor(now/1000);
         if(s.rateWindow!==sec){s.rateWindow=sec;s.accepted=0;}
         if(s.accepted>=s.p.limit)return fail(s,'limit',done,span);
@@ -4256,7 +5117,7 @@
       nodes[id]={arrived,served,started,faults,hits,filtered,reads,writes,scans,published,acked,retried,exhausted,
         dropped:Object.values(faults).reduce((sum,n)=>sum+n,0),peakWait,peakBuffer,peakUsage,depth,inflight,lastClear,timeline,
         meanWait:started?s.waitTime/started:0,meanService:served?s.serviceTime/served:0,usage:s.slotTime?s.loadTime/s.slotTime:0,
-        queued:s.waiting.size,windows:s.windows.size,busy:s.active.size};
+        queued:s.waiting.size,windows:s.windows.size,busy:s.active.size,summaries:s.summaries||0,included:s.included||0};
     }
     const links={};
     for(const [id,w] of wires){
@@ -4350,4 +5211,295 @@
       self.postMessage({result});
     } catch(e) {self.postMessage({error:e.message});}
   };
+})();
+
+// Each post opens an isolated baseline. Only the stated fields change on the
+// second run, so edits elsewhere on the reader's canvas remain in effect.
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab;
+  function noteExercise(key) {
+    if(!L.own(L.catalog,key))return null;
+    let d=L.example('empty');
+    const steady=seconds=>Object.assign(d.flow,{mode:'steady',arrival:'fixed',seconds,drain:15,seed:42});
+    function part(type,p={},tune={},name=''){
+      const n=L.makeNode('n'+(d.nodes.length+1),type,d.nodes.length*236,0,name,p);
+      if(p.job&&!p.data)n.p.data=L.jobs[p.job][2];
+      if(Object.keys(tune).length)n.tune=tune;
+      d.nodes.push(n);return n;
+    }
+    const web=(rps,kb=2,seconds=10,tune={})=>{
+      steady(seconds);return part('http',{rps,kb},tune);
+    };
+    const event=(rps,kb=1,seconds=10,tune={})=>{
+      steady(seconds);return part('event',{rps,kb},tune);
+    };
+    const wire=(u,v,options)=>{
+      const e=L.makeEdge('e'+(d.edges.length+1),u.id,v.id,options);
+      d.edges.push(e);return e;
+    };
+    const chain=(...path)=>path.slice(1).map((v,i)=>wire(path[i],v));
+    function place(n,opts={},name='',kind='server'){
+      const id='h'+((d.hosts?.length||0)+1);
+      const h=L.host(id,kind,name||L.catalog[n.type].title+' 主机',opts);
+      (d.hosts??=[]).push(h);(n.on??=[]).push(id);return h;
+    }
+    const changes=[];
+    const modify=(obj,values,group='p')=>changes.push({id:obj.id,group,values,type:obj.type||obj.kind});
+    const tune=(n,values)=>modify(n,values,'tune');
+    const focus=()=>d.nodes.find(n=>n.type===key);
+    const lesson=(question,action)=>{
+      d.name=L.catalog[key].title+' · 笔记实验';
+      return {design:L.validate(d),target:focus().id,note:key,question,action,changes};
+    };
+    const worker=(lanes,ms)=>part('worker',{copies:1,lanes,ms,cv:0});
+    const broker=(type,p={},t={})=>part(type,{early:true,cv:0,...p},t);
+    const db=(type='mysql',p={},t={})=>part(type,{write:0,scan:0,cv:0,...p},t);
+    const use=id=>{d=L.interviewDesign(id,true);};
+    let a,b,c,h;
+    switch(key){
+      case 'http':
+        wire(web(1000,2,10,{header:1,handshake:30}),part('service',{job:'order',ms:6,cv:0}),{mbps:32});
+        tune(focus(),{reuse:'fresh'});
+        return lesson('同样的业务每次重新建连，在途请求和尾延迟会怎样变化？','每次重建连接');
+      case 'event':
+        chain(event(9600,.75,10,{meta:.5}),b=part('service',{job:'convert',ms:.2,cv:0}));
+        tune(focus(),{records:16});modify(focus(),{rps:600});modify(b,{ms:1.7});
+        return lesson('保持每秒 9,600 条事件。每包 16 条后，调用和传输量有何不同？','改为每包 16 条');
+      case 'iot':
+        chain(part('iot',{rps:1200}),a=part('service',{copies:1,lanes:3,ms:1,cv:0,queue:70000}));
+        Object.assign(d.flow,{seconds:65,arrival:'fixed',factor:6,begin:10,length:15});
+        modify(a,{queue:1000});
+        return lesson('补传时的最大积压是多少？等待空间变小后，有多少输入被拒绝？','仅允许排队 1,000 条');
+      case 'lb':
+        chain(web(1080,2,20),a=part('lb',{lanes:1024,cv:0},{clients:4096}));
+        b=part('service',{copies:1,lanes:8,ms:10,cv:0,queue:700},{},'后端 A');
+        c=part('service',{copies:1,lanes:8,ms:20,cv:0,queue:700},{},'后端 B');
+        b.y=-106;c.x=b.x;c.y=106;
+        modify(wire(a,b),{weight:2},'edge');wire(a,c);place(a);
+        return lesson('慢后端的队列是否已满？把权重分配给更快的 A，再检查拒绝数。','A 的权重改成 2');
+      case 'gateway':
+        chain(web(1500,2,10,{header:1}),a=part('gateway',{cv:0}),part('service'));place(a);
+        tune(a,{authMs:2});
+        return lesson('每次多两毫秒鉴权，一台四核网关能否继续接住每秒 1,500 次请求？','鉴权增加 2 ms');
+      case 'socket':
+        chain(event(100,4,5),a=part('socket',{}, {socketKB:64}),part('service'));
+        place(a,{cores:2,ram:8192,files:65536});tune(a,{idle:50000});
+        return lesson('消息速率不变，多出五万条空闲连接会占用多少内存和文件描述符？','加五万条常驻连接');
+      case 'service':
+        chain(web(900),a=part('service',{copies:1,hold:true,lanes:64,ms:3,cv:0},{pool:24},'首页服务'),
+          b=part('service',{copies:1,lanes:64,ms:30,cv:0},{},'候选读取')).forEach(e=>e.delay=0);
+        place(a,{cores:4},'首页主机');place(b,{cores:32},'候选主机');modify(a,{hold:false});
+        return lesson('在等待下游时释放并发槽，连接池约束和积压有何变化？','关闭等待占槽');
+      case 'worker':
+        chain(event(100,1,20),broker('rabbit'),a=worker(8,50));modify(a,{fault:'all',at:3,down:3});
+        return lesson('工人停机三秒，持续输入的情况下多久能清掉积压？','第 3 秒起停机 3 秒');
+      case 'lambda':
+        chain(event(20,1,5),a=part('lambda',{ms:100,cv:0}),part('s3',{ms:8,cv:0},{action:'put'}));
+        Object.assign(d.flow,{mode:'trace',trace:[0,0,20,20,0]});
+        h=place(a,{min:0,max:8,podRAM:1769,boot:50},'函数环境','lambda');
+        modify(h,{boot:400},'host');
+        return lesson('从零启动遇上短促的高峰，谁会等到热实例，谁会被拒绝？','启动改为 400 ms');
+      case 'redis':
+        chain(web(20000),part('service',{ms:.2,cv:0}),a=part('redis',{hit:99,ms:.02,cv:0},{dataset:1000,quota:1000}),
+          db('mysql',{lanes:1,ms:2.5}));
+        modify(a,{hit:95});
+        return lesson('命中率少四个百分点，回源量和数据库拒绝数会增加多少？','命中率降到 95%');
+      case 'memcached':
+        chain(web(40,2,30),part('service'),a=part('memcached',{hit:90,kb:512},{dataset:64,quota:64}),db());
+        modify(a,{kb:1200});
+        return lesson('让单条记录超过缓存条目上限，再看有效命中和回源流量。','条目改为 1,200 KiB');
+      case 'cdn':
+        chain(web(20000),a=part('cdn',{hit:98}),part('s3'));tune(a,{bypass:5});
+        return lesson('保留名义命中率，让少量请求绕过缓存，检查源站每秒承受多少调用。','5% 绕过缓存');
+      case 'mysql':
+        chain(web(250),part('service'),a=db('mysql',{writeMs:5,rows:1000000,readMB:250},{activeMB:512,bufferMB:128}));
+        modify(a,{scan:1});
+        return lesson('混入少量全表扫描，观察读盘量、等待和未完成请求。','1% 全表扫描');
+      case 'postgres':
+        chain(web(10),part('service'),a=db('postgres',{scan:100,rows:10000},{sortMB:20,workMB:4}));
+        tune(a,{workMB:20});
+        return lesson('让排序留在内存，比较处理时间和每个活动查询占用的空间。','排序预算改为 20 MiB');
+      case 'objectdb':
+        chain(web(60),part('service'),a=db('objectdb',{ms:2,refs:12,identityHit:75}));
+        modify(a,{identityHit:25});
+        return lesson('同样加载十二个引用，上下文中的对象复用减少后要多读几次？','命中率降到 25%');
+      case 'mongo':case 'cassandra':
+        chain(web(60),a=db(key,{copies:3,write:100},{voters:3,replicaMs:1,...(key==='cassandra'?{writeCL:'all'}:{})}));
+        h=place(a,{units:2,at:2,down:2,victim:1},'A 组');place(a,{},'B 组');
+        if(key==='mongo'){
+          modify(h,{victim:0},'host');
+          return lesson('一个节点离线后多数仍在。若 A 组整组同时离线，写入还会成功吗？','同时停掉 A 组两台');
+        }
+        tune(a,{writeCL:'majority'});
+        return lesson('三个副本只剩两个可用时，ALL 和 QUORUM 的写入各能完成多少？','改为 QUORUM');
+      case 'dynamo':
+        chain(web(2400),a=db('dynamo',{},{consistency:'strong',itemKB:4}));tune(a,{itemKB:5});
+        return lesson('强一致读取跨过计费粒度后，为什么同一个热分区无法继续接收全部点查？','项目增至 5 KiB');
+      case 'sqlite':
+        d=L.example('sqlite');modify(focus(),{scan:.1});
+        return lesson('固定实测操作均值，对比 1% 和 0.1% 扫描在尖峰期间的等待。','扫描降至 0.1%');
+      case 'kafka':
+        chain(event(240),a=broker(key,{copies:3,partitions:2,consumers:6},{voters:3,minISR:2,acks:'all'}),worker(8,10));
+        modify(a,{partitions:4});
+        return lesson('消费者已经有六个。增加分区后，停发时还有多少消息没有确认？','扩到 4 个分区');
+      case 'rabbit':
+        chain(event(120),a=broker(key,{copies:3,consumers:1,prefetch:1},{queueType:'quorum'}),worker(4,20));
+        modify(a,{prefetch:4});
+        return lesson('一个消费者每次只能拿一条，四个处理槽能用满吗？','预取改为 4 条');
+      case 'sqs':
+        chain(event(100),a=broker(key,{consumers:4,prefetch:4},{mode:'fifo',groups:1}),worker(8,50));
+        tune(a,{groups:8});
+        return lesson('按组串行的任务能否在等待截止前确认？增加独立消息组再检查。','活跃组增至 8 个');
+      case 'pubsub':
+        chain(event(300,4),a=broker(key),worker(8,1));tune(a,{ordered:1});
+        return lesson('所有消息改用同一个有序键，先碰到发布配额还是消费上限？','使用单个有序键');
+      case 'flink':
+        chain(event(500,1,5),broker('rabbit',{consumers:16,prefetch:20}),part('service',{job:'dedup',ms:1,cv:0}),
+          a=part('flink',{keep:100,windowMs:100,cv:0},{emit:'count'}),db('mysql',{write:100,writeMs:2}));
+        tune(a,{emit:'each'});
+        return lesson('五秒输入会落入几个窗口？比较窗口计数和逐条转发的末端写入次数。','改成逐条转发');
+      case 'spark':
+        chain(event(200,1,5),a=part('spark',{keep:100,windowMs:100,cv:0}),db('postgres',{write:100,writeMs:2}));
+        tune(a,{emit:'count'});
+        return lesson('同样的输入与窗口，比较逐条转发和窗口计数的末端写入压力。','改为窗口计数');
+      case 's3':
+        wire(web(40,6144),a=part('s3',{readMB:250,ms:8,cv:0},{action:'put'}),{mbps:10000});
+        tune(a,{quota:30});
+        return lesson('大块上传时，先把客户端请求预算调低，再把上限与传输带宽分开核对。','每秒只允许 30 次');
+      case 'minio':
+        chain(web(80,1024),a=part('minio',{readMB:120,ms:8,cv:0},{drives:16,parity:4,action:'put'}));
+        place(a,{diskMB:120});tune(a,{parity:8});
+        return lesson('保留十六块盘，用更多校验片以后，物理写入量和等待增加多少？','改为 8 个校验片');
+      case 'limiter':
+        wire(web(2000,1,1),a=part(key,{limit:500,cv:0},{burst:60}),{delay:0,mbps:1000000});
+        tune(a,{algorithm:'fixed'});
+        return lesson('一秒内的两千次调用，满令牌桶和固定秒窗各放行几次？','改为固定秒窗');
+      case 'snowflake':
+        wire(web(2000,1,1),a=part(key,{cv:0},{bits:7,batch:128}),{delay:0});
+        modify(a,{copies:4});
+        return lesson('七个序列位、每次整批申请 128 个。独立发号节点能否挽回配额拒绝？','增加到 4 个实例');
+      case 'ring':
+        use('partition');tune(focus(),{routing:'modulo'});
+        return lesson('在节点的「参数推算」对照扩容前后换归属的键数与最忙分片的份额。','改成取余分片');
+      case 'smtp':
+        use('mail');tune(focus(),{domains:1});
+        return lesson('八个收件域集中到一个，前台延迟和后台最慢确认会一起变化吗？','集中到一个域');
+      case 'postgis':
+        use('places');tune(focus(),{density:1200});
+        return lesson('保持搜索半径不变，比较郊区和商圈的精查量与尾延迟。','每平方公里 1,200 家');
+      case 'osrm':
+        use('maps');tune(focus(),{origins:16,destinations:32});
+        return lesson('两个方向的候选数各翻两番，每秒的矩阵请求量没变，计算量变了多少？','改为 16 × 32');
+      case 'prometheus':
+        use('metrics');tune(focus(),{series:1500000});
+        return lesson('标签组合增加十倍，检查监控主机的内存、存储和入口吞吐。','增到 150 万条序列');
+      case 'zset':
+        use('board');tune(focus(),{members:5000000});
+        return lesson('赛季扩大到五百万人，单榜写入时间和常驻内存是否等比例增长？','增到 500 万名玩家');
+      case 'elastic':case 'vector':case 'click':
+        // Keep the fixed-input node IDs. Sampled service times depend on them.
+        d=L.reference(key);steady(10);d.flow.drain=5;
+        d.nodes[0].p.rps=key==='click'?10:100;
+        a=focus();place(a,{ram:key==='vector'?3072:8192,reserve:key==='vector'?512:0});
+        if(key==='elastic'){
+          tune(a,{shards:8});
+          return lesson('保持单片耗时不变，对比四核主机上的 CPU 占用和未完成请求。','每次查询 8 个分片');
+        }
+        if(key==='vector'){
+          a.tune={vectors:1000000};tune(a,{precision:'int8'});
+          return lesson('一百万条向量能否驻留在这台主机上？量化前后分别核对内存与磁盘。','改用 Int8');
+        }
+        modify(a,{rows:1000000});
+        return lesson('保持投影列不变，扫描量增大十倍后能否按时读完？','每次扫描一百万行');
+    }
+  }
+
+  function noteFields(d,change,edit){
+    const {group,id,type}=change;
+    if(group==='edge')return d.edges.find(e=>e.id===id);
+    if(group==='host')return d.hosts?.find(h=>h.id===id&&h.kind===type);
+    const n=d.nodes.find(n=>n.id===id&&n.type===type);
+    if(!n)return;
+    if(group==='p')return n.p;
+    return edit?(n.tune??={}):L.tune(n);
+  }
+  function noteCompatible(d,exercise){
+    const byId=new Map(d.nodes.map(n=>[n.id,n]));
+    const original=exercise.design;
+    // New and unrelated inputs are fine. The original path and the target
+    // of an edge/host intervention still need to represent the same work.
+    if(original.nodes.some(n=>byId.get(n.id)?.type!==n.type))return false;
+    if(original.edges.some(e=>!d.edges.some(w=>w.from===e.from&&w.to===e.to)))return false;
+    const focus=byId.get(exercise.target);
+    if(focus.type==='ring'||focus.type==='lb'){
+      if(focus.p.policy!=='split'||!d.edges.some(e=>e.from===focus.id&&e.weight>0))return false;
+    }
+    return exercise.changes.every(c=>{
+      if(c.group==='host'&&!focus.on?.includes(c.id))return false;
+      const obj=noteFields(d,c,false);
+      if(!obj)return false;
+      if(c.group==='edge'){
+        const old=original.edges.find(w=>w.id===c.id);
+        return obj.from===old.from&&obj.to===old.to;
+      }
+      return true;
+    });
+  }
+  function noteChanged(d,exercise){
+    return noteCompatible(d,exercise)&&exercise.changes.every(c=>{
+      const fields=noteFields(d,c,false);
+      return fields&&Object.entries(c.values).every(([key,value])=>fields[key]===value);
+    });
+  }
+  function noteVariant(d,exercise){
+    const next=L.validate(d);
+    L.assert(noteCompatible(next,exercise),'原实验路径或目标已更换，请先还原示例。');
+    for(const c of exercise.changes){
+      const fields=noteFields(next,c,true);
+      L.assert(fields,'原实验组件或主机已更换，请重新打开笔记实验。');
+      Object.assign(fields,c.values);
+    }
+    return L.validate(next);
+  }
+  // Show the measurement that answers the article's question. In particular
+  // a fast queue admission can conceal a much slower downstream delivery.
+  function noteMetric(d,r,ex) {
+    if(!r||!ex?.note||!noteCompatible(d,ex))return null;
+    const n=d.nodes.find(n=>n.id===ex.target&&n.type===ex.note);
+    const m=n&&r.nodes[n.id];
+    if(!m)return null;
+    const t=L.tune(n),out=d.edges.filter(e=>e.from===n.id);
+    // Downstream totals may include unrelated producers added by a reader.
+    const sent=out.length===1?r.links[out[0].id]?.count:null;
+    const child=out.length===1?r.nodes[out[0].to]:null;
+    const peak=r.resources.hosts.find(h=>h.members.some(v=>v.id===n.id))?.peak;
+    const stat=(label,value,unit='',places=0)=>Number.isFinite(value)?{key:n.type,label,value,unit,places}:null;
+    switch(n.type){
+      case 'http':case 'lambda':case 'osrm':case 'postgis':
+        return stat('入口 P95',r.p95,'ms',2);
+      case 'event':return stat('输入信封',r.sent,'包');
+      case 'iot':return stat('下游最大排队',child?.peakWait,'条');
+      case 'gateway':return stat('主机峰值 CPU',peak?.cpu*100,'%',1);
+      case 'socket':return stat('主机内存峰值',peak?.mem,'MiB',1);
+      case 'limiter':case 'snowflake':case 'service':return stat('成功请求',r.ok,'次');
+      case 'ring':return out.length>1?stat('扩容迁移样本',L.expansion(out,t).moved,'键'):null;
+      case 'worker':return stat('后台最高在途',r.background.peak,'条');
+      case 'smtp':return r.background.acked?stat('后台最慢确认',r.background.worstDelay,'ms',1):null;
+      case 'redis':case 'memcached':case 'cdn':return stat('本段发起回源',sent,'次');
+      case 'mysql':case 'sqlite':return stat('数据库最大排队',m.peakWait,'条');
+      case 'objectdb':case 'postgres':return m.served?stat('本地平均处理',m.meanService,'ms',2):null;
+      case 'lb':case 'mongo':case 'cassandra':case 'dynamo':case 'pubsub':case 's3':
+        return stat('入口失败',r.failed,'次');
+      case 'sqs':return stat('截止未确认',r.background.pending,'条');
+      case 'kafka':case 'rabbit':return stat('停发时等待与未确认',m.timeline[d.flow.seconds-1]?.q,'条');
+      case 'flink':case 'spark':return stat('本段发往下游',sent,'次');
+      case 'minio':return stat('主机存储峰值',peak?.volume,'MiB',1);
+      case 'elastic':case 'click':return stat('截止未完成',r.open,'次');
+      case 'vector':case 'zset':return stat('每实例静态内存预算',L.staticMemory(n,t,0),'MiB',1);
+      case 'prometheus':return stat('每实例存储预算',L.staticDisk(n,t)/1024,'GiB',1);
+      default:return null;
+    }
+  }
+  Object.assign(L,{noteExercise,noteCompatible,noteChanged,noteVariant,noteMetric});
 })();

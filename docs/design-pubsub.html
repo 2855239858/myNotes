@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Google Cloud Pub/Sub 多接一个订阅者，为什么结算少了一半事件？ · myNotes</title>
+<meta name="description" content="同一段播放记录既要更新推荐，也要进入结算。把两套服务接到同一份订阅上，可能恰好让它们各自只拿到部分记录。">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+</head><body class="article-view design-reading" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design.html">系统设计</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design-components.html">组件笔记</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><span>Pub/Sub</span></nav></div><div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>队列与事件流 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="同类组件"><a href="design-kafka.html">Kafka</a><a href="design-rabbit.html">RabbitMQ</a><a href="design-sqs.html">Amazon SQS</a><a href="design-pubsub.html" aria-current="page">Pub/Sub</a></nav>
+<nav class="rail-end" aria-label="系统设计">
+<a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
+<a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#两个客户端和两份订阅画出来差在哪里">两个客户端和两份订阅，画出来差在哪里</a><a href="#今天才接入的业务能拿到昨天的数据吗">今天才接入的业务，能拿到昨天的数据吗</a><a href="#同一设备的开始与结束谁先被看见">同一设备的开始与结束，谁先被看见</a><a href="#恰好一次到底覆盖哪一段">恰好一次到底覆盖哪一段</a><a href="#在画布上把发布受限和消费积压分开">在画布上把发布受限和消费积压分开</a><a href="#面试里先定义谁需要收到全部消息">面试里先定义谁需要收到全部消息</a><a href="#practice">把取舍带回画布</a></nav></details>
+<main id="main" class="reader sd-article">
+<header class="reader-head"><div class="kicker">组件笔记　/　队列与事件流　/　Pub/Sub</div>
+<h1>Google Cloud Pub/Sub 多接一个订阅者，为什么结算少了一半事件？</h1><p class="subtitle">同一段播放记录既要更新推荐，也要进入结算。把两套服务接到同一份订阅上，可能恰好让它们各自只拿到部分记录。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=pubsub,kafka&amp;experiment=pubsub&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 Kafka</a>
+<a href="system-design-lab.html?compare=pubsub,kafka&amp;experiment=pubsub&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<a href="system-design-lab.html?experiment=pubsub"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<a href="system-design-lab.html?compare=pubsub,kafka&amp;experiment=pubsub&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
+<div class="prose"><h2 id="两个客户端和两份订阅画出来差在哪里">两个客户端和两份订阅，画出来差在哪里</h2>
+<p>设想音乐应用新增一项需求。用户听完一首歌，原先只有推荐团队读取播放结束事件，现在结算团队也要保存一份。工程师给新服务配置了相同的主题和订阅名称。发布了四条测试消息，推荐拿到第一条与第三条，结算拿到第二条与第四条。四条都得到了确认，队列里没有剩余，可两边的结果都不全。</p>
+<p><a href="https://docs.cloud.google.com/pubsub/docs/pubsub-basics">Google Cloud 的 Pub/Sub 体系说明</a>把两种关系分得很清楚。同一份订阅下，多个客户端分担收到的消息，具体分配不保证一人一半。若希望每类业务都能处理完整一份，应让推荐和结算各有独立订阅，挂到同一个主题下。推荐团队再启动十个客户端，只增加本组的处理能力，不会让结算多出十份账单。</p>
+<p><a href="https://engineering.atspotify.com/2019/11/spotifys-event-delivery-life-in-the-cloud">Spotify 的事件交付工程文章</a>介绍过基于 Cloud Pub/Sub 的事件平台，播放结束事件同时参与版税、用户指标等不同用途。上面四条消息是我们为解释接线错误构造的例子。它要说明一个实际的设计判断，先数有几套独立的完成标准，再数每套需要多少并行工作者。</p>
+<h2 id="今天才接入的业务能拿到昨天的数据吗">今天才接入的业务，能拿到昨天的数据吗</h2>
+<p><a href="https://docs.cloud.google.com/pubsub/docs/subscription-overview">订阅概览</a>说明了常规订阅从创建后开始接收消息。新建订阅不应被当成自动获得全部历史。若结算从周三开始接入，却要从周一算起，就要先确定主题有没有保留那段记录，或是否另有完整归档，再安排补算和实时处理的交界。</p>
+<p>如果可用的保留范围足够，<a href="https://docs.cloud.google.com/pubsub/docs/replay-overview">回放和定位说明</a>介绍了如何按时间或快照调整确认状态。回放会使一些之前处理过的消息再次进入计算。可以把结算记录按播放事件标识和规则版本组织，让同一版本的补算重复执行时结果稳定。若新规则本来就要重算旧账，单纯丢弃所有已经出现过的事件编号反而会阻止正确的重算。</p>
+<p>实际切换时，先在独立输出里跑补算，在实时路径和历史路径保留一段重叠，按事件编号核对差异。确认重叠区没有遗漏，也没有重复入账，再让读者切到新的统计版本。不能只根据两个订阅当前都没有积压，就断定它们处理过完全相同的历史。</p>
+<h2 id="同一设备的开始与结束谁先被看见">同一设备的开始与结束，谁先被看见</h2>
+<p>假设播放器每次会话会产生开始、暂停、恢复和结束。若只关心每次完成播放的总数，可能无需给所有消息排序。若要根据操作序列恢复当前播放状态，就需要确定同一设备上哪一条更晚。可以给同一播放会话使用相同的有序键，并让订阅开启消息排序。</p>
+<p><a href="https://docs.cloud.google.com/pubsub/docs/ordering">Pub/Sub 的顺序说明</a>要求相关消息按相同键在同一区域发布，顺序由服务接收的先后决定。两个独立客户端的网络延迟不同，现实中先发生的事件可能后来才发到服务端。若要恢复设备上的真实次序，事件里还应保留会话编号和设备序列，并为缺口设计补读或过期策略。</p>
+<p>再看一个细节。某个键下依次投递三条消息，第二条没有及时确认。按有序交付的重投规则，后续同键消息也可能被重新投递，包括已经确认过的后续消息。消费端不能只为刚刚超时的那一条准备防重。一个长时间失败的键还会让同一顺序范围里的后续处理变慢，给整家机构共用一个键，就扩大了故障影响。</p>
+<h2 id="恰好一次到底覆盖哪一段">恰好一次到底覆盖哪一段</h2>
+<p><a href="https://docs.cloud.google.com/pubsub/docs/exactly-once-delivery">恰好一次交付文档</a>限定了适用范围。功能用于拉取订阅，包括流式拉取，订阅客户端需要连接同一区域。针对服务分配的消息编号，成功确认后不会再次投递。若确认期限已经过期，合法的新投递可能出现，此时旧的确认凭据不再有效。推送订阅和导出订阅不能直接套用这项保证。</p>
+<p>结算服务先把费用记入外部数据库，随后进程在确认前退出。下一位处理者仍要判断这笔费用是否已经入账。可将播放事件编号与账目写入放在同一事务，重投时查到已有结果再确认。若发布者把同一次播放当成两次独立发布，服务可能给它们不同的消息编号，仍需要业务标识把两者认出来。</p>
+<p>排查时先按订阅比较<a href="https://docs.cloud.google.com/pubsub/docs/monitoring">未确认数量与最老消息年龄</a>，再记录每个键的处理时间和确认成功率。若服务大量领入消息，处理线程却来不及执行，按<a href="https://docs.cloud.google.com/pubsub/docs/flow-control">订阅端流量控制指南</a>同时限制尚未确认的条数和字节数。每份录音摘要很大时，只限制数量可能仍然耗尽内存。</p>
+<h2 id="在画布上把发布受限和消费积压分开">在画布上把发布受限和消费积压分开</h2>
+<p><a href="https://cloud.google.com/pubsub/quotas">服务配额</a>给每个有序键的发布吞吐规定了每秒 1 MB。实验按十进制一百万字节算。每条 4 KiB，每秒 300 条就是 1,228,800 字节。都属于一个键时，每秒最多容下约 244 条这样大小的完整消息。若业务真的允许均匀分到两个独立有序键，每键每秒只需约 61.4 万字节。</p>
+<p>连接业务事件、Google Cloud Pub/Sub 和后台 Worker，按上面的大小和速率平稳等间隔发送 10 秒。队列开启入队成功就返回，Worker 平均处理 1 毫秒，两处耗时变异系数设为零。把有序键数从 0 改为 1，再改为 2。当前模型的第一和第三轮均接收 3,000 条，单键时约 560 条因发布配额被拒。</p>
+<p>保留单键，把 Worker 处理均值改为 5 毫秒。发布预算未变，但第 10 秒结束时又多了约 600 条已接收却未确认的工作。画布按每个键一条处理通道估算，没有维护真实键分布或多份独立订阅。两条下游连线也不能证明两边各自的确认、保留和重放是独立的。</p>
+<h2 id="面试里先定义谁需要收到全部消息">面试里先定义谁需要收到全部消息</h2>
+<p><a href="https://leetcode.com/discuss/post/6675908/">一位候选人的低层设计自述</a>要求持久发布订阅队列把主题消息按序交给所有订阅者，未经雇主核实，也没有点名 Google Cloud 产品。以下追问把题干的承诺和实际接口对齐。</p>
+<p><strong>每台设备都要完整收到，能不能把设备都接到一份订阅？</strong> 先问订阅者的身份是一个业务组还是单独设备。若是后者，每台设备都需要独立进度。可以由应用保存设备游标和可回放历史，再由共享服务处理连接，单靠共享订阅无法保证逐台覆盖。</p>
+<p><strong>原题若要求跨所有键严格有序怎么办？</strong> 需要一个决定全局先后的地方，并规定故障时谁能继续编号。可在能承受的流量下集中排序，测量串行位置的吞吐。若瓶颈不可接受，与需求方核对哪些事件确实存在先后依赖，不能悄悄把全局顺序换成组内顺序。</p>
+</div><section class="sd-next">
+<h2 id="practice">把取舍带回画布</h2>
+<p>只按一整家机构设置有序键，旗下所有设备会共用发布带宽和处理次序。多加消费者也无法把一个键自动拆开。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=pubsub"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
+<details><summary>一条播放结束消息需要推荐和结算分别处理一次。开两个客户端并启用恰好一次交付，为什么仍然可能少算？</summary><p>同一订阅中的客户端主要用于分担任务。给两个业务分别建立订阅，独立确认，再用业务事件编号核对每一侧的最终结果。</p></details>
+<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
+<div class="sd-related">
+<a href="system-design-cases.html#v1-10"><small>卷一 · 10</small>通知系统</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-notify"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=notify"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><div class="sd-related">
+<a href="system-design-cases.html#v1-12"><small>卷一 · 12</small>聊天系统</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-chat"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=chat"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><div class="sd-related">
+<a href="system-design-cases.html#v2-4"><small>卷二 · 04</small>分布式消息队列</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-mq"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=mq"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
+<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#broker"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>队列与事件流</a>
+<a href="design-kafka.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>Kafka 有六个消费者，为什么只有两个在干活？</a></nav>
+</main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

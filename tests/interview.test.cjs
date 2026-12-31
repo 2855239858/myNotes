@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 for(const name of ['model','traits','deployment','hardware','activities','experiments',
-  'decisions','diagnostics','interviews','assessment','engine'])require('../web/playground/'+name+'.js');
+  'decisions','diagnostics','interviews','course','workshop','assessment','engine'])require('../web/playground/'+name+'.js');
 const L=globalThis.DesignLab;
 const prompts=require('../web/playground/interview-prompts.json');
 const primary=id=>L.interviewDesign(id,true);
@@ -22,7 +22,7 @@ function host(d,names,kind='server',custom={}){
   return h;
 }
 test('all prompts are sourced and both editable solutions satisfy the same interview',()=>{
-  assert.equal(Object.keys(L.interviews).length,10);
+  assert.equal(Object.keys(L.interviews).length,31);
   assert.deepEqual(Object.keys(prompts).sort(),Object.keys(L.interviews).sort());
   for(const q of Object.values(L.interviews)){
     const {id}=q,p=prompts[id];
@@ -271,4 +271,133 @@ test('budget is separate from performance, cuts are retested and do not mutate t
   const slow=L.execute('interview',t,{id:'short'});
   assert.ok(!slow.student.performance);assert.equal(slow.reduction,null);
   assert.equal(slow.student.stages[1].runs[0].cause.focus.owner,'end');
+});
+
+test('syllabus covers both volumes, original practice keys and importable examples',()=>{
+  const syllabus=require('../web/playground/syllabus.json'),all=new Set();
+  for(const vol of [1,2])assert.deepEqual(syllabus.filter(c=>c.vol===vol).map(c=>c.no),
+    Array.from({length:vol===1?16:13},(_,i)=>i+1));
+  assert.equal(syllabus.filter(c=>c.id).length,26);
+  for(const c of syllabus){
+    for(const tech of c.parts)assert.ok(Object.hasOwn(L.catalog,tech),tech);
+    for(const k of [c.id,c.extra].filter(Boolean)){
+      assert.ok(!all.has(k));all.add(k);
+      assert.deepEqual(L.example('study-'+k),primary(k));
+      const v=L.sizingExercise(k);
+      assert.ok(v.value>0&&L.sizingExercise(k,v.value).pass);
+      assert.ok(v.title&&v.unit&&v.why&&v.formula&&v.prompt);
+    }
+  }
+  assert.deepEqual(all,new Set(Object.keys(L.interviews)));
+  assert.equal(L.example('chat').name,'消息广播');
+  assert.equal(L.example('study-chat').name,'在线群聊');
+});
+test('every new exercise rejects a direct wire, plus a bypass of required work',()=>{
+  for(const q of Object.values(L.interviews).filter(q=>q.course)){
+    const d=L.interviewDesign(q.id);
+    d.edges.push(L.makeEdge('fast','src','end'));
+    assert.ok(wrong(d,q.id).length,q.id+' direct');
+    const bypass=primary(q.id);
+    bypass.nodes[0].p.policy='split';
+    bypass.edges.push(L.makeEdge('bypass','src','end',{weight:.01}));
+    assert.ok(wrong(bypass,q.id).length,q.id+' alternate');
+  }
+});
+test('shared rate limiting counts only real rejections and fixed and bucket limits differ',()=>{
+  for(const [algo,expected] of [['fixed',500],['bucket',559]]){
+    const n=node(primary('throttle'),'rate');n.tune.algorithm=algo;
+    assert.deepEqual(L.limiterProbe(n),{admitted:expected,rejected:2000-expected});
+  }
+  const d=primary('throttle');node(d,'rate').p.limit=0;
+  assert.ok(wrong(d,'throttle').some(c=>c.field==='limit'));
+});
+test('routing campaigns exercise stable ownership and hotspot demand',()=>{
+  const d=primary('partition'),n=node(d,'router');
+  const e=d.edges.filter(v=>v.from==='router');
+  const ring=L.expansion(e,L.tune(n));
+  assert.ok(ring.moved<ring.keys*.5);
+  n.tune.skew=100;
+  const r=L.simulate(d),a=L.analyze(d);
+  assert.equal(Math.max(r.nodes.part0.arrived,r.nodes.part1.arrived),r.sent);
+  assert.equal(Math.max(a.stat.get('part0').ratio,a.stat.get('part1').ratio),1);
+  n.tune.routing='modulo';
+  assert.ok(L.expansion(e,L.tune(n)).moved>ring.moved);
+  assert.ok(wrong(d,'partition').some(c=>c.field==='routing'));
+});
+test('stable ID budgets are enforced per millisecond on each active machine',()=>{
+  const d=L.reference('snowflake'),n=node(d,'nt');
+  Object.assign(d.flow,{mode:'steady',arrival:'fixed',seconds:1});
+  Object.assign(d.nodes[0].p,{rps:2000,kb:1});
+  Object.assign(n.p,{copies:4,cv:0});n.tune={bits:7,batch:128};d.edges[0].delay=0;
+  assert.equal(L.simulate(d).ok,2000);
+  n.p.copies=1;
+  const run=L.simulate(d);assert.equal(run.ok,1000);assert.equal(run.nodes.nt.faults.quota,1000);
+  n.tune.batch=129;assert.equal(L.simulate(d).ok,0);
+  n.tune={bits:20,batch:1};n.p.copies=5;assert.equal(L.analyze(d).bottleneck.cap,0);
+});
+test('component costs, limits and memory estimates use declared inputs',()=>{
+  const geo=L.makeNode('geo','postgis',0,0),p=L.tune(geo);
+  assert.equal(L.spatialChecks(p),400);p.radius=2;assert.equal(L.spatialChecks(p),1600);
+  p.spatial='scan';assert.equal(L.spatialChecks(p),1000000);
+  const route=L.makeNode('n','osrm',0,0),t={...L.tune(route),origins:16,destinations:32};
+  close(L.extraWork(route,t),511*.03);
+  close(L.workMB(route,t,'read',0),4/1024);
+  const rank=L.makeNode('r','zset',0,0),z=L.tune(rank);
+  assert.equal(L.maxSlots(rank,z),1);assert.equal(L.staticMemory(rank,z,0),100000*128/1048576);
+  close(L.extraWork(rank,{...z,command:'range'})-L.extraWork(rank,z),.01);
+  const mail=L.makeNode('m','smtp',0,0),s=L.tune(mail);
+  close(L.cost(mail,1,s).ms,32);assert.equal(L.maxSlots(mail,{...s,perDomain:2}),2);
+  const metrics=primary('metrics');
+  metrics.hosts[0].storage=100;const report=L.benchmark(metrics,'metrics');
+  assert.ok(report.stages[0].pass&&!report.stages[2].pass);
+});
+test('window level acknowledgements keep receipt cardinality and survive variant changes',()=>{
+  for(const alt of [false,true]){
+    const d=L.courseDesign('aggregate',true,alt);
+    const swap=L.variantFor(d,'window',alt?'flink':'spark');
+    const n=node(swap,'window');
+    assert.equal(n.p.windowMs,100);assert.equal(n.tune.emit,'count');
+    const peak=L.interviewRun(d,'aggregate',L.interviewStages(L.interviews.aggregate)[1],42);
+    const a=L.analyze(peak),r=L.simulate(peak,{quotaArrivals:true,receipts:{expected:{end:1}},deliveryMs:700});
+    close(a.stat.get('end').ratio,.01);
+    assert.ok(a.bottleneck.cap>1000);assert.equal(r.receipts.complete,r.sent);
+    assert.equal(r.nodes.window.included,r.sent);assert.equal(r.nodes.window.summaries,r.nodes.end.arrived);
+    assert.ok(r.nodes.end.arrived<=61&&r.nodes.end.arrived>=60);
+  }
+  const d=primary('aggregate');node(d,'end').p.error=1;
+  assert.ok(!L.benchmark(d,'aggregate').pass);
+  const clicks=primary('clicks');Object.assign(node(clicks,'process').p,{windowMs:10});
+  node(clicks,'process').tune={emit:'count'};
+  assert.ok(wrong(clicks,'clicks').some(c=>c.field==='emit'));
+});
+test('common single node alternatives, hidden side effects and retry boundaries',()=>{
+  const s=primary('scale'),v=node(s,'query');v.p.copies=1;
+  s.nodes.push({...v,id:'query2'});
+  s.edges.push(L.makeEdge('eQuery','entry','query2'),L.makeEdge('eBack','query2','cache'));
+  assert.ok(wrong(s,'scale').length);
+  node(s,'entry').tune={balance:'least'};assert.deepEqual(wrong(s,'scale'),[]);
+  for(const id of ['board','ids','mail','kv']){
+    const d=primary(id);insert(d,d.edges.length-1,{...node(d,'end'),id:'extra'});
+    assert.ok(wrong(d,id).length,id);
+  }
+  for(const index of [1,2]){
+    const d=primary('charge');
+    insert(d,index,L.makeNode('queue','rabbit',0,0,'',{lanes:1,consumers:6,prefetch:4,retries:5,backoff:1,buffer:100}));
+    node(d,'end').p.error=1;
+    const r=L.benchmark(d,'charge');
+    assert.equal(r.pass,index===2);
+    if(index===1)assert.ok(r.stages[1].tests.find(v=>v.label==='重复交付的请求').value>0);
+  }
+});
+
+test('Object storage may route each block to either group but cannot publish a block twice',()=>{
+  const d=primary('objects');
+  const group={...structuredClone(node(d,'data')),id:'another',name:'另一组'};
+  d.nodes.push(group);
+  d.edges.push(L.makeEdge('toB','gateway',group.id),L.makeEdge('publishB',group.id,'end'));
+  assert.ok(wrong(d,'objects').length);
+  node(d,'gateway').p.policy='split';
+  assert.deepEqual(wrong(d,'objects'),[]);
+  group.tune.parity=1;
+  assert.ok(wrong(d,'objects').length);
 });

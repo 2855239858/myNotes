@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elasticsearch 写入成功了，为什么还搜不到 · myNotes</title>
+<meta name="description" content="一条工单刚保存，详情页能打开，输入标题却搜不到。沿着写入、分词、刷新和跨分片查询，找出是哪一环还没准备好。">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+</head><body class="article-view design-reading" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design.html">系统设计</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design-components.html">组件笔记</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><span>Elasticsearch</span></nav></div><div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>检索与分析 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="同类组件"><a href="design-elastic.html" aria-current="page">Elasticsearch</a><a href="design-vector.html">向量检索</a><a href="design-click.html">ClickHouse</a><a href="design-postgis.html">PostGIS</a><a href="design-osrm.html">OSRM 路由引擎</a><a href="design-prometheus.html">Prometheus</a><a href="design-zset.html">Redis 有序集合</a></nav>
+<nav class="rail-end" aria-label="系统设计">
+<a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
+<a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#先证明这条记录去了哪里">先证明这条记录去了哪里</a><a href="#能找到编号怎么找不到标题">能找到编号，怎么找不到标题</a><a href="#为什么增加分片后搜索反而排队">为什么增加分片后，搜索反而排队</a><a href="#固定四核单独改变触达范围">固定四核，单独改变触达范围</a><a href="#面试追问如何兑现刚写完就能搜到">面试追问如何兑现刚写完就能搜到</a><a href="#practice">把取舍带回画布</a></nav></details>
+<main id="main" class="reader sd-article">
+<header class="reader-head"><div class="kicker">组件笔记　/　检索与分析　/　Elasticsearch</div>
+<h1>Elasticsearch 写入成功了，为什么还搜不到</h1><p class="subtitle">一条工单刚保存，详情页能打开，输入标题却搜不到。沿着写入、分词、刷新和跨分片查询，找出是哪一环还没准备好。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=elastic,vector&amp;experiment=elastic&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 向量检索</a>
+<a href="system-design-lab.html?compare=elastic,vector&amp;experiment=elastic&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<a href="system-design-lab.html?experiment=elastic"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<a href="system-design-lab.html?compare=elastic,vector&amp;experiment=elastic&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
+<div class="prose"><h2 id="先证明这条记录去了哪里">先证明这条记录去了哪里</h2>
+<p>客服创建了工单 731，标题是“退款申请失败”。页面拿到工单号，按编号打开详情可以看到它。再去全站搜索“退款”，没有任何结果。第一步是问详情页读的哪份数据。</p>
+<p>若详情页直读主库，搜索由异步事件构建，就有几个独立时刻。主库提交工单，事件离开待发送表，索引器收到指定版本，Elasticsearch 确认写入，最后刷新让新内容可以被搜索到。给这些时刻记录同一业务标识与版本，才能确定一条慢工单花时间的地方。</p>
+<p><a href="https://www.elastic.co/docs/manage-data/data-store/near-real-time-search">近实时检索的说明</a>解释了刷新怎样让新段参与搜索。写入已经被接受，搜索仍可能短暂读到旧视图。若管道甚至还没有把事件发出来，频繁刷新只会给搜索集群增加工作量。</p>
+<h2 id="能找到编号怎么找不到标题">能找到编号，怎么找不到标题</h2>
+<p>倒排索引把分析后的词项映射到包含它的文档。假设三份工单的分词结果已经核对过，“退款”对应 7、9 两条，“失败”对应 9、11 两条。两词都要出现时只剩下 9，至少一词出现时有三个候选。这是简化的集合演算。实际检索还可能考虑词频、词序、同义词与打分。</p>
+<p><a href="https://www.elastic.co/docs/solutions/search/full-text/how-full-text-works">全文检索文档</a>中讨论了分析器的作用。给中文标题建索引前，用实际样本检查写入与检索两侧的词项。工单号、租户和状态通常需要完整值匹配，适合单独的精确字段。若同一字符串既要全文搜索又要排序，可以给它配不同用途的字段表示。</p>
+<p>把条件换成“当前租户中含退款或失败的工单”，有一个很隐蔽的坑。在 <a href="https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-bool-query">bool 查询</a>里，已有必需条件或过滤条件时，可选子句默认可以一个也不满足。若两词写在 should 中，应显式要求至少匹配一个，或者把这组选项放入独立的必需子查询。用一张同租户但毫不相关的工单做反例，能很快发现这个错误。</p>
+<h2 id="为什么增加分片后搜索反而排队">为什么增加分片后，搜索反而排队</h2>
+<p>协调节点把一次请求分发到相关分片，汇总各自的高分候选，再取回所需文档。通常每个分片组选择一份可用拷贝来回答。副本可以分担不同请求，同一次查询仍可能需要覆盖所有相关分片组。</p>
+<p><a href="https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/size-shards">Elastic 的分片规划指南</a>提醒，每个分片上的一次搜索会占用一个搜索线程。只看入口每秒一百次查询，容易忽略每次还要触达多少分片。深分页时还会向前收集很多最后丢弃的候选。需要稳定地继续翻页，可以考察<a href="https://www.elastic.co/docs/reference/elasticsearch/rest-apis/paginate-search-results">时间点视图和 search_after</a>，并设置合理的保留时长。</p>
+<p><a href="https://discord.com/blog/how-discord-indexes-trillions-of-messages">Discord 的消息索引改造</a>按服务器范围与用户私信的查询边界分别组织数据。回到工单场景，按租户路由可以缩小查询范围，但最大的客户可能独占大部分写入。需要提前给超大租户设计拆分和迁移办法，查询也要带上相应的路由条件。</p>
+<h2 id="固定四核单独改变触达范围">固定四核，单独改变触达范围</h2>
+<p>点本文的「复现实验」载入 HTTP 直连 Elasticsearch 的配置，按下表依次修改每次查询的分片数。每秒 100 次、每次 2 KiB、等间隔、平稳运行 10 秒，停发后最多等待 5 秒，种子 42。连线延迟 0.4 毫秒，带宽 1,000 Mbps。搜索实例放入一台四核、8,192 MiB 内存的普通服务器。保留 16 个并发槽、单片基础 8 毫秒和 35% 的耗时变异。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th style="text-align: right;">每次查询的分片数</th>
+<th style="text-align: right;">每秒分片任务</th>
+<th>1,000 个请求的结果</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">100</td>
+<td>全部完成，P95 约 13.6 毫秒</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">400</td>
+<td>全部完成，P95 约 16.8 毫秒</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">8</td>
+<td style="text-align: right;">800</td>
+<td>截止仍有 65 个未完成，CPU 已满</td>
+</tr>
+</tbody>
+</table></div>
+<p>最后一轮平均需要约 6.4 核的工作量。实验按单片耗时不变放大 CPU 需求。种子与节点标识共同决定抽样，重新拖入同名组件后数字会有少许变化。真实拆分后单片数据量、缓存命中与并行程度都可能变化。把分片参数当成每次实际触达的范围，可以避免误把实验读成“增加分片总会变慢”。</p>
+<h2 id="面试追问如何兑现刚写完就能搜到">面试追问如何兑现刚写完就能搜到</h2>
+<p><a href="https://leetcode.com/discuss/post/5568727/meta-e4-infra-passed-by-anonymous_user-qapy/">一份搜索集群设计面经</a>回忆了 AND、OR 组合检索。延伸到写入可见性，可以给出两套用户体验。创建者的列表先合并自己刚保存的工单，按编号去重，等索引版本追上后撤掉临时项。需要严格确认可搜索的交互，则让索引器在对应写入上使用 <a href="https://www.elastic.co/docs/reference/elasticsearch/rest-apis/refresh-parameter">refresh=wait_for</a>，把等待和超时明确传回业务端。</p>
+<p>最后再问删除与撤权。索引落后时，新建工单晚几秒出现也许可接受，已撤销权限的内容继续显示可能完全无法接受。要在返回正文、摘要和聚合结果前明确权限校验边界，并用一条撤权与查询交错发生的记录验证它。</p>
+</div><section class="sd-next">
+<h2 id="practice">把取舍带回画布</h2>
+<p>把每次写入都改成立即刷新会产生大量小段。忽略同步延迟、删除事件和权限变更，用户可能看到过时结果。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=elastic"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
+<details><summary>工单刚创建就要在列表里可见，是否应该把所有写入都设成立即刷新？</summary><p>先查同步管道是否已经写入。单次交互可等刷新或临时合并新建记录，批量导入保留吞吐，分别测可见延迟和段合并成本。</p></details>
+<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
+<div class="sd-related">
+<a href="system-design-cases.html#v1-13"><small>卷一 · 13</small>搜索自动补全</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-suggest"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=suggest"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><div class="sd-related">
+<a href="system-design-cases.html#v2-1"><small>卷二 · 01</small>周边地点检索</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-places"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=places"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
+<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#search"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>检索与分析</a>
+<a href="design-vector.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>向量检索快了一倍，丢了多少正确答案</a></nav>
+</main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snowflake 发号器如何分配 63 位，机器重启后谁来保证不重复？ · myNotes</title>
+<meta name="description" content="订单创建高峰中，一台新实例拿到了旧实例的节点号。两台进程都运行正常，生成的整数却可能一模一样。">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+</head><body class="article-view design-reading" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design.html">系统设计</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design-components.html">组件笔记</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><span>Snowflake 发号器</span></nav></div><div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>应用计算 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="同类组件"><a href="design-service.html">自定义服务</a><a href="design-worker.html">后台 Worker</a><a href="design-lambda.html">函数处理器</a><a href="design-snowflake.html" aria-current="page">Snowflake 发号器</a><a href="design-smtp.html">SMTP 投递</a></nav>
+<nav class="rail-end" aria-label="系统设计">
+<a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
+<a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#从一张重复的订单号追查">从一张重复的订单号追查</a><a href="#一个月需要多少号不足以决定序列位数">一个月需要多少号，不足以决定序列位数</a><a href="#两台机器并行怎样证明不会取到同一组值">两台机器并行，怎样证明不会取到同一组值</a><a href="#在画布中找出哪条上限在起作用">在画布中找出哪条上限在起作用</a><a href="#面试最后要补的两个反例">面试最后要补的两个反例</a><a href="#practice">把取舍带回画布</a></nav></details>
+<main id="main" class="reader sd-article">
+<header class="reader-head"><div class="kicker">组件笔记　/　应用计算　/　Snowflake 发号器</div>
+<h1>Snowflake 发号器如何分配 63 位，机器重启后谁来保证不重复？</h1><p class="subtitle">订单创建高峰中，一台新实例拿到了旧实例的节点号。两台进程都运行正常，生成的整数却可能一模一样。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=snowflake,service&amp;experiment=snowflake&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 自定义服务</a>
+<a href="system-design-lab.html?compare=snowflake,service&amp;experiment=snowflake&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<a href="system-design-lab.html?experiment=snowflake"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<a href="system-design-lab.html?compare=snowflake,service&amp;experiment=snowflake&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
+<div class="prose"><h2 id="从一张重复的订单号追查">从一张重复的订单号追查</h2>
+<p>仓库收到两张订单，编号相同，提交者却不同。日志里 A 和 B 两台发号机都写着“节点 17，当前毫秒第 0 个号”。后来才知道 A 所在虚拟机暂停了十秒，租约系统以为它已经退出，B 接管了这个编号。A 恢复时还握着原来的配置。</p>
+<p>先画出一个常见布局。最高一位留空，41 位表示从约定的起点经过的毫秒数，10 位标记发号节点，12 位放这一毫秒内的序列号。可以把编号想成一张三列的复合唯一键。<strong>只要三列同时相等，打包成整数也不会让两个值变得不同。</strong></p>
+<p><a href="https://github.com/twitter-archive/snowflake/blob/snowflake-2010/src/main/scala/com/twitter/service/snowflake/IdWorker.scala">Twitter 归档的实现</a>区分数据中心和工作节点。<a href="https://github.com/bwmarrin/snowflake">Go 的一种实现</a>展示了把它们一起看作节点位的做法。这是发号算法，与同名数据仓库产品无关。</p>
+<h2 id="一个月需要多少号不足以决定序列位数">一个月需要多少号，不足以决定序列位数</h2>
+<p>41 位毫秒时间大约能表示 69.7 年。10 位可表达 1,024 个不同的节点号。12 位序列允许从 0 到 4,095，共 4,096 个值。若每次要完整申请 128 个编号，单机一个毫秒最多发 32 批。若批量换成 150，同一毫秒只能容纳 27 批，剩余 46 个位置不能凑成下一批。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th style="text-align: right;">机器位</th>
+<th style="text-align: right;">序列位</th>
+<th style="text-align: right;">最多节点</th>
+<th style="text-align: right;">单节点每毫秒可发的完整 128 个一批</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: right;">10</td>
+<td style="text-align: right;">12</td>
+<td style="text-align: right;">1,024</td>
+<td style="text-align: right;">32</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">12</td>
+<td style="text-align: right;">10</td>
+<td style="text-align: right;">4,096</td>
+<td style="text-align: right;">8</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">15</td>
+<td style="text-align: right;">7</td>
+<td style="text-align: right;">32,768</td>
+<td style="text-align: right;">1</td>
+</tr>
+</tbody>
+</table></div>
+<p>问题还没算完。假如每次处理占用一个串行槽 0.08 毫秒，单槽每秒的理想处理上限是 12,500 批。第一行的位数预算能容纳每秒 32,000 批，却没给进程增加 CPU。第三行反过来，很可能先耗尽同一毫秒的编号。高峰平均每秒还不够，最好测每个节点最挤的毫秒分布。</p>
+<p><a href="https://github.com/sony/sonyflake">Sonyflake 的设计</a>提供不同的时间粒度和位数选择。改变时间单位会一起改变可用年限、分配节奏和同一时间片的突发余量。换布局时也要考虑旧记录怎么解码，不能默默切换起点。</p>
+<h2 id="两台机器并行怎样证明不会取到同一组值">两台机器并行，怎样证明不会取到同一组值</h2>
+<p>一台运行中的进程可以串行维护上次时间和下一个序号。时间前进就重置序号，同一毫秒则递增。耗尽后可以等待下一片，也可以给调用方明确的暂时失败。若当前时间比之前小，直接清零会重新进入已经发过的区间。</p>
+<p>跨重启时，问题变成谁记住那个上次时间。可持久化保守的未来时间边界，恢复时等待跨过它。也可以为恢复后的进程分配从未重叠的节点号。在设计租约时要回答一个更难的问题，谁能阻止脱离协调服务的旧节点继续向请求方发送结果？仅在注册表中删除旧租约，无法自动收回暂停进程手里的本地状态。</p>
+<p><a href="https://tech.meituan.com/2017/04/21/mt-leaf.html">美团 Leaf 的工程分享</a>对比了号段和基于时间的路径，并讨论时钟问题。号段方案把一批互不相交的整数先分给各服务，中心数据库很少需要参与每次请求。进程崩溃会浪费没有用完的编号，通常可以接受空洞。若业务必须连续，还要说明已取消交易的号码如何处理。</p>
+<h2 id="在画布中找出哪条上限在起作用">在画布中找出哪条上限在起作用</h2>
+<p>打开“批量分配订单 ID”示例，选中发号器，核对每批 128 个。进入自由实验时，可只保留 HTTP 请求直连发号器，输入每秒 2,000 次、每次 1 KiB、等间隔、平稳 1 秒。连线延迟设为 0，处理均值保留 0.08 毫秒，变异系数设为 0。把序列改成 7 位。</p>
+<p>一个实例在这组参数下只能完成 1,000 批，另 1,000 批因配额被拒。改成四个实例后 2,000 批全部通过。实验按当前毫秒的剩余额度在空闲实例间分配，请求无法跨毫秒拆批。真实系统若等到下一毫秒，看到的可能是队列和延迟上升。</p>
+<p>再把序列调成 20 位，机器位只剩 2 位。尝试配置第五个实例，检查诊断里标出的实例数与位数。这里没有实际分配机器号，也没有产生可带走的订单 ID，实验只验证容量和配置约束。</p>
+<h2 id="面试最后要补的两个反例">面试最后要补的两个反例</h2>
+<p><a href="https://leetcode.com/discuss/post/7545165/">一位候选人的区域短链面经</a>记载了自己比较雪花算法、独立发号服务和自增编号。技术选项来自发帖者，以下两问为延伸练习。</p>
+<p><strong>编号越大，订单一定越晚提交吗？</strong> 第一笔早取号，等库存锁两秒。第二笔晚取号，先提交。即使所有时钟完全同步，分配顺序也无法表示提交顺序。对账要用明确的提交位置或业务事件顺序。</p>
+<p><strong>调用超时后要拿回同一个编号吗？</strong> 普通号池可以容忍浪费一个未使用编号。创建订单却要依靠稳定的业务操作号找回第一次提交结果。把重试也看作全新的创建，会得到两个各自完全唯一的订单号，客户仍可能买到两份同样的商品。</p>
+</div><section class="sd-next">
+<h2 id="practice">把取舍带回画布</h2>
+<p>要求编号顺序严格等于订单提交顺序时，单靠机器本地的时间戳会出错。分配后排队、回滚和跨机偏差都会改变次序。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=snowflake"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
+<details><summary>旧进程暂停后被判失联，新进程接管节点号。旧进程恢复时还能继续发吗？</summary><p>必须让旧进程失去对外发号能力。用有效租约、隔离旧持有者和安全时间高水位约束恢复，无法判断时暂停或换号。</p></details>
+<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
+<div class="sd-related">
+<a href="system-design-cases.html#v1-7"><small>卷一 · 07</small>分布式唯一 ID</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-ids"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=ids"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><div class="sd-related">
+<a href="system-design-cases.html#v1-8"><small>卷一 · 08</small>短链接服务</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-short"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=short"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
+<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#app"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>应用计算</a>
+<a href="design-service.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>自定义服务只计算了 3 毫秒，为什么首页等了半秒？</a></nav>
+</main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

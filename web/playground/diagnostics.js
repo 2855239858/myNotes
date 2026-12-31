@@ -26,7 +26,7 @@
     mysql:'bufferMB',postgres:'bufferMB',mongo:'bufferMB',objectdb:'bufferMB resultMB',
     sqlite:'rows rowBytes pageMB',cassandra:'heap',socket:'idle socketKB',lambda:'initMB',kafka:'heap',
     flink:'taskMB stateMB',spark:'heap cacheMB',rabbit:'walMB',elastic:'heap',vector:'vectors dims graphM',
-    redis:'dataset quota',memcached:'dataset quota'
+    redis:'dataset quota',memcached:'dataset quota',zset:'members memberBytes',postgis:'spatial indexMB',osrm:'graphMB',prometheus:'series seriesKB'
   };
   function diagnose(d,a,r) {
     const report=L.inspect(d,a,r),{g}=report;
@@ -105,7 +105,7 @@
         const node=lookup.get(owner),cfg=nodes.get(owner);
         if(!node)return;
         for(const key of keys.split(' ')){
-          if(!key||key==='copies'&&cfg.dynamic||key==='lanes'&&(cfg.type==='lambda'||node.type==='redis')||
+          if(!key||key==='copies'&&cfg.dynamic||key==='lanes'&&(cfg.type==='lambda'||['redis','snowflake','zset'].includes(node.type))||
             key==='rowBytes'&&node.type==='dynamo'||key==='hot'&&node.type==='sqlite')continue;
           if(key==='type'&&!cfg.source)target('part',owner,key);
           else if(L.own(cfg.t,key))target('tune',owner,key);
@@ -136,7 +136,8 @@
       }
       function processing(owner){
         const node=lookup.get(owner),params=node.p;
-        if(L.familyOf(node)!=='db')return part('ms',owner);
+        if(L.familyOf(node)!=='db')return part(({osrm:'ms origins destinations pairUs',postgis:'ms spatial radius density distanceUs',
+          smtp:'ms perDomain domains replyMs setupMs reuseMail',prometheus:'ms samples sampleUs',zset:'ms command members returned stepUs'})[node.type]||'ms',owner);
         if(params.write)part('writeMs',owner);
         if(params.write+params.scan<100||params.scan&&!params.scanMs)part('ms',owner);
         if(params.scan&&params.scanMs)part('scanMs',owner);
@@ -248,7 +249,7 @@
       }
       function quota(){
         if(c.type==='lambda')env('max');
-        else part(({dynamo:'keys itemKB consistency',sqs:'mode',pubsub:'ordered',cdn:'rate',s3:'quota prefixes'})[n.type]||'clients');
+        else part(({snowflake:'bits batch copies',dynamo:'keys itemKB consistency',sqs:'mode',pubsub:'ordered',cdn:'rate',s3:'quota prefixes'})[n.type]||'clients');
       }
       function payload(){
         const size=a.stat.get(id).kb;
@@ -399,7 +400,10 @@
         case 'fault.down':case 'fault.host':case 'fault.crash':
           outage(id);if(!targets.length)location();break;
         case 'fault.error':part('error');break;
-        case 'fault.limit':part('limit');v.evidence='每秒放行 '+fmt(p.limit)+' 次';break;
+        case 'shards':part('policy routing');break;
+        case 'idSpace':part('bits copies');break;
+        case 'idBatch':part('bits batch');break;
+        case 'fault.limit':part(t.algorithm==='bucket'?'limit burst':'limit');v.evidence='每秒放行 '+fmt(p.limit)+' 次'+(t.algorithm==='bucket'?'，桶容量 '+fmt(t.burst):'');break;
         case 'fault.quota':quota();break;
         case 'quorum':case 'fault.quorum':
           part('voters minISR queueType copies readCL writeCL');location();break;

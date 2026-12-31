@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prometheus 为什么会被一个新标签撑满 · myNotes</title>
+<meta name="description" content="订单量没涨，监控主机先没了空间。把一条请求、一个样本和一条时间序列分开计算，就能解释这次容量变化。">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+</head><body class="article-view design-reading" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design.html">系统设计</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design-components.html">组件笔记</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><span>Prometheus</span></nav></div><div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>检索与分析 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="同类组件"><a href="design-elastic.html">Elasticsearch</a><a href="design-vector.html">向量检索</a><a href="design-click.html">ClickHouse</a><a href="design-postgis.html">PostGIS</a><a href="design-osrm.html">OSRM 路由引擎</a><a href="design-prometheus.html" aria-current="page">Prometheus</a><a href="design-zset.html">Redis 有序集合</a></nav>
+<nav class="rail-end" aria-label="系统设计">
+<a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
+<a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#一行指标怎样变成几十万条序列">一行指标怎样变成几十万条序列</a><a href="#两笔容量账要分开算">两笔容量账要分开算</a><a href="#新的-pod-出现以后谁去看它">新的 Pod 出现以后，谁去看它</a><a href="#从第一个坏样本到值班人员接到通知">从第一个坏样本到值班人员接到通知</a><a href="#复现一个吞吐正常却装不下历史数据的方案">复现一个吞吐正常却装不下历史数据的方案</a><a href="#practice">把取舍带回画布</a></nav></details>
+<main id="main" class="reader sd-article">
+<header class="reader-head"><div class="kicker">组件笔记　/　检索与分析　/　Prometheus</div>
+<h1>Prometheus 为什么会被一个新标签撑满</h1><p class="subtitle">订单量没涨，监控主机先没了空间。把一条请求、一个样本和一条时间序列分开计算，就能解释这次容量变化。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=prometheus,click&amp;experiment=prometheus&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 ClickHouse</a>
+<a href="system-design-lab.html?compare=prometheus,click&amp;experiment=prometheus&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<a href="system-design-lab.html?experiment=prometheus"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<a href="system-design-lab.html?compare=prometheus,click&amp;experiment=prometheus&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
+<div class="prose"><h2 id="一行指标怎样变成几十万条序列">一行指标怎样变成几十万条序列</h2>
+<p>设想一个支付接口，给每次完成的请求累加一次计数。指标名相同，标签不同，就会产生不同时间序列。同一个组合每十五秒被抓取一次，则持续向已有序列追加点。</p>
+<pre class="text"><code>http_requests_total{route=&quot;/orders/{id}&quot;,method=&quot;GET&quot;,status=&quot;200&quot;} 4231</code></pre>
+<p>若有 50 个路由模板、4 种方法、5 个状态值、30 个实例，并且每种组合都出现，这一个计数器最多形成 30,000 条这样的序列。把路由换成实际订单路径后，同一个接口可能每天都引入几百万个新值。即便请求总数完全没变，样本背后的索引结构也会改变。</p>
+<p><a href="https://www.robustperception.io/cardinality-is-key/">Robust Perception 的基数分析</a>建议从各标签可能的取值及其组合入手。算乘积给出的是一种上界，生产中应查看实际出现的组合，还要检查实例轮换造成的序列更替。请求级详情保留在有访问控制的日志和追踪里，聚合指标只保留支持运维决策的维度。</p>
+<h2 id="两笔容量账要分开算">两笔容量账要分开算</h2>
+<p>假设每十五秒抓取一次，持续保留十五天，期间活跃序列相对稳定。先按每个样本压缩后两个字节做教学预算。Prometheus 的<a href="https://prometheus.io/docs/prometheus/latest/storage/">本地存储说明</a>给出平均约一到两个字节的粗估，并说明了保留策略及预写日志。实际大小还会受数据变化和存储结构影响。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th style="text-align: right;">活跃序列</th>
+<th style="text-align: right;">每秒样本</th>
+<th style="text-align: right;">15 天样本数据约值</th>
+<th style="text-align: right;">按每条 3 KiB 估计的活跃内存</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: right;">150,000</td>
+<td style="text-align: right;">10,000</td>
+<td style="text-align: right;">24.1 GiB</td>
+<td style="text-align: right;">439 MiB</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">1,500,000</td>
+<td style="text-align: right;">100,000</td>
+<td style="text-align: right;">241.4 GiB</td>
+<td style="text-align: right;">4,395 MiB</td>
+</tr>
+</tbody>
+</table></div>
+<p>右栏的三 KiB 是本次假设。在隔离环境逐批增加具有代表性的序列，保持查询负载稳定，记录进程内存、Head 序列数及垃圾回收前后的差值，才能得到更合适的系数。还要为查询临时分配、块压缩、索引、WAL 和进程重启时的回放留空间。</p>
+<p>把保留期从十五天缩到五天，可以让稳定状态的历史数据下降约三分之二。活跃标签没有消失，内存压力可能仍在。反过来，缩掉维度会失去相应的定位能力。删除区域标签之前要先确认值班团队能否判断故障只发生在某个区域。</p>
+<h2 id="新的-pod-出现以后谁去看它">新的 Pod 出现以后，谁去看它</h2>
+<p>在 Kubernetes 中可以配置<a href="https://prometheus.io/docs/prometheus/latest/configuration/configuration/#kubernetes_sd_config">服务发现与重标记</a>，发现候选目标，再按命名空间、端口和预期用途筛选。线上排查要逐层追问。目标有没有被发现？是否被重标记规则丢弃？地址能否访问？返回的数据里有没有所需的指标？</p>
+<p>抓取已知目标失败可以从 <code>up</code> 看出端倪。但某个目标从发现结果彻底消失后，查询可能只剩其他正常实例。此时还要核对期望副本数、实际抓取数量和关键序列缺失。用独立的外部探针从用户入口走一次，可以防止只在同一个监控故障域内互相证明健康。</p>
+<h2 id="从第一个坏样本到值班人员接到通知">从第一个坏样本到值班人员接到通知</h2>
+<p>假设抓取每十五秒一次，规则每三十秒评估一次，告警要求条件持续两分钟。一次故障恰好错过抓取，随后又错过评估，进入等待状态前可能多花接近四十五秒。根据<a href="https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/">告警规则的状态转换</a>，同一个标签组合需要继续满足条件，才会进入触发状态。</p>
+<p>若表达式本身还在看五分钟的错误比例，跨过阈值另需时间。后面还有 Alertmanager 分组、抑制和外部通知延迟。给团队承诺两分钟内收到电话前，应该把这些阶段一次走完，并刻意让通知链路失效，观察谁能发现。</p>
+<h2 id="复现一个吞吐正常却装不下历史数据的方案">复现一个吞吐正常却装不下历史数据的方案</h2>
+<p>打开“服务监控与告警”示例。保留 320 GiB 磁盘，先把监控采集的活跃序列从十五万提高到一百五十万。两轮都完成 1,535 个请求，P95 约 4.7 毫秒。入口定义的是本次传入的样本批次，历史容量参数不会偷偷生成十倍新请求。</p>
+<p>保持一百五十万条序列，单独把监控主机的磁盘容量改成 100 GiB。查看主机的存储诊断。练习按保留期已经装满来检查启动条件，这时预算超过可用空间，主机无法按这个配置运行。实际系统从空盘开始会逐渐增长，还可能提前触发保留策略。</p>
+<p><a href="https://leetcode.com/discuss/post/6023577/dream11-sde-2-interview-experience-offer/">一份监控告警设计面经</a>提到容量、时序数据和新 Pod 的发现。延伸练习可以加一个约束，保证发现故障的时间不变，同时把磁盘减半。先选择保留期、标签和分层存储，再给出验证计划。只把抓取周期翻倍，必须说明会牺牲哪些短暂故障的可见性。</p>
+</div><section class="sd-next">
+<h2 id="practice">把取舍带回画布</h2>
+<p>高基数会抬高活跃序列和长期块开销。目标从发现列表消失后，缺少错误样本也可能暂时让告警安静下来。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=prometheus"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
+<details><summary>为什么把采集周期从十五秒改成一分钟，内存仍可能很高？</summary><p>同一批序列仍然活跃，标签和每条序列的元数据没有相应减少。检查标签组合与更新频度，再比较磁盘增速和告警滞后。</p></details>
+<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
+<div class="sd-related">
+<a href="system-design-cases.html#v2-5"><small>卷二 · 05</small>指标监控与告警</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-metrics"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=metrics"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
+<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#search"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>检索与分析</a>
+<a href="design-click.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>ClickHouse 查广告点击量，为什么只返回一行也会很慢</a></nav>
+</main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

@@ -19,7 +19,7 @@
     // Reuse the workload even if its values happened to match the old preset.
     // Keep deliberate overrides on common controls. Technology-specific defaults
     // (e.g. SQLite's measured timings and Kafka partitions) belong to the target.
-    const workload=['rps','kb','policy','job','data','write','scan','rows','rowBytes','early','hold','keep','fault','at','down','slow','error'];
+    const workload=['rps','kb','policy','job','data','write','scan','rows','rowBytes','early','hold','keep','windowMs','fault','at','down','slow','error'];
     for(const key of Object.keys(base))if(key in was&&(old.p[key]!==was[key]||workload.includes(key)))base[key]=old.p[key];
     if(base.job&&base.job!=='custom'&&old.p.ms===L.jobs[old.p.job]?.[1])base.ms=L.jobs[base.job][1];
     if(type==='sqlite'&&old.type!=='sqlite'&&!old.p.scanMs&&base.rows!==100000)base.scanMs=0;
@@ -28,7 +28,7 @@
     if(old.on?.length&&old.on.every(h=>!L.hostReason(node,d.hosts.find(v=>v.id===h))))node.on=old.on.slice();
     const next=L.fields(node);
     for(const [k,v] of Object.entries(old.tune||{})){
-      if(next[k]&&(common.includes(k)||['activeMB','dataset','quota','flush','flushMs','action'].includes(k))&&
+      if(next[k]&&(common.includes(k)||['activeMB','dataset','quota','flush','flushMs','action','emit'].includes(k))&&
         (!next[k].options||L.own(next[k].options,v))) (node.tune??={})[k]=v;
     }
     d.nodes[d.nodes.indexOf(old)]=node;
@@ -96,7 +96,12 @@
         const relevant=r.resources.hosts.filter(m=>m.members.some(v=>v.id===slot));
         const notices=report.issues.filter(v=>v.level!=='info'&&
           (v.id===slot||v.host&&relevant.some(m=>m.id===v.host)));
+        const outgoing=d.edges.filter(e=>e.from===slot);
         Object.assign(row,{sent:r.sent,throughput:r.throughput,p95:r.p95,loss:r.loss,deadline:r.deadline,timely:pct(r.timely,r.sent),
+          scores:report.scores,ok:r.ok,hits:s.hits,filtered:s.filtered,summaries:s.summaries,
+          forwarded:outgoing.length?outgoing.reduce((sum,e)=>sum+r.links[e.id].count,0):null,
+          published:s.published,acked:s.acked,retried:s.retried,exhausted:s.exhausted,
+          scans:s.scans,writes:s.writes,reads:s.reads,
           arrived:s.arrived,dropped:s.dropped,background:r.background.loss,peakBuffer:s.peakBuffer,mem:w.maxMemory,
           peak:w.peakOnline,hosts:w.peakHosts,physical:report.physical,
           cpuMs:w.cpuMs,cpuWait:w.cpuWait,diskMiB:w.diskMiB,ioWait:w.ioWait,
@@ -138,7 +143,7 @@
       L.assert(Number.isFinite(v)&&v>=0,'测量值需要是非负数。');
     if(localMs!=null){
       L.assert(L.familyOf(n)==='app','请用组件设置中的各操作均值表示当前工作负载。');
-      n.p.ms=localMs;n.p.job='custom';
+      n.p.ms=localMs;if(n.p.job)n.p.job='custom';
     }
     const t=L.tune(n),updated={...n.tune};
     if(cpuSeconds!=null){
@@ -185,6 +190,14 @@
       else if(c.dynamic)services++;
       else fixed+=c.max;
       const state=a.stat.get(id);
+      if(n.type==='snowflake'&&p.copies>2**(22-t.bits))
+        alert('idSpace','节点编号不够用','时间占 41 位，序列占 '+t.bits+' 位，机器号只剩 '+(22-t.bits)+' 位。先缩小序列或减少实例，否则停发。','bad');
+      if(n.type==='snowflake'&&t.batch>2**t.bits)
+        alert('idBatch','整批无法在同一毫秒内分配','每毫秒每实例最多 '+2**t.bits+' 个编号，请拆分批次或调整序列位数。','bad');
+      if(n.type==='ring'&&(p.policy!=='split'||d.edges.filter(e=>e.from===id&&e.weight>0).length<2))
+        alert('shards','尚未形成按键分片','连接两个以上正权重目标，并在输出中选择「按权重选一路」。并行或依次调用会绕过分片算法。');
+      if(n.type==='zset'&&p.copies>1)
+        alert('boards','多份实例按独立榜单计量','单个热榜仍由一个主节点更新。分榜需要归并才能得到全局顺序。','info');
       if(!c.managed&&c.slots.length&&c.slots.every(v=>!v.ram))
         alert('rss','尚未计入进程常驻内存','当前只计活动工作集等已设置的开销。在实例资源预算里填入实测值，再判断能否安全混部。','info');
       if(!c.dynamic&&!c.managed&&c.count<c.initial)

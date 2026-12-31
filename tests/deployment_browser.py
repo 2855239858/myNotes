@@ -36,7 +36,7 @@ def test_selection(b, base):
     draft = project(p)
     p.hover('#library [data-type=mysql]')
     assert 'MySQL' in p.inner_text('#tech-peek:visible')
-    assert p.locator('#library .part-preview').count() == 30
+    assert p.locator('#library .part-preview').count() == 38
     for group in p.locator('#library details').all():
         if not group.evaluate('el=>el.open'):
             group.locator('summary').click()
@@ -102,7 +102,7 @@ def test_selection(b, base):
     event = project(p)['nodes'][-1]
     assert event['type'] == 'event' and event['p']['rps'] == 500 and event['p']['kb'] == 2
     finish(p)
-    print('30 previews, references, editable comparisons, isolated trials and actual substitution passed.', flush=True)
+    print('38 previews, references, editable comparisons, isolated trials and actual substitution passed.', flush=True)
 
 
 def test_placement(b, base):
@@ -358,7 +358,7 @@ def test_mobile(b, base):
         p.goto(base + RESEARCH + '#tech-postgres')
         assert p.is_visible('#tech-postgres[open] li')
         check_width(p)
-        assert p.locator('#reference details').count() == 30
+        assert p.locator('#reference details').count() == 38
         assert p.locator('#reference li a').count() >= 115
         p.tap('#tech-postgres a[href^="system-design-lab"]')
         assert p.input_value('[data-compare=left]') == 'postgres'

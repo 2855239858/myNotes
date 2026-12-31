@@ -1,0 +1,237 @@
+"""Cross-link the two-volume study guide, component articles and lab.
+
+Only editorial summaries are included in studio.js. Long-form articles remain
+searchable, linkable HTML and can be read without starting a simulation.
+"""
+from functools import lru_cache
+from html import escape
+import json
+from pathlib import Path
+import re
+
+from .icons import icon
+from .layout import current, library_layout, pathlinks, shell
+from .library import Article
+from .playground import CATEGORIES, read
+from .reader import H2, clean_text, render, toc
+
+SOURCES = Path(__file__).resolve().parents[1] / 'architecture'
+CATALOG = re.findall(r"^  add\('([a-z0-9]+)','([a-z]+)','([^']+)'", read('model.js'), re.M)
+TITLES = {key: title for key, _, title in CATALOG}
+FAMILIES = {key: group for key, group, _ in CATALOG}
+GROUPS = dict(zip(('source','edge','app','cache','db','broker','stream','store','search'),
+                  ('流量源', *CATEGORIES.values())))
+SYLLABUS = json.loads(read('syllabus.json'))
+PAIRINGS = json.loads(read('pairings.json'))
+EVIDENCE = json.loads(read('interview-evidence.json'))
+QUESTIONS = dict(re.findall(r"^  (?:add|task)\('([a-z]+)','([^']+)'",
+                           read('interviews.js')+'\n'+read('course.js'), re.M))
+LAB = 'system-design-lab.html'
+BOOK = 'system-design-cases.html'
+INDEX = 'system-design-components.html'
+INTRO = ('intro','contract','design','risk','size','diagnosis','ask','answer')
+
+
+@lru_cache(maxsize=None)
+def article(key):
+    source = SOURCES / (key+'.md')
+    lines = source.read_text(encoding='utf-8').splitlines()
+    assert lines[0].startswith('# ') and not lines[9].strip(), source
+    assert all(line.startswith('▶ ') and len(line)>12 for line in lines[1:9]), source
+    card = dict(zip(INTRO, (line[2:].strip() for line in lines[1:9])))
+    card['title'] = lines[0][2:].strip()
+    body = '\n'.join(lines[10:])
+    assert body.count('## ') >= 4 and len(set(re.findall(r'\]\((https://[^)]+)', body))) >= 3, source
+    return card, Article(card['title'], card['intro'], body, source)
+
+
+def cards():
+    assert EVIDENCE.keys() == TITLES.keys()
+    result = {}
+    for key in TITLES:
+        record, role, summary = EVIDENCE[key]
+        # Keep the same primary link in the study panel and the article.
+        # The number disambiguates posts that discuss two different interviews.
+        raw = (SOURCES/(key+'.md')).read_text(encoding='utf-8')
+        links = re.findall(r'\]\((https://leetcode\.com/discuss/post/'+re.escape(record)+r'/[^)]*)\)', raw)
+        assert len(links) == 1 and role and summary, (key, record)
+        result[key] = dict(article(key)[0], evidence=dict(role=role, summary=summary, url=links[0]))
+    return result
+
+
+def study_links(key):
+    return [s for s in SYLLABUS if s['id'] and key in s['parts']]
+
+
+def label(c):
+    return f'卷{"一" if c["vol"]==1 else "二"} · {c["no"]:02}'
+
+
+def post_link(key):
+    return f'design-{key}.html'
+
+
+def jump(c):
+    return f'v{c["vol"]}-{c["no"]}'
+
+
+def actions(q):
+    return f"""<span class="sd-actions">
+<a class="sd-run" href="{LAB}?example=study-{q}">{icon('play')}打开示例</a>
+<a href="{LAB}?interview={q}">{icon('edit')}从头练习</a></span>"""
+
+
+def menu(key, group):
+    items = ''.join(f'<a href="{post_link(k)}"{current(k,key)}>{escape(name)}</a>'
+                    for k,g,name in CATALOG if g==group)
+    return f"""<details class="chapter-rail" open>
+<summary>{GROUPS[group]} {icon('chevron')}</summary>
+<nav aria-label="同类组件">{items}</nav>
+<nav class="rail-end" aria-label="系统设计">
+<a href="{INDEX}">{icon('list')}组件目录</a>
+<a href="{BOOK}">{icon('book')}两卷案例</a>
+<a href="{LAB}">{icon('network')}实验室</a></nav></details>"""
+
+
+def related(key):
+    rows = study_links(key)
+    rows.sort(key=lambda s:s['parts'][0]!=key)
+    if not rows:
+        return f'<p><a href="{LAB}?example=object">用对象关联样例试验延迟加载与身份缓存</a></p>'
+    return ''.join(f"""<div class="sd-related">
+<a href="{BOOK}#{jump(s)}"><small>{label(s)}</small>{escape(s["title"])}</a>
+{actions(s["id"])}</div>""" for s in rows[:3])
+
+
+def post(key):
+    card, note = article(key)
+    group = FAMILIES[key]
+    body, _ = render(note,0,0)
+    terms = clean_text(body)
+    heads = H2.findall(body)
+    peer = next(b if a==key else a for a,b,*_ in PAIRINGS if key in (a,b))
+    assert group == FAMILIES[peer], key
+    pair = f'{LAB}?compare={key},{peer}&amp;experiment={key}'
+    demo = f'{LAB}?experiment={key}'
+    crumbs = pathlinks(('index.html','笔记库'),('system-design.html','系统设计'),
+                       (INDEX,'组件笔记'),('',TITLES[key]))
+    after = f"""<section class="sd-next">
+<h2 id="practice">把取舍带回画布</h2>
+<p>{escape(card['risk'])}</p>
+<div class="sd-actions"><a class="sd-run" href="{demo}">{icon('play')}复现实验</a>
+<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
+<details><summary>{escape(card['ask'])}</summary><p>{escape(card['answer'])}</p></details>
+<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
+{related(key)}</section>"""
+    heads.append(('practice','把取舍带回画布'))
+    content=f"""<div class="wrap crumbs-row">{crumbs}</div><div class="wrap reading">
+{menu(key,group)}{toc(heads)}
+<main id="main" class="reader sd-article">
+<header class="reader-head"><div class="kicker">组件笔记　/　{GROUPS[group]}　/　{escape(TITLES[key])}</div>
+<h1>{escape(note.title)}</h1><p class="subtitle">{escape(note.subtitle)}</p>
+<div class="sd-actions"><a class="sd-run" href="{pair}&amp;topic=architect">{icon('network')}对比 {escape(TITLES[peer])}</a>
+<a href="{pair}&amp;topic=oral">{icon('edit')}口述练习</a>
+<a href="{demo}">{icon('play')}复现实验</a>
+<a href="{pair}&amp;topic=measure">{icon('labs')}对照试跑</a></div></header>
+<div class="prose">{body}</div>{after}
+<nav class="page-turns" aria-label="继续阅读"><a href="{INDEX}#{group}"><small>{icon('back')}回到目录</small>{GROUPS[group]}</a>
+<a href="{post_link(peer)}"><small>对照阅读 {icon('arrow')}</small>{escape(article(peer)[0]['title'])}</a></nav>
+</main></div>"""
+    page=shell(note.title, content, description=note.subtitle, scope='article-view design-reading')
+    entry=[post_link(key),note.title,'组件笔记 · '+GROUPS[group],
+           ' '.join([TITLES[key], ' '.join(card.values()), terms]),note.subtitle]
+    return page,entry
+
+
+def guide_header(lead, title, desc):
+    return f"""{pathlinks(('index.html','笔记库'),('system-design.html','系统设计'),('',title))}
+<header class="page-title"><span class="kicker">{lead}</span><h1>{title}</h1>
+<p>{desc}</p></header>"""
+
+
+def index_page():
+    tabs=''.join(f'<a href="#{k}">{label}</a>' for k,label in GROUPS.items())
+    blocks=[]
+    for group,label_ in GROUPS.items():
+        rows=[]
+        for k,g,title in CATALOG:
+            if group!=g:
+                continue
+            card,_ = article(k)
+            rows.append(f"""<article class="sd-post-card">
+<a href="{post_link(k)}"><span>{escape(title)} {icon('arrow')}</span>
+<h3>{escape(card['title'])}</h3><p>{escape(card['intro'])}</p></a>
+<a href="{LAB}?compare={k}&amp;topic=architect">选型对比 {icon('network')}</a></article>""")
+        blocks.append(f'<section class="sd-section" id="{group}"><h2>{label_} <small>{len(rows)} 篇</small></h2>'
+                      f'<div class="sd-posts">{"".join(rows)}</div></section>')
+    title='系统设计组件笔记'
+    intro='从一个具体故障或业务问题出发，学会解释接口承诺、容量和恢复路径。每篇附工程资料、追问和动手实验。'
+    content=f"""{guide_header(f'架构选型　/　{len(TITLES)} 篇',title,intro)}
+<div class="sd-actions"><a class="sd-run" href="{LAB}">{icon('network')}打开实验室</a>
+<a href="{BOOK}">{icon('book')}两卷案例导读</a></div>
+<nav aria-label="组件分类" class="sd-jumps">{tabs}</nav>
+<p class="sd-caption">按页面顶部的搜索可查全文。文中的公开面经为发帖者自述，不代表雇主确认。练习中的追问、负载与答案由本站编写。</p>
+{''.join(blocks)}"""
+    return shell(title,library_layout(INDEX[:-5],content),description=intro,scope='design-guide')
+
+
+def chapter_card(c):
+    links = ''.join(f'<a href="{post_link(k)}">{escape(TITLES[k])}</a>' for k in c['parts'])
+    q = c['id']
+    if q:
+        run = actions(q)
+    else:
+        url, task = {2:(LAB+'?interview=maps','练估算 · 导航矩阵'),
+                     3:(LAB+'?interview=hotel','练澄清 · 酒店预订'),
+                     16:('system-design-research.html#cases','回到 40 篇工程案例')}[c['no']]
+        run = f'<div class="sd-actions"><a href="{url}">{task} {icon("arrow")}</a></div>'
+    extra=''
+    if 'extra' in c:
+        k=c['extra']
+        extra=f'<div class="sd-related"><b>配套 · {escape(QUESTIONS[k])}</b>{actions(k)}</div>'
+    return f"""<article class="sd-chapter" id="{jump(c)}">
+<div class="sd-chapter-row"><div><a class="ordinal" href="#{jump(c)}">{label(c)}</a>
+<h3>{escape(c["title"])}</h3></div>{run}</div>
+<p>{escape(c["text"])}</p>
+<details><summary>{escape(c["ask"])}</summary><p>{escape(c["answer"])}</p>
+<p><b>继续推演</b>　{escape(c['architecture'])}</p>
+<p><b>自己验证</b>　{escape(c['verify'])}</p></details>
+<div class="sd-tags"><span>关联笔记</span>{links}</div>{extra}</article>"""
+
+
+def case_guide():
+    title = '系统设计面试案例'
+    desc = '按两卷目录练习 25 个设计案例，另有百万用户扩容和 5 道配套题。打开示例可以试改参考图，从头练习会保留题目的输入与交付点。'
+    volumes=[]
+    for i,sub in [(1,'卷一 · 基础能力与应用系统'),(2,'卷二 · 数据、位置与交易系统')]:
+        rows=''.join(chapter_card(c) for c in SYLLABUS if c['vol']==i)
+        volumes.append(f"""<section class="sd-section" id="vol{i}">
+<div class="sd-chapter-row"><h2>{sub}</h2><a href="{LAB}?interview=library&amp;volume={i}">按卷练习 {icon('arrow')}</a></div>
+{rows}</section>""")
+    content=f"""{guide_header('System Design Interview　/　两卷导读',title,desc)}
+<div class="sd-actions"><a class="sd-run" href="{LAB}?interview=library">{icon('edit')}打开 31 道练习</a>
+<a href="#vol1">卷一 · 16 章</a><a href="#vol2">卷二 · 13 章</a>
+<a href="{INDEX}">{icon('book')}组件笔记</a></div>
+<aside class="sd-method"><b>怎样用这份导读</b>
+<p>选择一道练习，先讲清用户何时得到什么结果，再估算平均、峰值和带宽。用六轮模拟找瓶颈，比较两套参考解。最后回到题目下方的追问，解释系统重试、宕机时仍应满足的约束。</p>
+<p>章节按 Alex Xu 的<a href="https://blog.bytebytego.com/p/system-design-interview-books-volume">两卷纸书目录</a>排列。卷一前 3 章与第 16 章提供学习方法和扩容练习。每题选择一条能验证的业务路径，题设与参考图均为本站原创。模拟通过不证明业务正确或全局最优。详见<a href="system-design-research.html">模型与资料</a>。</p></aside>
+{''.join(volumes)}"""
+    return shell(title,library_layout(BOOK[:-5],content),description=desc,scope='design-guide')
+
+
+def publish(pages,search):
+    assert {p.stem for p in SOURCES.glob('*.md')} == TITLES.keys()
+    assert all(FAMILIES[a]==FAMILIES[b] and a!=b for a,b,*_ in PAIRINGS)
+    assert {k for s in SYLLABUS for k in (s['id'],s.get('extra')) if k} == QUESTIONS.keys()
+    pages[INDEX] = index_page()
+    pages[BOOK] = case_guide()
+    search.extend([[INDEX,'系统设计组件笔记','系统设计 · 38 篇','组件 选型 容量估算 故障 面经 架构师'],
+                   [BOOK,'系统设计面试案例','系统设计 · 两卷导读','System Design Interview Alex Xu ByteByteGo 训练 练习']])
+    for c in SYLLABUS:
+        terms = [c['text'],c['ask'],c['answer'],c['architecture'],c['verify'],*(TITLES[t] for t in c['parts'])]
+        terms += [QUESTIONS[k] for k in (c['id'],c.get('extra')) if k]
+        search.append([BOOK+'#'+jump(c),c['title'],'系统设计面试 · '+label(c),' '.join(terms),c['text']])
+    for k in TITLES:
+        pages[post_link(k)],entry=post(k)
+        search.append(entry)

@@ -88,6 +88,9 @@
     if(L.isSource(n))return '外部流量源无需部署。';
     if(L.managed.has(n.type))return '该产品由供应商托管。请调整服务配额或改用可自行部署的实现。';
     if(h.kind==='server')return '';
+    if(n.type==='snowflake')return '本实验需要固定节点编号。动态平台的编号租约或围栏机制须另行设计。';
+    if(n.type==='smtp')return '本实验按固定服务器上的邮件中继建模，含连接复用和每域并发。';
+    if(n.type==='limiter')return '本实验按一组共享配额建模。动态扩缩需要额外协调配额。';
     if(h.kind==='keda')return L.familyOf(n)==='app'?'':'KEDA 示例仅接收队列下游的应用处理器。';
     if(h.kind==='hpa'&&L.familyOf(n)==='edge')return '';
     return L.familyOf(n)==='app'?'':'此模板仅部署无状态处理器。持久化存储请使用独立主机或托管产品。';

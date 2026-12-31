@@ -113,14 +113,15 @@
       clicks:['原始明细日增量','每次点击归档一份明细。按全天平均流量估算，忽略压缩、副本和索引，每天新增多少 GiB？',
         'GiB/天',q.users*q.each*q.kb/1048576,`${q.users} × ${q.each} × ${q.kb} ÷ 1,024²`,'用全天输入总量估算存储。高峰速率更适合计算瞬时写入能力。']
     };
-    const [title,prompt,unit,value,formula,why]=jobs[id];
+    const [title,prompt,unit,value,formula,why]=q.sizing||jobs[id];
     const raw=Number(input),entered=Number.isFinite(raw)&&raw>0?raw:null;
-    const exact=id==='image'||id==='payment';
+    const exact=id==='image'||id==='payment'||!!q.exact;
     const pass=entered!=null&&(exact?entered===value:Math.abs(entered-value)<=value*.05+1e-10);
     return {title,prompt,unit,value,formula,why,entered,exact,pass};
   }
   function interviewDesign(id,reference=false){
     const q=interviews[id];L.assert(L.own(interviews,id),'未知练习题');
+    if(q.course)return L.courseDesign(id,reference);
     const d=L.example('empty');
     d.name=q.title;
     Object.assign(d.flow,{seconds:9,begin:2,length:3,factor:q.factor,drain:5});
@@ -213,6 +214,7 @@
     Object.assign(interviews[id],{primary,second,discussion});
   }
   function interviewAlternative(id){
+    if(interviews[id]?.course)return L.courseDesign(id,true,true);
     const d=interviewDesign(id,true);
     const get=key=>d.nodes.find(n=>n.id===key);
     const replace=(key,type,name,p)=>{
@@ -259,5 +261,5 @@
       {key:'shock',label:q.shock,rps:q.peak,seconds:9}
     ];
   }
-  Object.assign(L,{interviews,interviewDesign,interviewAlternative,estimateWorkload,sizingExercise,interviewStages});
+  Object.assign(L,{registerTask:task,interviews,interviewDesign,interviewAlternative,estimateWorkload,sizingExercise,interviewStages});
 })();

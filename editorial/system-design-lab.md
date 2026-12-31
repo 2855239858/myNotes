@@ -8,7 +8,7 @@
 
 先对 40 篇不同的工程实践、系统论文和参考架构逐篇记录原文、关键机制、类别与实验问题。清单保存在 [cases.json](../web/playground/cases.json)。按直接支持结论的角色标注，A 应用 25 篇、D 数据库 19 篇、Q 队列与事件流 16 篇、E 接入与路由 13 篇、C 缓存 8 篇、S 检索与分析 8 篇、F 流处理 6 篇、O 文件与对象 6 篇。一篇可有多个标签。另设流量源，用于改变到达方式与负载规模。样本侧重公开的大型系统，不能推断各产品的市场占比。
 
-[计算方法](../web/playground/method.html)把访问次数、资源占用和完成条件分开。[部署模型](../web/playground/infrastructure.html)与[校准说明](../web/playground/calibration.html)记录一手资料、单位与限制条件。[选型资料](../web/playground/technology.json)为九类 30 个组件整理了 119 个不同链接，覆盖访问方式、保证、扩缩、运维、资源与选型理由。产品约束、配置示例、台架实测与教学假设在界面上分别说明。来源不支持产品间的固定速度倍数。
+[计算方法](../web/playground/method.html)把访问次数、资源占用和完成条件分开。[部署模型](../web/playground/infrastructure.html)与[校准说明](../web/playground/calibration.html)记录一手资料、单位与限制条件。[选型资料](../web/playground/technology.json)为九类 38 个组件整理了 139 个不同链接，覆盖访问方式、保证、扩缩、运维、资源与选型理由。产品约束、配置示例、台架实测与教学假设在界面上分别说明。来源不支持产品间的固定速度倍数。
 
 三类测量用途不同。SQLite 使用本仓库的操作均值。应用初始进程常驻预算 45 MiB 取自[合成订单微基准](../tests/measure_service.cjs)的[五轮记录](../web/playground/service-sample.json)，仅在主动载入样本时应用实测 CPU 和时间。[关系库对照](../web/playground/sql-samples.json)保存 ClickBench 固定提交、同一机型与日期的三条查询各三次耗时，两边共 18 个数。这组历史分析测试不用于估算线上事务耗时。
 
@@ -84,6 +84,26 @@
 - 检查键盘焦点、手机连线与窄屏导航。320 × 626 下短链起始图缩放 95%，触控范围约 42 × 38 像素。默认网关并发 16 时每千次 30.64 点，改为 2 后降至 15.49 点，两者六轮性能均通过，只有后者满足 28 点预算。完整复现见[数值测试](../tests/interview.test.cjs)和[浏览器测试](../tests/interview_browser.py)。
 
 每道题使用独立的浏览器存储键。参考副本中的架构修改不计为作答，估算与笔记按题共享。正式验收和局部减配均使用本地模拟。业务字段、查询结果、实际收件人、真实数据的去重与一致性、长时故障和云账单都还需要其他验证。
+
+## 两卷案例、选型和独立笔记
+
+按 Alex Xu [卷一与卷二的目录](https://blog.bytebytego.com/p/system-design-interview-books-volume)登记[逐章导读](../web/playground/syllabus.json)。卷一 4 至 15 章和卷二 13 章共 25 个设计案例。另给卷一第 1 章的扩容题和 5 道配套题提供可运行的图，估算、面试框架和延伸阅读三个章节指向实际练习或原始工程资料。题目只取一条可审核的路径，完整系统的扩展与验证留在导读和复盘中，避免把模拟结论外推到实际交易。
+
+| 维护对象 | 文件与验证 |
+| --- | --- |
+| 面试题 | 保留原十题的题号和存储键。[新题](../web/playground/course.js)增加 21 题，[工作负载与参考方案](../web/playground/workshop.js)和[评审](../web/playground/assessment.js)检查同一交付口径。[讲题材料](../web/playground/interview-prompts.json)写明范围、追问、替代路径和回答要点。`?example=study-hotel` 与 `?interview=hotel` 分别用于看示例和作答。 |
+| 同类选型 | [配对题](../web/playground/pairings.json)按无序对覆盖 76 种组合，左右互换使用同一取舍。六个面板在[选型](../web/playground/selection.js)和[学习路径](../web/playground/study.js)中生成。性能表沿用总览的三个入口目标，统计当前节点自己的工作和发出的调用。关闭提醒时保留原始数字。 |
+| 独立文章 | [原稿](../architecture/)和[构建器](../web/architecture.py)共用标题与选型摘要。正文中的 298 个不同外部链接包含标准、文档、工程案例和 49 条候选人自述链接。对比页按[索引](../web/playground/interview-evidence.json)选其中一条，逐篇区分面试要求、候选人选择和相似问题。引用来自公开发帖者，不代表雇主确认。 |
+| 实验 | [笔记实验](../web/playground/note-examples.js)定义每篇的设计、改变条件的按钮和计量指标。用 `?experiment=flink` 打开完整副本。笔记中的对比链接也携带实验键，避免把读者草稿的流量当成文中的条件。 |
+
+### 交叉审校与复现
+
+- 在[模拟器](../web/playground/engine.js)按请求跟踪支付渠道调用。账本失败后重试整条链使 300 笔回执触发 304 次渠道调用，评审会拦截这条路径。对象题允许在独立纠删组中选一路，检查并行多写与重复发布。
+- 在[静态分析](../web/playground/model.js)区分逐条输入与按实例窗口写出计数。[同类替换](../web/playground/decisions.js)为 Flink 和 Spark 保留窗口长度和输出方式。评审同时核对覆盖输入和汇总写入次数，重试落到新窗口也可能多写。
+- 共享下游时曾误把其他上游的请求加到实验结果。改为读取当前连线计数，额外接入生产者后 Memcached 和 Flink 分别仍为 105 和 51 次。替换边端点、主机或分片方式后，失去前提的实验禁止自动修改原设置。
+- [PostGIS 与 OSRM 的对比](../web/playground/pairings.json)补上网格内前十名全在圆外与不同乘客不能共用全城接驾排名的反例。复核并修正 SQS 可见性超时上限、ClickHouse 金额求和以及 Elasticsearch 的 65 个截止未完成请求。区分 MySQL 面试当场的幂等问题与事后给出的索引建议。
+- [浏览器验收](../tests/study_browser.py)按示例进入同题并退出，检查草稿与进度互不覆盖。320 × 626 下默认收起结果，酒店示例初始缩放由 44% 回到 91%。键盘切换实验和还原后焦点保留。直接从文章发起试跑时，[初始化](../web/playground/app.js)让对比先用模拟线程，关窗后恢复画布自动模拟。
+- [数值回归](../tests/study.test.cjs)覆盖所有笔记的两轮指标、导入导出、技术替换与试跑口径。[题库回归](../tests/interview.test.cjs)检查 31 题的 62 套参考设计、故障和绕过约束的反例。练习预算是题目给定的教学上限，参考方案并非全局最优证明。
 
 ## 审核与回归
 

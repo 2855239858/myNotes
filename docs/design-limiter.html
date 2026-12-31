@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>限流器每秒放行 500 次，为什么一秒内收到了 559 个成功响应？ · myNotes</title>
+<meta name="description" content="合作方怀疑你多放了请求，值班同事却说限流完全正常。先对齐时间范围、瞬时突发和真正要保护的资源。">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+</head><body class="article-view design-reading" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design.html">系统设计</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design-components.html">组件笔记</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><span>限流器</span></nav></div><div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>接入与路由 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="同类组件"><a href="design-lb.html">负载均衡</a><a href="design-gateway.html">API 网关</a><a href="design-socket.html">WebSocket</a><a href="design-limiter.html" aria-current="page">限流器</a><a href="design-ring.html">一致性哈希</a></nav>
+<nav class="rail-end" aria-label="系统设计">
+<a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
+<a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#先把那-59-个请求找出来">先把那 59 个请求找出来</a><a href="#秒钟边界可以让两个答案都正确">秒钟边界可以让两个答案都正确</a><a href="#稳定在-400-rps连接池仍然耗尽">稳定在 400 RPS，连接池仍然耗尽</a><a href="#在实验室拆开两种证据">在实验室拆开两种证据</a><a href="#面试官把入口扩到四台">面试官把入口扩到四台</a><a href="#practice">把取舍带回画布</a></nav></details>
+<main id="main" class="reader sd-article">
+<header class="reader-head"><div class="kicker">组件笔记　/　接入与路由　/　限流器</div>
+<h1>限流器每秒放行 500 次，为什么一秒内收到了 559 个成功响应？</h1><p class="subtitle">合作方怀疑你多放了请求，值班同事却说限流完全正常。先对齐时间范围、瞬时突发和真正要保护的资源。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=limiter,gateway&amp;experiment=limiter&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 API 网关</a>
+<a href="system-design-lab.html?compare=limiter,gateway&amp;experiment=limiter&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<a href="system-design-lab.html?experiment=limiter"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<a href="system-design-lab.html?compare=limiter,gateway&amp;experiment=limiter&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
+<div class="prose"><h2 id="先把那-59-个请求找出来">先把那 59 个请求找出来</h2>
+<p>物流系统给商户提供包裹查询。合同草稿写着“每秒 500 次”。凌晨两点，商户一下子发来 2,000 次请求。监控显示第一秒放行 559 次，商户认为服务既然能多处理 59 次，限额就可以上调。负责数据库的人担心实现有漏洞。</p>
+<p>让两人先看一张时间表。假设桶里最多放 60 枚令牌，每秒补充 500 枚，每次花一枚。请求在一秒内等间隔到达，第一笔在第 0.25 毫秒，最后一笔在第 999.75 毫秒。桶起初是满的，第一笔花掉一枚以后才有空间继续积累。</p>
+<p>从第一笔到最后一笔有 999.5 毫秒，足够补进 499.75 枚，最后那一小截不够一次请求。加上原有的 60 枚，放行 559 次完全符合这个模型。若从空桶开始，答案又会改变。<strong>速率决定后续积累有多快，容量决定空闲后最多能存多少。</strong> 长期把负载维持在 559 次每秒，余量就会用完。</p>
+<p><a href="https://www.envoyproxy.io/docs/envoy/latest/configuration/http/http_filters/local_rate_limit_filter">Envoy 的本地限流文档</a>说明了桶的作用范围。产品还可能按配置的时间片批量补充，不能拿上面的连续补充公式要求每种实现逐毫秒相符。</p>
+<h2 id="秒钟边界可以让两个答案都正确">秒钟边界可以让两个答案都正确</h2>
+<p>换成整秒清零的计数器。第 0.99 秒集中到达 500 个请求，第 1.01 秒又来了 500 个。两个窗口都合规，数据库却可能在 20 毫秒里接收 1,000 次查询。此时要求“任意连续一秒不超过 500”就需要另一个契约。</p>
+<p>一种直接做法是记录每次通过的时间，清理一秒以前的记录，并保证清理、检查与新增在并发下作为一次判定。时间精度提高了，每个活跃租户需要保存的状态也变多。另一种方法只记相邻时间片的计数，按重叠部分估算前一段的贡献。它默认那段请求大致均匀。若请求都挤在最后一瞬，就可能低估。可以对照 <a href="https://blog.cloudflare.com/counting-things-a-lot-of-different-things/">Cloudflare 的工程取舍</a>理解为什么大规模服务会选择近似。</p>
+<p>面试里不要先争哪一种更先进。问一句“数据库能否接受 60 次瞬时调用，还是任意滑动区间都必须严格达标”，就能排除不少不合适的实现。</p>
+<h2 id="稳定在-400-rps连接池仍然耗尽">稳定在 400 RPS，连接池仍然耗尽</h2>
+<p>假设查询平均占用连接 20 毫秒，稳定时 400 × 0.02 约需 8 条连接。一次索引变更让平均值变成 200 毫秒，同样的输入就需要约 80 条。若下游只有 40 条可用连接，理论服务率降到约 200 次每秒。再把入口的放行率抬高，等待队列会继续扩大。</p>
+<p><a href="https://stripe.com/blog/rate-limiters">Stripe 的限流工程实践</a>把请求速率控制和在途请求控制分开讨论。前者管理一段时间内的新工作，后者保护当前仍被占用的资源。对昂贵报表还可以按实际工作单位计费。一次查一件与一次查一千件，接口路径相同，后端成本可能完全不同。</p>
+<p>如果超额拒绝，HTTP 可返回 <a href="https://www.rfc-editor.org/rfc/rfc6585.html#section-4">429 和可选的 Retry-After</a>。客户端仍需限制总重试次数，并给重试时间加入随机分散。把所有商户同时安排在下一秒第一毫秒重试，会重新制造边界突发。</p>
+<h2 id="在实验室拆开两种证据">在实验室拆开两种证据</h2>
+<p>打开“保护限额接口”的参考 A，进入参考副本后提交评审。展开已满足的业务条件，找到单秒准入探针。它只抽取限流算法、每秒速率和桶容量，使用独立、无额外时延的入口检验策略。刚才的配置会放行 559 次、拒绝 1,441 次。换成参考 B 的固定秒窗，同一个探针放行 500 次。</p>
+<p>再看正式高峰。它只发每秒 400 次，评审要求正常成功率，故障轮让受保护的查询变慢。两种试验回答的问题不同。单秒探针里多放了几个请求，无法推出整个系统的持续吞吐更高。</p>
+<p>自由画布里可以把桶容量从 60 改成 1，维持每秒 400 次的随机输入。哪怕平均输入比补充速率低，只要相邻请求间隔太近，空桶就会拒绝后一个。请同时看拒绝原因和下游到达量，避免把较低的尾延迟误当成全面改善。</p>
+<h2 id="面试官把入口扩到四台">面试官把入口扩到四台</h2>
+<p><a href="https://leetcode.com/discuss/post/7576877/microsoft-sde-2-interview-experiece-by-a-kpp0/">一位候选人的低层设计面经</a>提到设计限流器并比较算法。该文是个人自述，下面的跨机问题为本站扩展。</p>
+<p><strong>同一个客户访问四台入口，额度该记在哪里？</strong> 每台独立满桶的总速率可能扩大四倍。把 500 平均分成四份可防止总量越界，但只连到一台的客户可能仅用到 125。集中扣减更接近共享约束，也会给每次请求增加一次远端依赖。分批租用额度能减少协调次数，代价是回收、过期和故障后闲置的余额。</p>
+<p><strong>额度服务失联时继续放行吗？</strong> 先列出拒绝合法流量与压垮共享数据库各自的损失。对低风险读取可给本地小额应急预算，对不可突破的外部配额可拒绝新申请。画布假设同一组件共享一组准确额度，没有替你实现跨区协议。生产演练应断开协调链路，测量累计超发、误拒和恢复时的重试峰值。</p>
+</div><section class="sd-next">
+<h2 id="practice">把取舍带回画布</h2>
+<p>把按秒的流量预算当作在途上限，会漏掉慢查询。相同速率下请求停留时间变成十倍，平均占用也可能扩大十倍。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=limiter"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
+<details><summary>四台网关各自给同一租户设置每秒 500 次，怎样保证整个集群最多放行一份额度？</summary><p>可以在共享位置原子扣减或向各入口分配有期限的小额配额。说明协调不可用时是拒绝、少量超发，还是牺牲额度利用率。</p></details>
+<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
+<div class="sd-related">
+<a href="system-design-cases.html#v1-4"><small>卷一 · 04</small>限流器</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-throttle"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=throttle"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
+<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#edge"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>接入与路由</a>
+<a href="design-gateway.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>API 网关限了每秒请求数，为什么导出报表还能挤垮全站？</a></nav>
+</main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

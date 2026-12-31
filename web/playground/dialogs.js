@@ -17,13 +17,13 @@ function closeTask() {
   sheetKind='';
 }
 function showProjects() {
-  const items=Object.entries(L.examples).map(([key,[name,desc]],i)=>{
+  const items=Object.entries(L.examples).filter(([key])=>!key.startsWith('study-')).map(([key,[name,desc]],i)=>{
     const symbol=['layers','queue','stream','search','cloud','share','cube','db','server','layers','queue','lambda','plus'][i];
     return `<button class="example" data-example="${key}"><span class="emblem ${['teal','orange','pink','blue','green','slate','violet','blue','teal','blue','orange','violet','teal'][i]}">${icon(symbol)}</span>
       <span><b>${name}</b><small>${desc}</small></span></button>`;
   }).join('');
   openSheet('examples','示例与设计',`<div class="label-action"><strong>${esc(design.name)}</strong><button data-action="rename-project">${icon('edit')}重命名</button></div>
-    <div class="examples">${items}</div>
+    ${exampleCollections()}<div class="examples">${items}</div>
     <a href="system-design-research.html#cases" target="_blank" rel="noopener">从 40 篇架构案例进入对照实验 ${icon('external')}</a>
     <p class="tip">载入示例会替换当前画布，可用撤销返回。需要长期保留多个方案时，请分别导出 JSON。</p>
     <div class="inline-buttons"><button data-action="import">${icon('upload')}导入设计</button><button data-action="export">${icon('download')}导出设计</button>${preview?'<button data-action="save-preview">保存为本机草稿</button>':''}</div>`,true);
@@ -95,7 +95,7 @@ function diagnosis() {
   const losses=design.nodes.map(n=>[n,result?.nodes[n.id]]).filter(([,s])=>s?.dropped).sort((a,b)=>b[1].dropped-a[1].dropped);
   const reason=L.reasons;
   return `<div class="explain"><h3>${esc(b.name)} · ${b.kind}</h3>
-    <p>每个入口请求预计触发 ${pretty(b.ratio,5)} 次访问。该处上限约 ${pretty(b.local,1)} 次/秒，换算为入口约 <strong>${pretty(b.cap,1)} RPS</strong>。设置的峰值 ${pretty(analysis.peak)} RPS${over?' 高于该上限，持续过久会积压。':' 在上限内，随机波动、故障和排队仍会影响延迟。'}</p>
+    <p>${analysis.windowed?'按稳态极限附近的窗口合并比例，':''}每个入口请求预计触发 ${pretty(b.ratio,5)} 次访问。该处上限约 ${pretty(b.local,1)} 次/秒，换算为入口约 <strong>${pretty(b.cap,1)} RPS</strong>。设置的峰值 ${pretty(analysis.peak)} RPS${over?' 高于该上限，持续过久会积压。':' 在上限内，随机波动、故障和排队仍会影响延迟。'}</p>
     ${result?.throughput>b.cap?'<p>短时成功吞吐超过了稳态上限。上限假设长期维持完整的请求组合，短时抽样和较慢路径的拒绝会改变成功样本的组成。请同时看失败与未完成。</p>':''}
     ${losses.length?`<p>${losses.map(([node,s])=>esc(node.name)+' 的本地失败中，'+Object.entries(s.faults).filter(([,v])=>v).map(([k,v])=>reason[k]+' '+pretty(v)+' 次').join('，')).join('。')}。</p>`:''}
     <p>${advice}</p></div>`;
@@ -123,7 +123,7 @@ function showReport() {
     const s=r.nodes[n.id];
     if(L.familyOf(n)==='db')return `<li>${esc(n.name)} 开始点查 ${pretty(s.reads)} 次，写入 ${pretty(s.writes)} 次，全表扫描 ${pretty(s.scans)} 次。</li>`;
     if(L.familyOf(n)==='cache')return `<li>${esc(n.name)} 命中 ${pretty(s.hits)} 次，下游访问以连线统计为准。</li>`;
-    if(L.familyOf(n)==='stream')return `<li>${esc(n.name)} 过滤 ${pretty(s.filtered)} 条，窗口仍有 ${pretty(s.windows)} 条。</li>`;
+    if(L.familyOf(n)==='stream')return `<li>${esc(n.name)} 过滤 ${pretty(s.filtered)} 条，窗口仍有 ${pretty(s.windows)} 条。${s.summaries?pretty(s.included)+' 条输入合成 '+pretty(s.summaries)+' 条窗口汇总。':''}</li>`;
     return '';
   }).join('');
   const failures=design.nodes.filter(n=>n.p.fault&&n.p.fault!=='off').map(n=>{

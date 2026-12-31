@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AWS Lambda 扩得很快，旧缩略图怎么又盖住了新图？ · myNotes</title>
+<meta name="description" content="用户刚换完封面，过了半分钟又看见上一张。把两次上传交给能独立扩容的函数，谁有权决定最后展示哪张？">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+</head><body class="article-view design-reading" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design.html">系统设计</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design-components.html">组件笔记</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><span>函数处理器</span></nav></div><div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>应用计算 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="同类组件"><a href="design-service.html">自定义服务</a><a href="design-worker.html">后台 Worker</a><a href="design-lambda.html" aria-current="page">函数处理器</a><a href="design-snowflake.html">Snowflake 发号器</a><a href="design-smtp.html">SMTP 投递</a></nav>
+<nav class="rail-end" aria-label="系统设计">
+<a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
+<a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#八天处理完一批照片和一秒显示封面是两道题">八天处理完一批照片，和一秒显示封面是两道题</a><a href="#两次完全合法的执行也会出错">两次完全合法的执行也会出错</a><a href="#一次调用占多久比每秒上传多少张更接近容量">一次调用占多久，比每秒上传多少张更接近容量</a><a href="#看到慢调用先查处理时间花在哪一步">看到慢调用，先查处理时间花在哪一步</a><a href="#在实验室切换运行环境">在实验室切换运行环境</a><a href="#面试时把重试追问到底">面试时把重试追问到底</a><a href="#想知道新增的等待是否来自冷启动要记录什么">想知道新增的等待是否来自冷启动，要记录什么？</a><a href="#practice">把取舍带回画布</a></nav></details>
+<main id="main" class="reader sd-article">
+<header class="reader-head"><div class="kicker">组件笔记　/　应用计算　/　函数处理器</div>
+<h1>AWS Lambda 扩得很快，旧缩略图怎么又盖住了新图？</h1><p class="subtitle">用户刚换完封面，过了半分钟又看见上一张。把两次上传交给能独立扩容的函数，谁有权决定最后展示哪张？</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=lambda,worker&amp;experiment=lambda&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 后台 Worker</a>
+<a href="system-design-lab.html?compare=lambda,worker&amp;experiment=lambda&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<a href="system-design-lab.html?experiment=lambda"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<a href="system-design-lab.html?compare=lambda,worker&amp;experiment=lambda&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
+<div class="prose"><h2 id="八天处理完一批照片和一秒显示封面是两道题">八天处理完一批照片，和一秒显示封面是两道题</h2>
+<p>汽车平台 Edmunds 需要把既有照片转换成不同规格。<a href="https://aws.amazon.com/solutions/case-studies/edmunds-serverless/">AWS 公布的客户案例</a>记录了一个具体结果，团队借助 Lambda 在八天内把五千万张原图处理成七亿张新图。算一下就会发现，平均每张原图对应十四份输出。这里没有说每张一定触发十四次调用，也没有给出在线请求的等待分布。</p>
+<p>设想我们接手另一项需求，商家上传汽车照片后，列表页需要小图，详情页需要大图。可以让同一次调用下载并解码一次，接着生成两个规格。这样少读一次原图，但大图失败可能连带重做已成功的小图。也可以按规格分发两项工作，让列表先更新，代价是解码和读取都可能重复。先约定是否允许列表和详情短暂展示不同版本，才知道哪种做法能接受。</p>
+<p>把原图放进对象存储，事件里传对象地址、不可变版本和处理规格。函数读原图，产生派生文件，最后更新展示记录。存储服务返回上传成功时，只能告诉商家原图已收到。若界面需要显示处理进度，还得记录哪些规格已经生成，哪些正在等候，哪些需要重新处理。</p>
+<h2 id="两次完全合法的执行也会出错">两次完全合法的执行也会出错</h2>
+<p>上午十点，商家上传版本 A。原图很大，函数开始解码。两秒后商家发现选错了照片，又传了较小的版本 B。处理 B 的新环境先完成，把列表图写进固定路径。此时页面正确。几秒后 A 完成，也写入这个路径，页面倒退。每个函数都执行成功，甚至没有任何重复调用。</p>
+<p>给每个事件编号只能解决同一通知被处理多次的问题。<a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/notification-how-to-event-types-and-destinations.html">S3 事件通知说明</a>还提醒，事件可能重复或乱序。即使把处理并发限制为一，A 的通知晚于 B 到达，最终结果仍可能错误。</p>
+<p>一种可检验的设计是在接受上传时分配业务版本，把原图和派生图都写到包含版本的路径。任务只读被指派的版本，避免按一个可变文件名取到别的内容。生成结束后，让数据库执行带条件的更新，只有商品当前指向的原图版本仍等于任务版本，才允许发布对应规格。若要所有规格同时切换，先集齐它们，再一次更新展示记录。条件检查和修改必须一起提交，分成两步仍会留下竞争窗口。</p>
+<p>另外还有一种更昂贵的事故。触发条件覆盖整只桶，缩略图落下去又触发下一轮缩图。<a href="https://docs.aws.amazon.com/lambda/latest/dg/with-s3.html">Lambda 与 S3 的集成说明</a>建议分开输入输出桶，或把触发范围收窄到输入前缀。发布前录入一张小图，核对一段时间内的调用数能否回落，这比只看第一张缩略图是否正确有效得多。</p>
+<h2 id="一次调用占多久比每秒上传多少张更接近容量">一次调用占多久，比每秒上传多少张更接近容量</h2>
+<p>假设每秒接收 80 张原图，按两种规格各调用一次，平均每次从开始到返回占用 250 毫秒。稳定时平均需要 160 × 0.25，也就是 40 个并发执行位置。若写入变慢，平均占用升到 750 毫秒，同一批输入要用 120 个位置。这个关系见 <a href="https://docs.aws.amazon.com/lambda/latest/dg/lambda-concurrency.html">Lambda 普通事件函数的并发说明</a>。它估计平均在途量，无法给出突发开始时一定有多少环境可用。</p>
+<p>用一个反例检验资源预算。若每个执行环境启动时都建五条数据库连接，120 个这样的环境可能持有 600 条连接。即便同时只有一半环境在写状态，也要检查连接池是否一直保留空闲连接。先限制每个环境的连接数量，再按数据库能承受的并发约束任务。积压可以等待多久，决定了限制是否合理。</p>
+<p><a href="https://docs.aws.amazon.com/lambda/latest/dg/provisioned-concurrency.html">预留与预置并发的区别</a>在这里很实际。预留并发可以专门划出本函数的份额并限制上界，保护下游。预置并发提前初始化一定数量的环境，适合对启动延迟敏感的路径，也要付费。给离线批处理买更多热环境，可能只让数据库更早遇到过载。</p>
+<h2 id="看到慢调用先查处理时间花在哪一步">看到慢调用，先查处理时间花在哪一步</h2>
+<p>分别记录通知到开始、静态初始化、下载、解码、编码、上传和发布。按图片像素数分组，一张压缩后不大的照片，解码成四通道像素时可能需要大量内存。假设宽 6,000、高 4,000，每像素四字节，仅一张完整像素缓冲就约 92 MiB。旋转、缩放和编码时还可能有副本。</p>
+<p><a href="https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html">AWS 的函数资源说明</a>指出，给普通函数分配内存也改变 CPU 份额，1,769 MB 对应约一个虚拟核的算力。对计算密集的编码，可以在相同输入上测几档内存，比较完成时长和每千张合格产物的成本。若主要耗时是等待对象存储，先看传输与重试。不要把一个环境曾经缓存过的文件当成下次调用必有的输入，<a href="https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html">执行环境生命周期</a>只允许利用可能发生的复用。</p>
+<h2 id="在实验室切换运行环境">在实验室切换运行环境</h2>
+<p>先把业务事件连接到函数处理器，再接选择 PUT 的 Amazon S3。用 1 KiB 小任务练习启动，不在此复现完整图片传输。处理器平均用 100 毫秒，存储固定开销 8 毫秒，两处变异系数归零。把处理器部署到 AWS Lambda 模式，常驻实例 0，扩容上限 8，每实例内存 1,769 MiB。自定义逐秒输入填 <code>0,0,20,20,0</code>，选择等间隔到达。</p>
+<p>实例启动时间先设为 50 毫秒，再改成 400 毫秒。比较突发前段的等待和失败。在这组参数下，成功请求的第九十五百分位延迟从约 159 毫秒增至约 509 毫秒，慢启动一轮还有调用因并发配额不足被拒。接着只增加依赖与运行时增量，看每个环境是否仍能装下这份常驻开销。</p>
+<p>画布用一个普通事件执行环境同时处理一次调用来估算资源。它没有执行真实的图片转换，也不会替你保存对象版本。尤其要区分这里的调用路径与线上异步重试。<a href="https://docs.aws.amazon.com/lambda/latest/dg/invocation-async-error-handling.html">Lambda 异步错误处理文档</a>中的普通函数错误默认还会尝试两次，节流和系统错误有另一套处理规则。测试版本竞争时，单独让 A 延迟完成，再重放 A 和 B，逐次核对最终展示记录。</p>
+<h2 id="面试时把重试追问到底">面试时把重试追问到底</h2>
+<p><a href="https://leetcode.com/discuss/post/8465975/">一份候选人自述</a>谈到图片上传、压缩、缩放和分发的设计，未经雇主核实。下面选用函数处理来展开练习，原帖没有指定这套解法。</p>
+<p><strong>文件写成了，发布记录却超时，能直接删掉文件再试吗？</strong> 先查询展示记录及产物信息。提交可能已经成功，盲删会破坏已发布版本。按原图版本、规格和处理算法版本定位产物，确认内容完整后尝试条件发布，把不再使用的文件留给稍后的清理。</p>
+<p><strong>重新编码历史照片时怎样保护新上传？</strong> 拆开实时任务和补算任务的并发预算，给实时路径留出明确的数据库和存储余量。监控实时完成时间与历史积压的下降速度。若共享存储已经变慢，先降低补算速率，再考虑增加执行环境。</p>
+<h2 id="想知道新增的等待是否来自冷启动要记录什么">想知道新增的等待是否来自冷启动，要记录什么？</h2>
+<p>公开面经明确提到 AWS Lambda 的并发处理、冷启动和监控。这份<a href="https://leetcode.com/discuss/post/5117964/Globalization-Partners-or-G-P-or-SDE-II-or-Remote-%28India%29-or-April-2024-Pending/">云函数技术面记录</a>是候选人自述，未经雇主核实。下面用本文的场景继续推演。</p>
+<p>把事件创建、调度、初始化、函数开始和外部写入结束分成几段。按环境是否首次执行分组，再同时对照并发配额、节流与下游响应。若首次执行变快但事件年龄仍增长，下一步要查触发源的积压或消费速率。</p>
+</div><section class="sd-next">
+<h2 id="practice">把取舍带回画布</h2>
+<p>允许两次调用覆盖同一个缩略图路径，晚完成的旧任务就能倒退展示版本。把任务放进函数并没有规定业务顺序。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=lambda"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
+<details><summary>已经给同一原图的重复通知做了去重，两次不同版本的上传仍会相互覆盖吗？在哪一步检查版本才有用？</summary><p>按原图版本和变换规格生成独立产物，发布时原子检查当前版本。去重处理同一次上传的副本，条件发布处理不同上传的竞争。</p></details>
+<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
+<div class="sd-related">
+<a href="system-design-cases.html#v1-10"><small>卷一 · 10</small>通知系统</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-notify"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=notify"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
+<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#app"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>应用计算</a>
+<a href="design-worker.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>后台 Worker 已经把任务领走，为什么十分钟后还没执行？</a></nav>
+</main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

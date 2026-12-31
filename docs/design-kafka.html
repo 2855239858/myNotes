@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kafka 有六个消费者，为什么只有两个在干活？ · myNotes</title>
+<meta name="description" content="订单持续进入，代理还有空闲，消费端却越追越远。顺着一条订单从分区到处理结果的路径，找出增加机器也绕不过的约束。">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+</head><body class="article-view design-reading" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design.html">系统设计</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design-components.html">组件笔记</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><span>Kafka</span></nav></div><div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>队列与事件流 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="同类组件"><a href="design-kafka.html" aria-current="page">Kafka</a><a href="design-rabbit.html">RabbitMQ</a><a href="design-sqs.html">Amazon SQS</a><a href="design-pubsub.html">Pub/Sub</a></nav>
+<nav class="rail-end" aria-label="系统设计">
+<a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
+<a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#从一张订单的先后关系决定分区">从一张订单的先后关系决定分区</a><a href="#交给同一个消费者业务就一定按顺序完成吗">交给同一个消费者，业务就一定按顺序完成吗</a><a href="#三份副本到底等几份才算发布成功">三份副本，到底等几份才算发布成功</a><a href="#消费跟上了磁盘为什么还在涨">消费跟上了，磁盘为什么还在涨</a><a href="#画布里只改两次找出真正的约束">画布里只改两次，找出真正的约束</a><a href="#面试时把顺序和重放分开追问">面试时把顺序和重放分开追问</a><a href="#practice">把取舍带回画布</a></nav></details>
+<main id="main" class="reader sd-article">
+<header class="reader-head"><div class="kicker">组件笔记　/　队列与事件流　/　Kafka</div>
+<h1>Kafka 有六个消费者，为什么只有两个在干活？</h1><p class="subtitle">订单持续进入，代理还有空闲，消费端却越追越远。顺着一条订单从分区到处理结果的路径，找出增加机器也绕不过的约束。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=kafka,rabbit&amp;experiment=kafka&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 RabbitMQ</a>
+<a href="system-design-lab.html?compare=kafka,rabbit&amp;experiment=kafka&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<a href="system-design-lab.html?experiment=kafka"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<a href="system-design-lab.html?compare=kafka,rabbit&amp;experiment=kafka&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
+<div class="prose"><h2 id="从一张订单的先后关系决定分区">从一张订单的先后关系决定分区</h2>
+<p>一家商店把订单变化发给仓库和经营分析团队。仓库需要按顺序处理同一订单的创建、改址和取消。经营分析要重新计算上周各城市的取消率，不能让这次补算把仓库的正常处理拖回上周。两边需要的是同一段历史，却有各自的阅读进度。</p>
+<p>在 Kafka 中，主题可以分成若干分区。每个分区像一份按追加顺序排好的记录，偏移量用来表示其中的位置。按 <a href="https://kafka.apache.org/42/getting-started/introduction/">Apache Kafka 的事件与分区说明</a>，在分区数量与路由规则稳定、生产者采用一致的按键分配策略时，可以用订单编号把同一订单的记录送进同一分区。两个不同分区的偏移量不能拿来判定谁先发生。</p>
+<p>让仓库和分析分别使用独立消费组。两组可以各读一遍，分析组调整进度不必改变仓库组的位置。这里先限定为 <a href="https://kafka.apache.org/42/javadoc/org/apache/kafka/clients/consumer/KafkaConsumer.html">Kafka 4.2 常规消费者组</a>，同一组用订阅方式分配一个两分区主题时，每个分区在组内只交给一个成员。组里有六个消费者，也只有两个能分到这个主题的分区。还有四个等着，并不表示它们坏了。</p>
+<h2 id="交给同一个消费者业务就一定按顺序完成吗">交给同一个消费者，业务就一定按顺序完成吗</h2>
+<p>仓库读到订单甲的三条记录。示例里它们碰巧连续，占用偏移量 40、41、42。创建已完成，改址要请求外部地址库，取消却只需更新本地字段。如果把它们扔进通用线程池，取消可能先落库，改址随后又把订单改回待配送。日志保证了读出的排列，线程池没有保证写回次序。</p>
+<p>最保守的方式是分区内一条做完再取下一条。另一种是允许不同订单同时处理，同一订单内部串行。后者可以减少一个慢订单对邻居的影响，也要面对一个新问题，消费者读到的位置和安全恢复的位置分开了。</p>
+<p>假设较慢的 41 属于订单甲，42 换成一张无关的订单乙，乙已处理成功。此时把提交位置写成 43，进程退出后从 43 继续，甲的 41 就被越过了。若只把位置推进到 41，乙的 42 可能再来一次。可以让下游按事件编号辨认已执行的操作，在同一事务中保存处理结果和去重依据。若要跳过缺口，需要额外持久记录哪些位置尚未完成，并证明重启后能找回。</p>
+<p><a href="https://www.uber.com/blog/introducing-ufowarder/">Uber 的 uForwarder 工程复盘</a>就讨论了并行处理时如何跟踪各分区不同位置的完成状态，以及难以处理的消息怎样挡住后续工作。把坏消息单独保存有助于恢复进度，但若后面的订单状态依赖它，必须先隔离相关订单或补齐依赖。故障处理不能只以落后量归零为目标。</p>
+<h2 id="三份副本到底等几份才算发布成功">三份副本，到底等几份才算发布成功</h2>
+<p>假设复制因子为三，同步副本集合里目前有甲、乙、丙，甲是首领。生产者选择 <code>acks=all</code>，主题的 <code>min.insync.replicas</code> 为 2。很多人会说等两份即可。按 <a href="https://kafka.apache.org/42/configuration/producer-configs/">生产者确认配置</a>和<a href="https://kafka.apache.org/42/configuration/topic-configs/">主题最小同步副本数</a>，前者要求当前同步集合成员都确认，后者规定这组成员至少要有多少。三份都在集合内时，需要三份。丙退出集合后，两份仍可继续。若只剩一份，就不再满足这项写入要求。</p>
+<p>改成只等首领，可以缩短某些写入的等待，但首领在复制前失效时，已确认的记录存在丢失风险。开启生产者幂等能力能处理特定的发送重试，不能替仓库识别已经对外发过的货。<a href="https://kafka.apache.org/42/design/design/">Kafka 的交付语义设计</a>区分了在 Kafka 内协调输出与消费进度，以及写入外部系统所需的配合。一次交易要不要补发，应当查仓库自己的业务记录。</p>
+<h2 id="消费跟上了磁盘为什么还在涨">消费跟上了，磁盘为什么还在涨</h2>
+<p>假设每秒写入 240 条，每条 1 KiB，持续七天，单份原始记录约 138.4 GiB。复制因子为三，合计约 415 GiB。还要按实际压缩比例、记录头、索引、临时迁移和磁盘余量调整。加快消费者不会直接缩小这笔预算。</p>
+<p><a href="https://kafka.apache.org/42/configuration/topic-configs/#topicconfigs_retention.ms">主题保留设置</a>中，按删除策略清理时，保留时间的常见默认值为七天，大小限制也可能让记录更早被清理。实际按日志段处理，不能假设某一条在精确到期的瞬间消失。若某个组停了八天才回来，最老一段可能已无法从这个主题重放。恢复计划要给出可回放的最早位置，以及缺失历史应从哪个归档来源补回。</p>
+<h2 id="画布里只改两次找出真正的约束">画布里只改两次，找出真正的约束</h2>
+<p>依次连接业务事件、Kafka 和后台 Worker。平稳输入每秒 240 条、每条 1 KiB，等间隔持续 10 秒。Kafka 设三个实例、复制因子 3、全部同步副本确认、最小同步副本 2，开启入队成功就返回。Worker 一个实例、并发 8，每条 10 毫秒。两处耗时变异系数设为零，连线保留默认的 0.4 毫秒固定延迟。</p>
+<p>先用 2 个分区和 6 个消费者。输入结束时仍约有 480 条未确认，停发后再过约 2.5 秒才能清空。只把消费者增到 10 个，结果基本不变。然后把分区增至 4 个，同一时刻只剩约 3 条在途。三轮入口都可成功接纳 2,400 条。若只核对入口成功率，完全看不出后台差别。</p>
+<p>实验用单个消费组、每条通道等待下游完成后再接下一条来估算，存活副本近似视为同步副本。它没有真实路由订单键、重分配分区或保存可恢复的偏移量。线上应按 <a href="https://www.uber.com/blog/introducing-ugroup-ubers-consumer-management-framework/">Uber 的消费组监控实践</a>逐分区看落后与停滞，再对照业务完成记录。</p>
+<h2 id="面试时把顺序和重放分开追问">面试时把顺序和重放分开追问</h2>
+<p><a href="https://leetcode.com/discuss/post/7548356/">一份候选人自述</a>称题目要求设计类似 Kafka 的消息代理，讨论主题、分区内顺序、消费组和至少一次交付，未经雇主核实。下面两问沿用商店场景。</p>
+<p><strong>已有订单流不能乱序，直接把分区数翻倍可以吗？</strong> 若路由依赖分区总数，同一订单的新旧记录可能分到两处。可让进行中的订单继续沿原路由，或设置可核对的切换位置，读完旧位置再放行新路径。先用跨切换边界的改址和取消验证。</p>
+<p><strong>某个分区落后，应该增加消费者还是修下游？</strong> 先看是否还有未分到消费者的分区，再核对最早未完成事件的处理时间。若唯一热点是同一订单的连续操作，加消费者不能拆开这段先后关系。可以缩短同步步骤，把独立工作移出串行部分，并验证移出后仍能恢复结果。</p>
+</div><section class="sd-next">
+<h2 id="practice">把取舍带回画布</h2>
+<p>把发货和撤销分到不同分区，却希望消费者天然先看见发货。即便放在同一分区，内部并行处理也可能让撤销先完成。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=kafka"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
+<details><summary>第四十一条尚未完成，第四十二条已经写入数据库。现在能否把恢复位置推进到第四十三条？进程退出后会漏掉谁？</summary><p>普通连续进度不能跨过缺口。先保住第四十一条的重放机会，并让已完成的第四十二条可安全重放，或另存可恢复的逐条完成记录。</p></details>
+<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
+<div class="sd-related">
+<a href="system-design-cases.html#v2-4"><small>卷二 · 04</small>分布式消息队列</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-mq"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=mq"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><div class="sd-related">
+<a href="system-design-cases.html#v2-13"><small>卷二 · 13</small>证券交易所</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-exchange"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=exchange"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><div class="sd-related">
+<a href="system-design-cases.html#v2-6"><small>卷二 · 06</small>广告点击聚合</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-aggregate"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=aggregate"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
+<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#broker"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>队列与事件流</a>
+<a href="design-rabbit.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>RabbitMQ 已确认接收，退货标签为什么没有打印出来？</a></nav>
+</main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

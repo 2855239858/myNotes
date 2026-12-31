@@ -83,7 +83,7 @@ function drillJump(owner,label,key='',scope='part'){
 function reviewReasons(rows){
   return rows.map(c=>`<div class="review-reason" data-ok="${c.pass}">
     <div>${reviewMark(c.pass,(c.pass?'':'未满足 · ')+esc(c.title))}${!c.pass?drillJump(c.owner,'定位',c.field,c.scope):''}</div>
-    ${c.pass?'':'<p>'+esc(c.detail)+'</p>'}</div>`).join('');
+    ${c.pass&&!['单秒准入探针','分片扩容试验'].includes(c.title)?'':'<p>'+esc(c.detail)+'</p>'}</div>`).join('');
 }
 function progressView(q){
   if(interview.template)return '<p>正在试用参考副本。这次评审不会写入你的通过记录。</p>';
@@ -250,9 +250,9 @@ function referenceView(q,r){
   const plan=L.analyze(d).plan;
   const rows=order.filter(n=>n.id!=='src').map(n=>{
     const c=plan.nodes.get(n.id),p=n.p;
-    const note=p.job?L.jobs[p.job][0]:L.familyOf(n)==='cache'?'命中 '+p.hit+'%':L.isBroker(n)?'消费者 '+p.consumers:
+    const note=c.t.emit==='count'?p.windowMs+' ms 计数':p.job?L.jobs[p.job][0]:L.familyOf(n)==='cache'?'命中 '+p.hit+'%':L.isBroker(n)?'消费者 '+p.consumers:
       L.familyOf(n)==='db'?p.write?'逐条写入':'按键读':p.keep?'保留 '+p.keep+'%':L.familyOf(n)==='store'?c.t.action==='put'?'写入':'读取':'请求处理';
-    return [esc(n.name),esc(note),pretty(c.initial),pretty(c.lanes),c.managed?'托管':'每实例独占'];
+    return [esc(n.name),esc(note),pretty(c.initial),pretty(c.lanes),c.managed?'托管':c.h?esc(c.h.name):'每实例独占'];
   });
   return `<section class="drill-model">
     <div class="drill-line"><div class="drill-choices" role="group" aria-label="参考解">
@@ -260,6 +260,7 @@ function referenceView(q,r){
       <button data-solution="second" class="plain" aria-pressed="${!!interview.option}">B · ${q.second}</button>
     </div>${reviewMark(r.pass,r.pass?'六轮通过 · 预算内':'待复核')}</div>
     <div class="drill-map">${diagram}</div>
+    ${q.course?reviewReasons(L.checkInterview(d,q.id).filter(v=>['单秒准入探针','分片扩容试验'].includes(v.title))):''}
     <p>${interview.option?q.discussion:q.choice}</p>
     <details class="drill-method"><summary>组件与并发配置</summary>
       ${table(['组件','业务','实例','有效并发 / 实例','部署'],rows)}

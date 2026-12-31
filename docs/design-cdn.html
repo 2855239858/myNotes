@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CDN 命中率有九成八，为什么播放视频还是会卡？ · myNotes</title>
+<meta name="description" content="同一个视频分片被一群人同时请求，缓存能帮源站省掉很多次读取。播放器要及时收到的那一整份字节，仍然得从边缘送出去。">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-aad2e3d661b68007.css">
+<script defer src="assets/site-ed136bab6151f852.js" data-search="assets/search-5a5c2edcda49dc6e.js"></script>
+</head><body class="article-view design-reading" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design.html">系统设计</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design-components.html">组件笔记</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><span>CDN</span></nav></div><div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>缓存 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="同类组件"><a href="design-redis.html">Redis</a><a href="design-memcached.html">Memcached</a><a href="design-cdn.html" aria-current="page">CDN</a></nav>
+<nav class="rail-end" aria-label="系统设计">
+<a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>组件目录</a>
+<a href="system-design-cases.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>两卷案例</a>
+<a href="system-design-lab.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>实验室</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#从播放器剩下的几秒钟开始">从播放器剩下的几秒钟开始</a><a href="#设计缓存键时先拿两次请求比一比">设计缓存键时，先拿两次请求比一比</a><a href="#同样两万次请求带宽差了多少">同样两万次请求，带宽差了多少</a><a href="#新片首播为什么源站在开场时最忙">新片首播，为什么源站在开场时最忙</a><a href="#让画布回答它能回答的那一半">让画布回答它能回答的那一半</a><a href="#自拟追问从点播走到抢购">自拟追问从点播走到抢购</a><a href="#如果要从头设计分发服务第一张图上要放什么">如果要从头设计分发服务，第一张图上要放什么？</a><a href="#practice">把取舍带回画布</a></nav></details>
+<main id="main" class="reader sd-article">
+<header class="reader-head"><div class="kicker">组件笔记　/　缓存　/　CDN</div>
+<h1>CDN 命中率有九成八，为什么播放视频还是会卡？</h1><p class="subtitle">同一个视频分片被一群人同时请求，缓存能帮源站省掉很多次读取。播放器要及时收到的那一整份字节，仍然得从边缘送出去。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?compare=cdn,redis&amp;experiment=cdn&amp;topic=architect"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 3H15V9H9ZM2 16H8V21H2ZM16 16H22V21H16ZM12 9V13M5 16V13H19V16"/></svg>对比 Redis</a>
+<a href="system-design-lab.html?compare=cdn,redis&amp;experiment=cdn&amp;topic=oral"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>口述练习</a>
+<a href="system-design-lab.html?experiment=cdn"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<a href="system-design-lab.html?compare=cdn,redis&amp;experiment=cdn&amp;topic=measure"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>对照试跑</a></div></header>
+<div class="prose"><h2 id="从播放器剩下的几秒钟开始">从播放器剩下的几秒钟开始</h2>
+<p>假设一段点播视频已经编码，播放器读到清单，开始按顺序下载分片。每个分片对应四秒画面，平均大小为 1 MiB。第一次响应只等了 20 毫秒就拿到开头，完整文件却要五秒才能到。若播放器串行取片并且只有八秒缓冲，每取完一片就净少一秒可播内容。再高的边缘命中率，也改变不了这笔收支。</p>
+<p>先把上传、转码和推荐服务从图上移开。这条链路只涉及播放器、边缘缓存、可能存在的上层缓存和存放原片段的源站。<a href="https://www.hellointerview.com/learn/system-design/problem-breakdowns/youtube">Hello Interview 的视频系统练习</a>区分了列出资源的清单与真正承载画面的分片。清单小、更新可能频繁，已发布分片大、内容往往固定。给它们设置同一个缓存策略，容易在更新速度和带宽之间两头吃亏。</p>
+<h2 id="设计缓存键时先拿两次请求比一比">设计缓存键时，先拿两次请求比一比</h2>
+<p>两个观众都请求第 42 片。一个来自手机，一个来自电视，追踪编号不同。如果编码规格已经写进路径，设备和追踪编号也不影响返回字节，让这些编号进入缓存键会产生大量只能使用一次的条目。相反，若源站通过查询参数选择不同音轨，而缓存忽略了这个参数，第二位观众可能听到第一位选的语言。</p>
+<p>可以做一个简单的审查。每打算从键里拿掉一个字段，就构造两份只有该字段不同的合法请求，分别直读源站，对照状态、会影响播放的响应头和内容。两份内容能共享，再检查鉴权是否仍会在每次访问时执行。<a href="https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/understanding-the-cache-key.html">CloudFront 缓存键说明</a>和<a href="https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/controlling-origin-requests.html">回源请求策略</a>明确区分了参与缓存匹配的字段与仅供源站处理的额外字段。追踪信息可以只在回源时带给源站，但源站看不到由边缘直接命中的每一次访问。</p>
+<p>购买视频的用户和没有购买的人可能请求完全相同的文件。可以在边缘先验证访问资格，再复用相同对象。<a href="https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-signed-urls.html">CloudFront 的签名 URL 说明</a>给出了具体流程。若返回内容本身就带私人水印，权限检查通过也不能让所有用户共享同一响应。还要核对<a href="https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/Expiration.html">最短缓存时间的特殊规则</a>，CloudFront 的最短有效期大于零时，源站声明私有或禁止缓存也可能被这项配置覆盖。</p>
+<h2 id="同样两万次请求带宽差了多少">同样两万次请求，带宽差了多少</h2>
+<p>假设每秒有 20,000 个分片请求，每份响应都是 1 MiB。边缘每秒需要发出约 19.5 GiB，按十进制的线路速率约为 168 Gbps，尚未包含传输开销。若 98% 命中，只有每秒 400 次缺失，在单层缓存、无合并且每次完整回源的假设下，源站约需发出 3.36 Gbps。</p>
+<p>对比 <a href="https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html">CloudFront 的常规分发配额</a>，每个分发的默认参考值包括每秒 250,000 次请求和 150 Gbps 的数据传输速率，均可申请提高，固定费率计划不适用这两项配额。上例的请求数离第一项还远，传输速率却已超过第二项。换成每份 8 KiB 的小清单，请求数不变，总带宽就只剩前者的一百二十八分之一。</p>
+<p>实际请求的分片并不等大。若每百次请求有 98 次命中 32 KiB 的小对象，另外两次各回源 4 MiB，请求命中率仍是 98%，按字节计算却只命中约 28%。查账时把命中字节和总发送字节按同一时间窗相除，别从请求比例猜回源成本。</p>
+<h2 id="新片首播为什么源站在开场时最忙">新片首播，为什么源站在开场时最忙</h2>
+<p>同一部影片刚发布，各地边缘都没见过第一片。即使每处都能把本地同时到达的重复请求合并，几十处边缘仍可能分别去源站拿它。<a href="https://blog.cloudflare.com/tiered-cache-smart-topology/">Cloudflare 的分层缓存工程文章</a>介绍了让部分节点承担上层缓存的思路。下层缺失先去共享的上层查，上层已有对象时，源站就少一次读取。代价是完全冷的请求多走一段路，还要评估上层位置和集中故障。</p>
+<p>另一个着力点是把内容放得更靠近用户。<a href="https://openconnect.netflix.com/en/">Netflix Open Connect</a>介绍了与运营商合作部署内容分发设备的方式。判断某一地区是否值得额外部署，应分开测量边缘回源延迟和用户到边缘的持续下载速率。若慢在最后一段网络，增加一层回源缓存往往收效很小。</p>
+<p>发布新版本时，先上传带新版本名的完整分片，再切换清单，留一段时间给仍持有旧清单的播放器。若先删旧分片，已经开始观看的用户可能播到一半遇到找不到文件。<a href="https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/Invalidation.html">CloudFront 的失效与版本化指南</a>给出了这两种更新方式的取舍。</p>
+<h2 id="让画布回答它能回答的那一半">让画布回答它能回答的那一半</h2>
+<p>在实验室把网页输入连到 CDN，再把缺失路径接到 Amazon S3。保持网页请求大小为 2 KiB，平稳流量每秒 20,000 次，等间隔输入 10 秒。名义命中率填 98%，禁止缓存比例先填零。第二轮只让 5% 请求绕过缓存，剩下的仍有 98% 命中。有效命中约为 93.1%，若每秒接纳 20,000 次读取，预计每秒约 1,380 次回源。比较源站到达数，再单独收紧分发请求配额，区分在边缘被拒绝与到源站后超时。</p>
+<p>模型按比例抽取命中，没有逐个地区预热，也没有播放器缓冲和真实响应字节的完整下载过程。不要把网页的请求头大小改成视频分片大小来凑吞吐。另用上面的字节预算核对分发配额，再从真实播放器采集首帧、卡顿和完整下载时长。</p>
+<h2 id="自拟追问从点播走到抢购">自拟追问从点播走到抢购</h2>
+<p><a href="https://leetcode.com/discuss/post/2965137/TikTok-or-2-2-Senior-or-System-Design-and-Behavioral/">一位候选人的面试自述</a>讨论促销抢购，发帖人提出用 CDN 分发等待页和售罄页，未经雇主核实。它与视频题相通的是共享内容，新增的难点是每个用户的入场资格。</p>
+<p><strong>同一张等待页能被所有人看见，是否就能在页面上宣布排队成功？</strong> 页面可以共享，名额授予要由能检查剩余数量并记录用户身份的服务决定。刷新页面应查询已有结果，避免重复消耗名额。</p>
+<p><strong>活动结束后立刻刷新所有边缘就够了吗？</strong> 已经打开的旧页面仍可能继续发起请求。让服务端按活动版本、有效期和剩余名额判断是否接纳，边缘更新只影响用户看到的提示。用一份刻意保留的旧页面在活动结束后重新提交，才验证了这个边界。</p>
+<h2 id="如果要从头设计分发服务第一张图上要放什么">如果要从头设计分发服务，第一张图上要放什么？</h2>
+<p>候选人被要求从头设计 CDN，题目把分发设施本身作为设计对象。这份<a href="https://leetcode.com/discuss/post/1188533/amazon-system-design-interview/">内容分发设计记录</a>是候选人自述，未经雇主核实。下面用本文的场景继续推演。</p>
+<p>先画一次请求和一次发布。请求要选择边缘节点、判断缓存键和有效期，未命中才回源。发布要把版本、失效指令与配置送到各区域。让一个区域暂时收不到配置，再检查旧内容的最长可见时间、回源保护和恢复顺序。</p>
+</div><section class="sd-next">
+<h2 id="practice">把取舍带回画布</h2>
+<p>把每个请求的追踪编号放进键会让相同视频难以复用。反过来，若源站按用户返回私人数据，共用一个缓存键就可能串给别人。</p>
+<div class="sd-actions"><a class="sd-run" href="system-design-lab.html?experiment=cdn"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>复现实验</a>
+<span>先看基线，再用画布上方的按钮改变条件，核对差异。</span></div>
+<details><summary>为什么源站几乎没流量，边缘首字节也快，播放器仍然在转圈？如果只能改一个参数，你会先做哪项验证？</summary><p>先比完整分片下载时间和它能播放的时长。用同一地区更低码率做对照，若持续下载赶不上消耗，先排查末段带宽和码率选择。</p></details>
+<p class="sd-caption">文中的面经来自候选人公开自述，未经雇主核实。模拟参数和延伸追问由本站编写。</p>
+<p>以下练习与本文的工程问题相关，允许采用不同的组件与部署。</p>
+<div class="sd-related">
+<a href="system-design-cases.html#v1-14"><small>卷一 · 14</small>YouTube 型视频点播</a>
+<span class="sd-actions">
+<a class="sd-run" href="system-design-lab.html?example=study-vod"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
+<a href="system-design-lab.html?interview=vod"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></section>
+<nav class="page-turns" aria-label="继续阅读"><a href="system-design-components.html#cache"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg>回到目录</small>缓存</a>
+<a href="design-redis.html"><small>对照阅读 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>Redis 命中率只降了四个百分点，数据库怎么就过载了？</a></nav>
+</main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

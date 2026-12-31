@@ -72,12 +72,15 @@
       const [low,high]=paths(n=>n.id===target.id,true).get('src');
       const leaf=target.id==='original'||!out.get(target.id).length;
       const actual=low===4?'至少 4':low===high?low:low+'–'+(high===4?'4+':high);
-      check(low===expected&&high===expected&&leaf,target.name+' × '+expected,
-        !leaf?'交付点应当结束这条路径，不能再接无关下游。':'每次入口预计调用 '+actual+' 次（按全部未命中计算）。'+
+      const grouped=id==='aggregate'&&target.id==='end';
+      check(low===expected&&high===expected&&leaf,grouped?'每个非空窗口一次提交':target.name+' × '+expected,
+        !leaf?'交付点应当结束这条路径，不能再接无关下游。':(grouped?'合并前每条输入应进入一条计数路径，当前为 '+actual+' 条。合并后以窗口为单位写入。':'每次入口预计调用 '+actual+' 次（按全部未命中计算）。')+
         (expected===3?'选中连线，将调用次数设为 3。':expected!==low||expected!==high?'检查分支策略、权重及重复连线。':''),target.id);
     }
     if(unused.length||invalid.length||leaves.length)return checks;
     const filters=d.nodes.filter(n=>stream(n)&&n.p.keep!==100);
+    const combined=d.nodes.find(n=>stream(n)&&n.p.windowMs>0&&L.tune(n).emit==='count');
+    if(combined&&id!=='aggregate')check(false,'保留逐条交付','汇总改变了下游调用次数。请把窗口输出改回逐条转发。',combined.id,'emit','tune');
     check(!filters.length,'保留每次输入',filters.length?names(filters)+' 会过滤记录。把输出比例调到 100%。':'没有把过滤掉的记录当作已完成。',
       filters[0]?.id,'keep');
     const queues=d.nodes.filter(L.isBroker),front=queues.filter(early);
@@ -101,8 +104,12 @@
     }
     function write(n){
       const t=L.tune(n);
-      check(db(n)&&n.p.write===100,'逐条写入 · '+n.name,'选持久数据库，将写入比例调至 100%，不做扫描。',n.id,db(n)?'write':'type');
+      check(db(n)&&n.p.write===100,(id==='aggregate'?'按窗口写入 · ':'逐条写入 · ')+n.name,'选持久数据库，将写入比例调至 100%，不做扫描。',n.id,db(n)?'write':'type');
       if(t.flush)check(t.flush==='sync','等待本地提交','异步刷盘存在丢失窗口。请改为同步提交。',n.id,'flush','tune');
+    }
+    if(q.course){
+      L.checkCourse(id,d,{check,through,paths,links,read,write,app,lookup,db,stored,stream,early,map,end,queues});
+      return checks;
     }
     if(['short','suggest','product'].includes(id)){
       check(through('end',lookup)&&(id!=='product'||through('goods',lookup)&&commonEntry(lookup)),'请求处理',
@@ -203,6 +210,7 @@
         p.hit=Math.min(p.hit,shock&&q.cold!=null?q.cold:q.hit);
       }
       n.tune=t;
+      if(q.course)L.courseRun(id,n,t,shock,normalized,floor);
       if(!shock)continue;
       const fault=(kind,down=3,slow=2)=>Object.assign(p,{fault:kind,at:2,down,slow});
       if(id==='product'&&n.id==='end')fault('slow',3,4);
@@ -217,7 +225,8 @@
     const bytes=new Map([['src',q.kb]]);
     const smallest=new Map([['src',L.inputKB(entry)]]);
     for(const n of order){
-      const min=id==='image'&&app('encode')(n)?16:id==='feed'&&candidate(n)?16:bytes.get(n.id)||q.kb;
+      const min=id==='image'&&app('encode')(n)?16:id==='feed'&&candidate(n)?16:
+        id==='vod'&&app('encode')(n)?128:id==='crawler'&&app('fetch')(n)?32:bytes.get(n.id)||q.kb;
       for(const e of out.get(n.id)){
         // Keep 0 as inherit. In particular, never shrink a larger packet
         // after a hop or erase differences between two incoming routes.
@@ -288,9 +297,10 @@
     const a=L.analyze(d,payloadFloor);
     const expected={end:q.id==='chat'?3:1};
     if(q.id==='product')expected.goods=1;
-    if(q.id==='image')expected.original=1;
+    if(q.id==='image'||q.id==='vod')expected.original=1;
     if(q.id==='chat')expected.history=1;
-    const receipts={expected,cached:q.id==='product'?'goods':'end'};
+    if(q.id==='charge')expected._payment=1;
+    const receipts={expected,cached:q.id==='product'?'goods':'end',singleCharge:q.id==='charge'};
     const r=L.simulate(d,{trace:false,light:true,deliveryMs:q.delivery,receipts,quotaArrivals:true,payloadFloor});
     const pct=n=>r.sent?100*n/r.sent:0,delivery=r.delivery;
     const success=pct(r.ok),onTime=pct(r.timely),complete=r.receipts.complete;
@@ -304,6 +314,14 @@
     ];
     if(delivery)checks.push(['交付 P95',delivery.p95,q.delivery,'≤','ms'],
       ['最终交付比例',pct(complete),q.success,'≥','%'],['截止未确认',background.pending,0,'≤','条']);
+    if(q.id==='aggregate'){
+      const summaries=Object.values(r.nodes).reduce((sum,s)=>sum+s.summaries,0);
+      const included=Object.values(r.nodes).reduce((sum,s)=>sum+s.included,0);
+      checks.push(['生成的非空窗口',summaries,Math.ceil(r.observedMs/100),'≤','条'],
+        ['未成功写入的窗口',r.nodes.end.dropped,0,'≤','条'],
+        ['窗口与提交次数差异',Math.abs(r.nodes.end.arrived-summaries),0,'≤','条'],
+        ['汇总覆盖条数与输入差异',Math.abs(included-r.sent),0,'≤','条']);
+    }
     checks.push(['重复交付的请求',r.receipts.duplicate,0,'≤','笔'],['已报完成却缺少输出',r.receipts.missing,0,'≤','笔']);
     const tests=checks.map(([label,value,target,dir,unit])=>({label,value,target,dir,unit,
       pass:value!=null&&(dir==='≤'?value<=target+1e-9:value+1e-9>=target)}));
@@ -320,7 +338,8 @@
       return {id:n.id,arrived:s.arrived,served:s.served,fail:s.dropped,hits:s.hits,acked:s.acked,
         wait:s.meanWait,buffer:s.peakBuffer,confirmed:s.published,peak: r.resources.workloads[n.id].peakOnline};
     });
-    const cause=r.receipts.duplicate?{title:'一次输入产生了多余的成功输出',detail:'检查重试范围。一个分支失败时重放整组会重复推送或写入。缩小重试范围，并在实际服务验证业务幂等。'}:
+    const cause=r.receipts.duplicate?{title:q.id==='charge'?'渠道调用或结果提交重复':'一次输入产生了多余的成功输出',detail:q.id==='charge'?
+      '核对同一入口请求触发的渠道调用次数。账本提交失败后不能重放整段支付流程。先按幂等标识查询渠道结果。':'检查重试范围。一个分支失败时重放整组会重复推送或写入。缩小重试范围，并在实际服务验证业务幂等。'}:
       problem?{title:problem.title,detail:problem.detail,evidence:problem.evidence,focus}:
       {title:'核对排队与慢路径',detail:'比较入口等待、处理时间和交付时限，逐段检查调用。'};
     return {seed:d.flow.seed,pass:tests.every(v=>v.pass),tests,p95,success,onTime,good,complete,useful,

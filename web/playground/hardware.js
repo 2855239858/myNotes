@@ -211,7 +211,7 @@
       if(preferred!=null&&s.instances[preferred]?.up)return preferred;
       const length=s.instances.length;
       if(length===1)return 0;
-      if(s.cfg.type==='private'){
+      if(s.cfg.type==='private'&&s.n.type!=='snowflake'){
         let best=-1;
         for(let i=0;i<length;i++)if(s.instances[i].up&&(best<0||s.instances[i].used<s.instances[best].used))best=i;
         return Math.max(0,best);
@@ -303,11 +303,20 @@
       if(s.budgetAt!==sec){s.budgetAt=sec;s.usedRead=s.usedWrite=s.quota=s.byteQuota=0;}
       if(s.cfg.type==='lambda'&&s.quota>=h.max*10)return 'quota';
       if(s.n.type==='pubsub'&&s.t.ordered&&(s.byteQuota+kb)*1024>s.t.ordered*1e6)return 'quota';
-      if(!['pubsub','dynamo'].includes(s.n.type)&&s.quota>=s.clientLimit)return 'quota';
+      // Snowflake's budget resets every millisecond per live node. Requests
+      // rejected there must not consume a second, whole-second allowance.
+      if(s.n.type==='snowflake'&&s.clientLimit===0)return 'quota';
+      if(!['pubsub','dynamo','snowflake'].includes(s.n.type)&&s.quota>=s.clientLimit)return 'quota';
       s.quota++;s.byteQuota+=kb;
       return '';
     }
     function policy(s,job) {
+      if(s.n.type==='snowflake'){
+        const r=s.instances[job.replica],ms=Math.floor(time());
+        if(r.tick!==ms){r.tick=ms;r.sequence=0;}
+        if(r.sequence+s.t.batch>2**s.t.bits)return 'quota';
+        r.sequence+=s.t.batch;
+      }
       const {n,t}=s,op=job.op;
       if(n.type==='dynamo'){
         const sec=Math.floor(time()/1000);

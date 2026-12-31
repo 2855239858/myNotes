@@ -17,6 +17,14 @@
     notify: ['消息推送', 4, '送达回执'],
     rank: ['候选排序', 12, '排序结果'],
     encode: ['媒体转码', 250, '媒体分片'],
+    fetch: ['抓取与解析', 24, '去重后的网页'],
+    sync: ['校验文件版本', 3, '文件变更'],
+    reserve: ['条件预订', 5, '库存变更'],
+    ledger: ['复式记账校验', 5, '借贷分录'],
+    match: ['价格时间撮合', 0.5, '成交事件'],
+    dedup: ['按事件去重', 1, '唯一事件'],
+    location: ['可见性与时效检查', 2, '可见位置'],
+    alarm: ['评估告警规则', 2, '规则状态'],
     custom: ['自定义逻辑', 4, '处理结果']
   };
   const catalog = {};
@@ -29,9 +37,13 @@
   add('lb','edge','负载均衡','route','teal','按权重选择一个下游',{ms:0.25,lanes:16,policy:'split'},'load balancer Nginx HAProxy');
   add('gateway','edge','API 网关','shield','teal','鉴权、转发与入口限速',{ms:0.6,lanes:16,limit:8000},'gateway proxy');
   add('socket','edge','WebSocket','radio','teal','双向收发消息的长连接网关',{ms:0.45,lanes:12},'实时 chat');
+  add('limiter','edge','限流器','shield','teal','令牌桶或固定窗口，超额立即拒绝',{ms:0.15,lanes:2,limit:1000},'rate limiter token bucket 429');
+  add('ring','edge','一致性哈希','ring','teal','按键选择分片，观察热点与扩容迁移',{ms:0.12,lanes:2,policy:'split'},'分片 consistent hashing sharding 哈希环');
   add('service','app','自定义服务','code','violet','编排、查询或自定义业务',{job:'query',copies:2,lanes:10},'service software 业务 API 微服务');
   add('worker','app','后台 Worker','cpu','violet','消费消息，执行后台任务',{job:'convert',lanes:8},'consumer 异步 消费者');
   add('lambda','app','函数处理器','lambda','orange','事件处理 · 可部署为云函数',{job:'convert',lanes:1},'Lambda serverless 云函数');
+  add('snowflake','app','Snowflake 发号器','dots','violet','按时间、节点与序列分配唯一 ID',{ms:0.08,lanes:1,data:'唯一 ID'},'雪花 分布式 ID generator');
+  add('smtp','app','SMTP 投递','queue','violet','按目的域限制并发，等待下一跳接收',{ms:1,lanes:20,data:'邮件接收回执'},'mail Postfix 邮件 邮箱');
   add('redis','cache','Redis','redis','coral','命中直接返回，未命中回源',{ms:0.15,lanes:4,hit:80},'key value KV');
   add('memcached','cache','Memcached','layers','teal','内存键值缓存',{ms:0.15,lanes:4,hit:75});
   add('cdn','cache','CDN','cloud','blue','边缘命中与分层回源',{ms:1,lanes:64,hit:90},'CloudFront Cloudflare');
@@ -55,6 +67,10 @@
   add('elastic','search','Elasticsearch','search','orange','倒排索引检索',{ms:8,lanes:16,units:1,data:'候选集'},'ES 文本 search');
   add('vector','search','向量检索','dots','violet','向量近邻查询',{ms:12,lanes:12,units:1,data:'近邻结果'},'Qdrant vector');
   add('click','search','ClickHouse','bars','orange','分析查询 · 投影行与列',{ms:2,lanes:10,rows:100000,rowBytes:32,readMB:1024,data:'分析结果'},'OLAP 列存');
+  add('postgis','search','PostGIS','postgres','blue','空间索引粗筛后核验距离',{ms:0.7,lanes:8,data:'半径内的地点'},'地理位置 geography PostgreSQL GiST 周边');
+  add('osrm','search','OSRM 路由引擎','route','teal','路网最短路与时间矩阵',{ms:3,lanes:8,data:'路线与预计耗时'},'导航 地图 ETA route');
+  add('prometheus','search','Prometheus','pulse','orange','时序样本写入与标签基数',{ms:0.35,lanes:6,data:'采样记录'},'监控 告警 指标 metrics time series');
+  add('zset','search','Redis 有序集合','redis','coral','写入分数或读取排名区间',{ms:0.12,lanes:1,data:'榜单位置'},'排行榜 zset ZADD ZRANGE sorted set');
   const policies = {parallel:'并行调用全部',split:'按权重选一路',serial:'依次调用全部'};
   const modes = {steady:'平稳',spike:'突发',ramp:'爬坡',wave:'周期',trace:'自定义'};
   const faults = {off:'无故障',all:'全部停机',one:'一台停机',slow:'处理变慢'};
@@ -65,7 +81,8 @@
     if (family==='source') return {...settings,policy:'parallel'};
     const p = {copies:1,lanes:8,ms:1,cv:35,queue:1000,policy:'parallel',data:'',kb:0,error:0,
       fault:'off',at:12,down:5,slow:5};
-    if (family==='app') Object.assign(p,{hold:false,ms:jobs[settings.job][1],data:jobs[settings.job][2]});
+    if (family==='app') p.hold=false;
+    if (settings.job) Object.assign(p,{ms:jobs[settings.job][1],data:jobs[settings.job][2]});
     if (family==='edge') p.limit=0;
     if (family==='db') Object.assign(p,{hot:0,scanMs:0,data:'查询结果'});
     if (family==='broker') Object.assign(p,{buffer:20000,retries:2,backoff:200,cv:20,early:false,data:'队列消息'});
@@ -100,6 +117,8 @@
     } else if(kind==='broker')added+=L.costExtra(n,t,'publish').wait;
     else if(n.type==='gateway')ms+=t.authMs;
     else if (p.units) ms*=p.units;
+    ms+=L.extraWork(n,t);
+    if(n.type==='smtp')added+=L.costExtra(n,t,'read').wait;
     return {ms:ms+added,io,lock,cpu:Math.max(0,ms-io)};
   }
   const pass=(n,t,kb=1)=>familyOf(n)==='cache'?1-globalThis.DesignLab.hitRate(n,t||globalThis.DesignLab.tune(n),kb)/100:familyOf(n)==='stream'?n.p.keep/100:1;
@@ -226,9 +245,76 @@
     if (detached.length) add('detached','没有输入路径的组件为 '+detached.map(n=>n.name).join('、')+'。请连接或删除。',detached);
     return issues;
   }
+  // Deterministic synthetic sharding keys, unrelated to client request IDs.
+  // Keep the same key universe when users add a new target. No ring rebuild
+  // on a temporary failure; managing ownership requires a separate protocol.
+  function bucketHash(s){
+    let v=2166136261;
+    for(let i=0;i<s.length;i++)v=Math.imul(v^s.charCodeAt(i),16777619);
+    v=Math.imul(v^(v>>>16),0x7feb352d);
+    v=Math.imul(v^(v>>>15),0x846ca68b);
+    return (v^(v>>>16))>>>0;
+  }
+  const sampleKeys=Array.from({length:4096},(_,i)=>bucketHash('example-key-'+i));
+  function distribution(edges,t) {
+    const targets=edges.filter(e=>e.weight>0);
+    const shares=new Map(),tokens=[],owners=[];
+    if(!targets.length)return {shares,owners};
+    if(t.routing==='ring'){
+      for(const e of targets){
+        const size=Math.max(1,Math.min(512,Math.round(e.weight*t.tokens)));
+        for(let i=0;i<size;i++)tokens.push({hash:bucketHash(e.to+'#'+i),to:e.to});
+      }
+      tokens.sort((a,b)=>a.hash-b.hash);
+    }
+    for(const key of sampleKeys){
+      let lo=0,hi=tokens.length;
+      while(lo<hi){
+        const mid=(lo+hi)>>>1;
+        if(tokens[mid].hash<key)lo=mid+1;
+        else hi=mid;
+      }
+      const target=tokens.length?tokens[lo%tokens.length]:targets[key%targets.length];
+      const fraction=(1-t.skew/100)/sampleKeys.length+(owners.length?0:t.skew/100);
+      owners.push(target.to);
+      shares.set(target.to,(shares.get(target.to)||0)+fraction);
+    }
+    return {shares,owners};
+  }
+  function expansion(edges,t){
+    const current=distribution(edges,t);
+    const next=distribution([...edges,{to:'_added',weight:1}],t);
+    const moved=current.owners.filter((v,i)=>v!==next.owners[i]).length;
+    return {shares:current.shares,after:next.shares,moved,keys:current.owners.length};
+  }
   // Propagate visits and expected message bytes. This computes the sustainable
   // rate bound for the source mix, not a percentile or an SLO guarantee.
   function analyze(d,payloadFloor) {
+    if(!d.nodes.some(n=>n.p.windowMs>0&&n.tune?.emit==='count'))return project(d,payloadFloor);
+    // Window output saturates. Prices and hardware demand use the offered
+    // peak mix. Evaluate the bound again near its own rate, otherwise a
+    // sparse initial workload falsely caps the whole pipeline at sink RPS.
+    const base=d.nodes.filter(isSource).reduce((v,n)=>v+n.p.rps,0);
+    const peak=Math.max(1,...Array.from({length:d.flow.seconds},(_,i)=>rateAt(d.flow,i,base)));
+    const a=project(d,payloadFloor,peak);
+    if(!a.bottleneck||!a.bottleneck.cap)return a;
+    const rows=rate=>project(d,payloadFloor,Math.max(1e-9,rate)).bounds;
+    let high=rows(1e12)[0].cap,low=0;
+    if(!high||!Number.isFinite(high))return a;
+    let result=rows(high);
+    if(result[0].cap+1e-9<high){
+      for(let i=0;i<44;i++){
+        const mid=(high+low)/2;
+        const test=rows(mid);
+        if(test[0].cap<mid)high=mid;
+        else low=mid;
+      }
+      result=rows(high);
+    }
+    a.bounds=result;a.bottleneck=result[0];a.windowed=true;
+    return a;
+  }
+  function project(d,payloadFloor,rate) {
     const L=globalThis.DesignLab;
     const {order,out,roots,map}=graph(d);
     const base=roots.reduce((v,n)=>v+n.p.rps,0);
@@ -245,11 +331,14 @@
       Object.assign(s,cost(n,s.kb,t));
       s.pass=pass(n,t,s.kb);
       const total=edges.reduce((v,e)=>v+e.weight,0);
+      const forwarded=rate&&t.emit==='count'&&n.p.windowMs?
+        Math.min(s.ratio*s.pass,n.p.copies*1000/n.p.windowMs/rate):s.ratio*s.pass;
+      const ring=n.type==='ring'&&n.p.policy==='split'&&total?L.distribution(edges,t):null;
       for(const e of edges) {
         const fixed=e.kb||(isSource(n)?s.kb:n.p.kb);
         let kb=fixed||s.kb;
-        const share=n.p.policy==='split'?(total?e.weight/total:0):1;
-        const ratio=s.ratio*s.pass*share*e.calls;
+        const share=ring?ring.shares.get(e.to)||0:n.p.policy==='split'?(total?e.weight/total:0):1;
+        const ratio=forwarded*share*e.calls;
         if(mixes&&ratio){
           const min=payloadFloor.get(e.id)||0,dest=mixes.get(e.to);
           const input=fixed?[[fixed,s.ratio]]:mixes.get(n.id);
@@ -325,6 +414,7 @@
   };
   function example(key='shop') {
     if (!own(examples,key)) key='shop';
+    if(key.startsWith('study-'))return globalThis.DesignLab.interviewDesign(key.slice(6),true);
     const d={format:'myNotes-system-design',version:1,name:examples[key][0],flow:profile(),nodes:[],edges:[]};
     const node=(type,x,y=0,name='',opts={})=>{
       const n=makeNode('n'+(d.nodes.length+1),type,Math.round(x*236),Math.round(y*188),name,opts);
@@ -402,5 +492,5 @@
   }
   globalThis.DesignLab={groups,catalog,jobs,policies,modes,faults,limits,keys,ranges,profile,defaults,makeNode,makeEdge,
     familyOf,isSource,isBroker,dispatchSlots,scanIO,pointMs,scanTime,transfer,cost,pass,outName,serial,
-    rateAt,own,assert,validate,graph,preflight,analyze,examples,example};
+    rateAt,own,assert,validate,graph,preflight,analyze,examples,example,distribution,expansion};
 })();
