@@ -64,7 +64,7 @@ GUIDES = {
         ('system-design-lab.html', '系统设计实验室', '拖放服务、缓存和数据库，注入流量高峰或组件故障，找出吞吐和延迟的瓶颈。'),
         ('system-design-cases.html', '系统设计面试案例', '按 System Design Interview 两卷的目录打开完整示例、练习和延伸追问。'),
         ('system-design-components.html', '38 篇组件笔记', '沿六条路线看懂一次请求怎样运行。每篇有两轮面试追问，可以先预测结果，再打开实验验证。'),
-        ('system-design-lab.html?interview=library', '系统设计面试练习', '31 道题练习需求澄清、容量估算与架构搭建。用相同负载比较两种参考设计。'),
+        ('system-design-lab.html?interview=library', '系统设计面试练习', '31 道题各有三档难度。搭建多条业务流，用常态、高峰和故障比较交付质量与资源成本。'),
         ('system-design-research.html', '40 篇架构案例与模拟方法', '对照工程案例、论文与测量条件，了解容量估计的依据和边界。'),
         ('supplement.html#route', '先决定状态归谁', '单笔订单和整本撮合簿的串行化边界不同。先画清哪个组件拥有写权限。'),
         ('ch4-09.html', '给失败定义可解释的结果', '等待超时后，调用方能知道什么？让迟到的确认仍有归属，避免盲目重试。'),

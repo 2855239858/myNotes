@@ -48,9 +48,35 @@
 
 [诊断测试](../tests/diagnostics.test.cjs)覆盖静态配置、运行结果和定位地址。[界面验收](../tests/hints_browser.py)覆盖字段跳转、技术对比、部署预检、模拟报告、练习模式、关闭本地存储和键盘触屏操作。
 
+## 双卷案例的三档工作流
+
+在[双卷目录](https://blog.bytebytego.com/p/system-design-interview-books-volume)核对 29 章，沿用[章节表](../web/playground/syllabus.json)原题号。卷一第 1 章是扩容练习，第 2、3、16 章保留方法、估算与复盘入口。两卷 25 道架构设计题、扩容练习和 5 道配套题共 31 题。按章复查哪些目标在单链路中无法观察，在[案例讲解](../web/playground/architecture-reading.json)记录原图的局限、关键路径、可证伪条件、口述追问和示范回答。77 个来源条目对应 72 个不同链接。依据是公开章节目录、组件文档和生产实践，示例图与数字由本站设计。
+
+### 维护一个案例
+
+1. [蓝图](../web/playground/architecture.js)按稳定题号、档位和决策生成场景。11 个 system-*.js 模块复用 38 种技术，定义了 237 个题内业务职责、106 条输入工作流、95 个决策和 64 个单条件实验。职责和输入按每题最高档计数，复用的技术可以多次出现。添加题目时同时填写参数解释、可见档位、示例 A/B、按档出现的交付义务、必须遵守的因果关系与可推翻的反例。
+2. [模拟器](../web/playground/engine.js)共用事件时钟，区分跟随流量曲线、均匀周期、定时触发与由业务结果触发的入口。[交付记录](../web/playground/receipts.js)同时追踪每笔输入和一次写入覆盖的批次成员。检查全部要求的结果到齐、按序派发、载荷和去重，用每轮最慢完整交付或一笔异常交付解释时间线。所有成绩使用全量计数。
+3. [评审](../web/playground/architecture-review.js)固定输入，使用种子 37、73、109 分别运行常态、高峰、故障三轮，按同一规则对比作答和两张参考图。单位成本只在满足业务承诺后得分。减配探测每次只少一个实例。公式、反例的适用范围与没有模拟的部分见[公开说明](../web/playground/architecture-method.html)。
+4. [画布与对照](../web/playground/architecture-ui.js)和[练习与评审](../web/playground/architecture-practice.js)使用同一份定义。链接用 `?example=study-metrics&tier=2&plan=b` 或 `?interview=metrics&tier=3`。档位为 1、2、3，默认 2。0 仅给旧练习使用。旧 JSON、题号、草稿与最佳作答不能被新进度占用。
+
+### 审校问题与复测
+
+| 首次检查发现的问题 | 实现与复测 |
+| --- | --- |
+| 单条采集链会把规则状态当成已通知 | [监控模型](../web/playground/system-monitoring.js)把采样、仪表盘、规则、通知、归档与独立探针分开。按进阶默认图复测第 4 秒服务故障和故障轮第 20 秒采集器干扰。标签组合升至 5 组时每区 402 GiB，写入被拦截。增加为 20 区后每区 201 GiB，三轮恢复。核对每千目标分钟资源点，避免加密采样虚降单位成本。 |
+| 有调用计数也可能先记账再核验，先存片再编码 | 收据核对前一步完成和后一步发出的时间。图片生成、交易所、酒店、归档等反向改线会失败。视频用每次转码各自的分支凭证，正常并行不需要等其他档位。支付收件箱用全部交付核对确认时机。 |
+| 汇总窗口可能挂空，下游绕开窗口逐条写 | [流处理](../web/playground/system-streams.js)按入口统计物理写入，重算流另计。输出次数、来源与批次需要一致。容量探测同样拒绝绕过逐条交付的配置，并继续探测起步流量太小而无法成批的方案。 |
+| 修改校准值可以逃避预算，混部故障忽略了同机实例 | 评审显示校准下限与原始配置之差。16 个预订实例将 CPU 占比调至零，单位成本仍与原来相同。挑战故障让同机在线实例一起退出，未启动的扩容预留不计入受影响数量。 |
+| 反例与运行配置给出了矛盾结论 | 排行榜同时核对实际可读名次、集合大小和合并上限。交易所按同一优先级执行和重放。聊天分开显示已见最大序号和连续接收位置。技术替换显示无法保留的职责与连线操作。 |
+| 小屏看不清图，移动连线后丢失键盘焦点，副本可能覆盖原作答 | 逐流聚焦，另设触屏和键盘可用的连接表。改序与断开后保留焦点。复测 320 像素宽度手接 15 条线、撤销、提醒、独立试算、切档、刷新与复盘导出。 |
+
+用[数值回归](../tests/architecture.test.cjs)检查 31 题 × 3 档 × 2 图 × 3 轮以及反例。单变量覆盖全部适用档位和两套图，共 352 组。用[浏览器验收](../tests/architecture_browser.py)从导读进入各题，检查 93 个档位组合及从空图接线到评审的路径。另跑原有题库、组件笔记、部署与提醒回归。
+
 ## 系统设计面试练习
 
-[题库](https://notes.yunchuan.dev/system-design-lab.html?interview=library)里有十个独立场景。[题干与追问](../web/playground/interview-prompts.json)和[流量、专项估算与参考图](../web/playground/interviews.js)按稳定题号关联。题目改编自常见题型和公开的工程实践。用户量、操作耗时下限、测试目标、故障时长与资源权重均为教学设定。
+### 原单链路练习
+
+[单链路题库](https://notes.yunchuan.dev/system-design-lab.html?interview=library&tier=0)最初提供十个场景，后扩展到 31 题。下文保留原单链路口径，新的三档模型见上一节。[题干与追问](../web/playground/interview-prompts.json)和[流量、专项估算与参考图](../web/playground/interviews.js)按稳定题号关联。题目改编自常见题型和公开的工程实践。用户量、操作耗时下限、测试目标、故障时长与资源权重均为教学设定。
 
 ### 为什么这样评审
 
@@ -65,16 +91,16 @@
 
 | 题目 | 比较的决策 | 工程背景 |
 | --- | --- | --- |
-| [短链跳转](https://notes.yunchuan.dev/system-design-lab.html?interview=short) | 直接查库和增加一层热点缓存 | [AWS 短链服务](https://aws.amazon.com/blogs/compute/building-a-serverless-url-shortener-app-without-lambda-part-1/) |
-| [视频分片分发](https://notes.yunchuan.dev/system-design-lab.html?interview=video) | 边缘分发和网关直接回源 | [CloudFront 视频点播](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/on-demand-streaming-video.html) |
-| [搜索联想](https://notes.yunchuan.dev/system-design-lab.html?interview=suggest) | 缓存热词和扩大文本检索并发 | [Elasticsearch 前缀检索](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/search-as-you-type) |
-| [商品详情聚合](https://notes.yunchuan.dev/system-design-lab.html?interview=product) | 并行取齐和串行短路 | [Redis 缓存新鲜度](https://redis.io/docs/latest/develop/use-cases/cache-aside/) |
-| [异步订单通知](https://notes.yunchuan.dev/system-design-lab.html?interview=notify) | RabbitMQ 和托管队列 | [Amazon 队列积压](https://aws.amazon.com/builders-library/avoiding-insurmountable-queue-backlogs/) |
-| [首页信息流](https://notes.yunchuan.dev/system-design-lab.html?interview=feed) | 预制候选和向量检索 | [Meta 候选与排序](https://engineering.fb.com/2021/01/26/ml-applications/news-feed-ranking/) |
-| [在线群聊](https://notes.yunchuan.dev/system-design-lab.html?interview=chat) | 并行扇出和持久化后再推送 | [Slack 实时消息](https://slack.engineering/real-time-messaging/) |
-| [图片上传与缩略图](https://notes.yunchuan.dev/system-design-lab.html?interview=image) | 托管和自建转码任务队列 | [AWS 缩略图流水线](https://docs.aws.amazon.com/lambda/latest/dg/with-s3-tutorial.html) |
-| [支付回执入账](https://notes.yunchuan.dev/system-design-lab.html?interview=payment) | 多实例与感知健康状态的分流层 | [Stripe Webhook](https://docs.stripe.com/webhooks) |
-| [广告点击归档](https://notes.yunchuan.dev/system-design-lab.html?interview=clicks) | 逐条处理与短窗口处理 | [Delivery Hero 广告计量](https://aws.amazon.com/blogs/big-data/how-delivery-hero-rebuilt-real-time-ad-measurement-with-apache-flink/) |
+| [短链跳转](https://notes.yunchuan.dev/system-design-lab.html?interview=short&tier=0) | 直接查库和增加一层热点缓存 | [AWS 短链服务](https://aws.amazon.com/blogs/compute/building-a-serverless-url-shortener-app-without-lambda-part-1/) |
+| [视频分片分发](https://notes.yunchuan.dev/system-design-lab.html?interview=video&tier=0) | 边缘分发和网关直接回源 | [CloudFront 视频点播](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/on-demand-streaming-video.html) |
+| [搜索联想](https://notes.yunchuan.dev/system-design-lab.html?interview=suggest&tier=0) | 缓存热词和扩大文本检索并发 | [Elasticsearch 前缀检索](https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/search-as-you-type) |
+| [商品详情聚合](https://notes.yunchuan.dev/system-design-lab.html?interview=product&tier=0) | 并行取齐和串行短路 | [Redis 缓存新鲜度](https://redis.io/docs/latest/develop/use-cases/cache-aside/) |
+| [异步订单通知](https://notes.yunchuan.dev/system-design-lab.html?interview=notify&tier=0) | RabbitMQ 和托管队列 | [Amazon 队列积压](https://aws.amazon.com/builders-library/avoiding-insurmountable-queue-backlogs/) |
+| [首页信息流](https://notes.yunchuan.dev/system-design-lab.html?interview=feed&tier=0) | 预制候选和向量检索 | [Meta 候选与排序](https://engineering.fb.com/2021/01/26/ml-applications/news-feed-ranking/) |
+| [在线群聊](https://notes.yunchuan.dev/system-design-lab.html?interview=chat&tier=0) | 并行扇出和持久化后再推送 | [Slack 实时消息](https://slack.engineering/real-time-messaging/) |
+| [图片上传与缩略图](https://notes.yunchuan.dev/system-design-lab.html?interview=image&tier=0) | 托管和自建转码任务队列 | [AWS 缩略图流水线](https://docs.aws.amazon.com/lambda/latest/dg/with-s3-tutorial.html) |
+| [支付回执入账](https://notes.yunchuan.dev/system-design-lab.html?interview=payment&tier=0) | 多实例与感知健康状态的分流层 | [Stripe Webhook](https://docs.stripe.com/webhooks) |
+| [广告点击归档](https://notes.yunchuan.dev/system-design-lab.html?interview=clicks&tier=0) | 逐条处理与短窗口处理 | [Delivery Hero 广告计量](https://aws.amazon.com/blogs/big-data/how-delivery-hero-rebuilt-real-time-ad-measurement-with-apache-flink/) |
 
 ### 本轮交叉检查与复测
 

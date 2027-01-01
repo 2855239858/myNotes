@@ -17,9 +17,16 @@ function selectionActions(n) {
     ${c.source?'':`<button class="plain" data-place="${n.id}" title="${esc(placementTitle(c))}">${icon(c.managed?'cloud':'server')}<span>${esc(c.h?placementTitle(c,true):c.managed?'托管配额':'部署位置')}</span></button>`}
   </div><div class="node-reading">${articleLink(n.type)}</div>`;
 }
+function decisionBinding(n,key){
+  return design.arch&&((n.role==='tsdb'&&n.type==='prometheus'&&['samples','series','interval','days'].includes(key))||
+    (design.arch.id==='scale'&&n.role==='api'&&n.type==='service'&&key==='pool'));
+}
 function tuneFields(n) {
   const values=L.tune(n),fields=L.fields(n),c=analysis.plan.nodes.get(n.id);
   const row=([key,f])=>{
+    const linked=decisionBinding(n,key);
+    if(linked)return `<div class="field tune-row"><span>${esc(f.name)}</span><b>${pretty(values[key],3)} ${esc(f.unit||'')}</b></div>
+      <button class="slim" data-arch="decide">${icon('sliders')}由设计取舍联动</button>${tip(esc(f.note))}`;
     const attrs=`data-tune="${key}" data-for="${n.id}" aria-label="${esc(f.name)}"`;
     const input=f.options?`<select ${attrs}>${chooser(Object.entries(f.options),values[key])}</select>`:
       `<span class="val"><input type="number" min="${f.min}" max="${f.max}" step="${f.integer?'1':'any'}" value="${values[key]}" ${attrs}>${f.unit?'<small>'+f.unit+'</small>':''}</span>`;
@@ -127,7 +134,7 @@ function tweakTable(ns,types,heading){
     const notes=[...new Set(fields.map(p=>p[key]?.note).filter(Boolean))];
     const label=esc(labels.join(' / '))+(f.unit?' · '+esc(f.unit):'');
     const help=notes.length?`<details class="knob-help"><summary>${label}</summary>${notes.map(v=>'<p>'+esc(v)+'</p>').join('')}</details>`:label;
-    return [help,...fields.map((p,i)=>p[key]?trialOption(types[i],'tune',key,p[key],cfg[i][key]):'—')];
+    return [help,...fields.map((p,i)=>!p[key]?'—':decisionBinding(ns[i],key)?esc(cfg[i][key])+' · 案例联动':trialOption(types[i],'tune',key,p[key],cfg[i][key]))];
   });
   const costs={copies:'静态实例数',lanes:'并发配置',ms:'基础耗时 / ms',writeMs:'写入 / ms',scan:'扫描比例 / %',write:'写入比例 / %',hit:'命中率 / %',consumers:'消费者',partitions:'分区数',readMB:'单实例 MiB/s'};
   Object.assign(costs,{rows:'扫描行数',rowBytes:'每行读取 / B'});
@@ -300,9 +307,11 @@ function showTechnology(left,id='',right='',topic='decision',practice=false){
       if(old){
         const next=L.variantFor(design,old.id,use,techPair.changes),n=next.nodes.find(v=>v.id===old.id);
         const moved=old.on?.length&&!n.on?.length;
+        const reset=design.edges.some(e=>e.to===old.id&&e.access&&!next.edges.find(a=>a.id===e.id)?.access);
+        const changes=[moved?'改用默认环境':'',old.role&&!n.role?'需重新指定业务职责':'',reset?'已移除不支持的读写设置':''].filter(Boolean);
         if(change(next,{selection:old.id,pane:'node'})){
           closeSheet();openNode(old.id);
-          toast('已更换为 '+L.catalog[use].title+(moved?'。原部署不兼容，已改用默认环境。':'，可撤销。'));
+          toast('已更换为 '+L.catalog[use].title+(changes.length?'。'+changes.join('，'):'')+'，可撤销。');
         }
       }else{
         // The independent reference can carry shared values that differ
@@ -323,6 +332,14 @@ function pairScores(rows){
   const results=[
     ...(hintsOn&&limits?[['入口目标',...calc(v=>v.sent?(
       v.scores.every(s=>s.pass)?'三项达标':v.scores.filter(s=>!s.pass).map(s=>s.name).join('、')+' 未达标'):'没有输入')]]:[]),
+    ...(rows.some(r=>r.resetIO)?[['连线操作',...calc(v=>v.resetIO?v.resetIO+' 条需重设':'保留')]]:[]),
+    ...(rows.some(r=>r.arch)?[
+      ['业务职责',...calc(v=>v.arch.compatible?'保留':'不兼容，需重新分配')],
+      ...(hintsOn?[['案例验收',...calc(v=>v.arch.passed?'本轮通过':esc(v.arch.failed.slice(0,2).join('、')))]]:[]),
+      ['主业务按时交付',...calc(v=>percent(v.arch.ratio,2))],
+      ['主业务交付 P95',...calc(v=>laneTime(v.arch.p95))],
+      [rows.find(r=>r.arch).arch.basis+'资源点',...calc(v=>pretty(v.arch.unit,2))]
+    ]:[]),
     ['发出 / 成功',...calc(v=>pretty(v.sent)+' / '+pretty(v.ok))],
     ['入口成功吞吐 / RPS',...calc(v=>pretty(v.throughput))],
     ['入口 P95',...calc(v=>timeText(v.p95))],

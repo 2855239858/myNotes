@@ -1,4 +1,4 @@
-"""Browser-level acceptance for the interview workbook. Use LAB_CHROME if needed."""
+"""Classic single-path workbook (tier=0), including saved progress. Use LAB_CHROME if needed."""
 import json
 import os
 import sys
@@ -63,6 +63,7 @@ def test_workbook(b,base):
     p.click('#hint-switch')
     assert p.get_attribute('#hint-switch','aria-checked')=='false'
     p.click('#interview-open')
+    p.click('[data-book-tier="0"]')
     assert p.locator('[data-task]').count()==31
     for level,count in [(1,7),(2,13),(3,11),(0,31)]:
         p.click('.book-levels [data-level="'+str(level)+'"]')
@@ -163,7 +164,7 @@ def test_workbook(b,base):
     assert not p.locator('.drill-anchor').count()
     p.click('#undo')
     assert project(p)!=original
-    p.goto(base+LAB+'?interview=short')
+    p.goto(base+LAB+'?interview=short&tier=0')
     step(p,'estimate')
     assert p.input_value('#estimate-peak')=='1200' and p.locator('.estimate-mark[data-ok=true]').count()==3
     assert p.input_value('#estimate-sizing-value')=='960' and p.is_visible('#sizing-result')
@@ -181,7 +182,7 @@ def test_workbook(b,base):
 
 def test_matrix(b,base):
     p=page(b,(1280,800),'dark')
-    p.goto(base+LAB+'?interview=library')
+    p.goto(base+LAB+'?interview=library&tier=0')
     check_width(p)
     ids=p.locator('[data-task]').evaluate_all('els=>els.map(e=>e.dataset.task)')
     assert len(ids)==31
@@ -223,7 +224,7 @@ def test_screen(b,base):
     for size in [(320,626),(390,844),(844,390),(1024,768)]:
         touch=size[0]<700
         p=page(b,size,'dark',touch)
-        p.goto(base+LAB+'?interview=short&hints=off')
+        p.goto(base+LAB+'?interview=short&tier=0&hints=off')
         assert not p.is_visible('#hint-count')
         step(p,'estimate')
         for name,value in [('avg','300'),('peak','1000'),('band','0.1')]:
@@ -261,10 +262,10 @@ def test_persistence(b,base):
     p=context.new_page()
     p.errors=[]
     context.on('weberror',lambda evt:p.errors.append(str(evt.error)))
-    p.goto(base+LAB+'?interview=short')
+    p.goto(base+LAB+'?interview=short&tier=0')
     other=p.context.new_page()
     other.set_default_timeout(10000)
-    other.goto(base+LAB+'?interview=library')
+    other.goto(base+LAB+'?interview=library&tier=0')
     p.click('#close-sheet')
     short_design(p)
     first=stored(p)
@@ -287,7 +288,7 @@ def test_persistence(b,base):
 
     p=page(b,(390,844),'light',True)
     p.add_init_script("Object.defineProperty(window,'localStorage',{get(){throw Error('offline')}})")
-    p.goto(base+LAB+'?interview=notify')
+    p.goto(base+LAB+'?interview=notify&tier=0')
     assert '仅本页' in p.inner_text('#drill-storage')
     step(p,'debrief')
     p.fill('[data-note=follow]','测试')
@@ -305,7 +306,7 @@ def test_persistence(b,base):
 
 def test_import(b,base):
     p=page(b)
-    p.goto(base+LAB+'?interview=payment')
+    p.goto(base+LAB+'?interview=payment&tier=0')
     p.click('#close-sheet')
     free=project(p)
     wrong={'name':'自由画布'}

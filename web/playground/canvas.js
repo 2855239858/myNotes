@@ -2,8 +2,12 @@ const camera={x:0,y:0,z:1};
 let gesture=null,spaceHeld=false,hoverTarget=null;
 const world=$('#world'),lines=$('#lines'),cards=$('#cards');
 const size=()=>phone.matches?{w:154,h:84}:{w:158,h:landscape.matches?78:100};
-const point=n=>phone.matches?{x:n.y*.92,y:n.x*.54}:{x:n.x,y:n.y*(landscape.matches?.67:1)};
-const modelPoint=(x,y)=>phone.matches?{x:y/.54,y:x/.92}:{x,y:y/(landscape.matches?.67:1)};
+const yScale=()=>landscape.matches ? .67 : (design.arch&&!flowFocus ? .76 : 1);
+const point=n=>{
+  const v=focusPoints?.get(n.id)||n;
+  return phone.matches?{x:v.y*(design.arch ? .96 : .92),y:v.x*(design.arch ? .58 : .54)}:{x:v.x,y:v.y*yScale()};
+};
+const modelPoint=(x,y)=>phone.matches?{x:y/(design.arch ? .58 : .54),y:x/(design.arch ? .96 : .92)}:{x,y:y/yScale()};
 function toWorld(x,y) {
   const rect=stage.getBoundingClientRect();
   return {x:(x-rect.left-camera.x)/camera.z,y:(y-rect.top-camera.y)/camera.z};
@@ -13,19 +17,28 @@ function transform() {
   stage.style.backgroundPosition=`${camera.x}px ${camera.y}px`;
   stage.style.backgroundSize=`${Math.max(10,20*camera.z)}px ${Math.max(10,20*camera.z)}px`;
   $('#scale').textContent=Math.round(camera.z*100)+'%';
+  stage.classList.toggle('arch-mini',!!design.arch&&camera.z<.76);
 }
 function fitView() {
   autoFit=true;
   if(!stage.clientWidth||!stage.clientHeight)return;
-  const pts=design.nodes.map(point),{w,h}=size();
+  const pts=design.nodes.filter(n=>!flowFocus||flowFocus.has(n.id)).map(point),{w,h}=size();
   const xs=pts.map(p=>p.x),ys=pts.map(p=>p.y);
   const left=pts.length?Math.min(...xs)-w/2:-w/2,top=pts.length?Math.min(...ys)-h/2:-h/2;
   const width=pts.length?Math.max(...xs)+w/2-left:w,height=pts.length?Math.max(...ys)+h/2-top:h;
   const sw=stage.clientWidth,sh=stage.clientHeight;
-  const pad=phone.matches?20:54;
-  camera.z=clamp(Math.min((sw-pad)/width,(sh-(phone.matches?72:landscape.matches?62:100))/height),.12,phone.matches?1.04:1.23);
+  const pad=phone.matches?22:design.arch?34:54;
+  camera.z=clamp(Math.min((sw-pad)/width,(sh-(phone.matches?78:landscape.matches?62:design.arch?76:100))/height),.12,phone.matches?1.04:1.23);
   camera.x=sw/2-(left+width/2)*camera.z;
   camera.y=(sh-24)/2-(top+height/2)*camera.z;
+  // A six-stage path on a short screen otherwise shrinks to 4 px text.
+  // Start at its source and leave the rest reachable by a vertical swipe.
+  const scroll=flowFocus&&phone.matches&&camera.z<.73;
+  stage.classList.toggle('arch-scroll',!!scroll);
+  if(scroll){
+    camera.z=.73;camera.y=22-top*camera.z;
+    camera.x=sw/2-point(design.nodes.find(n=>n.role===flowKey)).x*camera.z;
+  }
   transform();
 }
 function zoomTo(z,x=stage.clientWidth/2,y=stage.clientHeight/2) {
@@ -43,6 +56,10 @@ function ensureVisible(id) {
   }
 }
 function autoLayout() {
+  if(design.arch){
+    if(flowKey)focusFlow('');
+    return edit(d=>Arch.arrange(d),{fit:true,visual:true});
+  }
   const {order,out}=L.graph(design),columns=[],depth=new Map();
   for (const n of order) {
     const d=depth.get(n.id)||0;
@@ -56,7 +73,7 @@ function autoLayout() {
 }
 function nodeDetail(n) {
   const p=n.p;
-  if(L.isSource(n)) return design.flow.mode==='trace'?pretty(p.rps/analysis.base*100)+'% 输入':pretty(p.rps)+' RPS';
+  if(L.isSource(n))return design.flow.mode==='trace'?pretty(L.sourceRate(n)/analysis.base*100)+'% 输入':clockLabel(n);
   if(L.familyOf(n)==='cache')return pretty(p.hit,2)+'% 命中率';
   if(n.type==='kafka') return p.partitions+' 分区 · '+p.consumers+' 消费者';
   if(L.isBroker(n))return p.consumers+' 消费者 · 预取 '+(p.prefetch||'∞');
@@ -69,7 +86,7 @@ function nodeHTML(n) {
   const input=L.isSource(n)?'':`<button class="pin inlet" data-pin="in" aria-label="连入${esc(n.name)}" title="连接到此组件"></button>`;
   return `<div class="block" data-node="${n.id}" style="left:${pos.x-w/2}px;top:${pos.y-h/2}px;width:${w}px;height:${h}px">
     <button class="node-face" title="${esc(n.name)} · ${esc(nodeDetail(n))} · ${esc(placementTitle(analysis.plan.nodes.get(n.id)))}">
-      <span class="node-top">${stackedPart(n,analysis.plan.nodes.get(n.id).initial)}<span class="node-text"><strong>${esc(n.name)}</strong><small>${locationLabel(n)}</small></span></span>
+      <span class="node-top">${stackedPart(n,analysis.plan.nodes.get(n.id).initial)}<span class="node-text"><strong>${esc(n.name)}</strong><small>${L.isSource(n)&&n.clock?clockLabel(n):locationLabel(n)}</small></span></span>
       <span class="node-bottom"></span>
       ${isAnchor(n.id)?'<span class="drill-anchor">'+(L.isSource(n)?'输入':n.id==='original'?'原图':'交付')+'</span>':''}
       <span class="bottleneck node-alert" hidden></span>
@@ -100,10 +117,10 @@ function updateNodeMetrics() {
     const rate=t?t.in:stat?stat.arrived/design.flow.seconds:analysis.stat.get(n.id).ratio*analysis.base;
     if(isSource) {
       const f=design.flow;
-      bottom.innerHTML=`<span class="origin">${icon(f.mode)} ${L.modes[f.mode]}</span><b>${cursor==null?f.seconds+' s':short(rate)+'/s'}</b>`;
+      bottom.innerHTML=n.clock?`<span class="origin">${icon('pulse')} ${clockMode(n)}</span><b>${cursor==null?(n.role==='alarm'&&design.arch?.id==='metrics'?'按事件':clockRate(L.sourceRate(n))+'/s'):short(rate)+'/s'}</b>`:`<span class="origin">${icon(f.mode)} ${L.modes[f.mode]}</span><b>${cursor==null?f.seconds+' s':short(rate)+'/s'}</b>`;
     } else {
       const label=offline?'离线':t?.slow?'变慢':value==null?'—':percent(value*100,0);
-      bottom.innerHTML=`<span class="rate">${short(rate)}<small> /s</small></span><i class="meter"><i style="width:${Math.min(100,(value||0)*100)}%"></i></i><b>${label}</b>`;
+      bottom.innerHTML=`<span class="rate">${design.arch?clockRate(rate):short(rate)}<small> /s</small></span><i class="meter"><i style="width:${Math.min(100,(value||0)*100)}%"></i></i><b>${label}</b>`;
       bottom.title=t?`本秒到达 ${t.in} 次，待处理 ${t.q}，使用率 ${label}`:
         `${stat?'总到达量 ÷ 输入时长':'预计每秒到达量'}，右侧为峰值并发使用率。${stat?'最高等待 '+stat.peakWait+'，最高未确认 '+stat.peakBuffer:''}`;
     }
@@ -132,6 +149,7 @@ function curve(a,b) {
 }
 function edgeTitle(e) {
   const n=getNode(e.from),p=n.p;
+  if(e.access&&!e.label)return {read:'读',write:'写',scan:'扫描'}[e.access]+(e.calls>1?' × '+e.calls:'');
   if (p.policy==='split')return percent(100*analysis.links.get(e.id).share,1);
   if (e.calls>1) return '× '+e.calls;
   if (L.familyOf(n)==='cache')return '回源 '+percent(100-p.hit,1);
@@ -143,7 +161,7 @@ function drawLinks() {
   const markup=design.edges.map(e=>{
     const from=getNode(e.from),to=getNode(e.to),a=port(from,true),b=port(to,false);
     if(vertical)b.y-=6;else b.x-=6;
-    const {path,center:c}=curve(a,b);
+    const {path,center:c}=design.arch?architectureEdge(a,b,e):curve(a,b);
     const raw=edgeTitle(e),label=[...raw].length>8?[...raw].slice(0,6).join('')+'…':raw;
     const length=[...label].reduce((l,c)=>l+(c.charCodeAt(0)<128?6.7:11.5),0)+10;
     const title=esc(from.name+' → '+to.name+' · '+raw+' · '+L.outName(from,e)+'，点选编辑');
@@ -153,8 +171,8 @@ function drawLinks() {
       <circle r="3.2" class="packet"><animateMotion dur="1.65s" repeatCount="indefinite" path="${path}"/></circle>
       <g transform="translate(${c.x},${c.y})" class="edge-word"><rect x="${-length/2}" y="-10" width="${length}" height="20" rx="5"/><text y="4" text-anchor="middle">${esc(label)}</text></g></g>`;
   }).join('');
-  lines.innerHTML=markup+'<path class="guide" d=""/>';
-  paintGraph();
+  lines.innerHTML=markup+signalLinks()+'<path class="guide" d=""/>';
+  paintGraph();paintFlowFocus();
 }
 function highlight() {
   for(const card of cards.children) {
@@ -182,7 +200,8 @@ function setMode(next,start=null) {
 }
 function connect(from,to) {
   const id=unique('e');setMode('select');
-  if(edit(d=>d.edges.push(L.makeEdge(id,from,to)),{selection:id,pane:'node'}))toast('已连接，点选连线可调整数据和网络延迟');
+  const defaults=connectingDefaults(from,to);
+  if(edit(d=>d.edges.push(L.makeEdge(id,from,to,defaults)),{selection:id,pane:'node'}))toast('已连接，点选连线可调整数据和网络延迟');
 }
 // Preserve free placement, but separate adjacent ports so a newly dropped
 // component cannot cover its neighbour's only connection handle.
@@ -197,17 +216,19 @@ function avoidOverlap(pos,except=null) {
   const dist=p=>Math.hypot(p.x-pos.x,p.y-pos.y);
   return candidates.sort((a,b)=>dist(a)-dist(b))[0]||pos;
 }
-function addComponent(type,pos,copyOf,on,changes) {
+function addComponent(type,pos,copyOf,on,changes,role) {
   if (!L.own(L.catalog,type)) return;
-  const id=unique('n'),next=getNode(selected)||design.nodes.at(-1);
+  if(flowKey)focusFlow('');
+  const r=role&&currentSpec()?.roles[role];
+  const id=r&&!getNode(r.key)?r.key:unique('n'),next=getNode(selected)||design.nodes.at(-1);
   let place=pos?modelPoint(pos.x,pos.y):next?{x:next.x+236,y:next.y}:{x:0,y:0};
   if(copyOf)place={x:copyOf.x,y:copyOf.y+182};
   const {x,y}=avoidOverlap(place);
-  const item=copyOf?{...clone(copyOf),id,x,y,name:(copyOf.name.slice(0,43)+' 副本')}:
+  const item=r?Arch.recipe(r,id,Math.round(x),Math.round(y)):copyOf?{...clone(copyOf),id,x,y,name:(copyOf.name.slice(0,43)+' 副本')}:
     L.makeNode(id,type,Math.round(x),Math.round(y));
   if(on)item.on=[on];
   if(changes){Object.assign(item.p,changes.p);if(changes.tune)item.tune=changes.tune;}
-  if(!copyOf) {
+  if(!copyOf&&!r) {
     const count=design.nodes.filter(n=>n.type===type).length;
     if(count) item.name+=' '+(count+1);
   }
@@ -252,6 +273,9 @@ function initCanvas() {
       autoFit=false;camera.x=g.camera.x+dx;camera.y=g.camera.y+dy;transform();
     } else if(g.type==='move'&&mode!=='connect') {
       const n=getNode(g.node);if(!n)return;
+      if(focusPoints){
+        autoFit=false;camera.x=g.camera.x+dx;camera.y=g.camera.y+dy;transform();return;
+      }
       const d=modelPoint(dx/camera.z,dy/camera.z);
       n.x=Math.round(g.original.x+d.x);n.y=Math.round(g.original.y+d.y);
       const p=point(n),el=cards.querySelector('[data-node="'+g.node+'"]');
@@ -283,6 +307,7 @@ function initCanvas() {
     if(stage.hasPointerCapture(e.pointerId))stage.releasePointerCapture(e.pointerId);
     const aborted=e.type!=='pointerup';
     if(g.type==='move'&&g.moved&&mode!=='connect') {
+      if(focusPoints)return;
       const n=getNode(g.node);if(!n)return;
       const pos=avoidOverlap({x:n.x,y:n.y},n.id);Object.assign(n,g.original);
       if(aborted){drawCanvas();return;}
@@ -317,7 +342,7 @@ function initCanvas() {
   stage.ondrop=e=>{
     e.preventDefault();stage.classList.remove('receiving');
     const type=e.dataTransfer.getData('application/x-design-node');
-    if(L.own(L.catalog,type))addComponent(type,toWorld(e.clientX,e.clientY));
+    if(L.own(L.catalog,type))addComponent(type,toWorld(e.clientX,e.clientY),null,null,null,e.dataTransfer.getData('application/x-arch-role'));
   };
   $('#minus').onclick=()=>zoomTo(camera.z/1.2);
   $('#plus').onclick=()=>zoomTo(camera.z*1.2);

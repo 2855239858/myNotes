@@ -129,6 +129,19 @@
     f.mode==='ramp'?1+(f.factor-1)*s/Math.max(1,f.seconds-1):
     f.mode==='wave'?1+(f.factor-1)*(1-Math.cos(2*Math.PI*s/f.length))/2:1;
   function rateAt(f,s,base) { return f.mode==='trace'?f.trace[s]||0:base*atSecond(f,s); }
+  const sourceRate=n=>n.p.rps/(n.clock?.every||1);
+  function sourceAt(n,f,i,base){
+    if(f.mode==='trace')return rateAt(f,i,base)*sourceRate(n)/base;
+    if(!n.clock)return rateAt(f,i,n.p.rps);
+    const {mode,every,offset}=n.clock;
+    if(mode==='pulse')return i%every===offset?n.p.rps:0;
+    return sourceRate(n);
+  }
+  function arrivals(d,roots,base) {
+    const clocks=roots.some(n=>n.clock);
+    return Array.from({length:d.flow.seconds},(_,i)=>clocks?
+      roots.reduce((a,n)=>a+sourceAt(n,d.flow,i,base),0):rateAt(d.flow,i,base));
+  }
 
   // Numeric constraints also drive the editor, so imported projects obey the same bounds.
   const ranges = {
@@ -220,6 +233,7 @@
     const clean={format:d.format,version:1,name:title(d.name),nodes,edges,flow};
     graph(clean);
     globalThis.DesignLab.verifyExtra(d,clean);
+    globalThis.DesignLab.Arch?.extend(d,clean);
     return clean;
   }
   function preflight(d,report) {
@@ -294,8 +308,8 @@
     // Window output saturates. Prices and hardware demand use the offered
     // peak mix. Evaluate the bound again near its own rate, otherwise a
     // sparse initial workload falsely caps the whole pipeline at sink RPS.
-    const base=d.nodes.filter(isSource).reduce((v,n)=>v+n.p.rps,0);
-    const peak=Math.max(1,...Array.from({length:d.flow.seconds},(_,i)=>rateAt(d.flow,i,base)));
+    const roots=d.nodes.filter(isSource),base=roots.reduce((v,n)=>v+sourceRate(n),0);
+    const peak=Math.max(1,...arrivals(d,roots,base));
     const a=project(d,payloadFloor,peak);
     if(!a.bottleneck||!a.bottleneck.cap)return a;
     const rows=rate=>project(d,payloadFloor,Math.max(1e-9,rate)).bounds;
@@ -314,10 +328,40 @@
     a.bounds=result;a.bottleneck=result[0];a.windowed=true;
     return a;
   }
+  // Preserve separate classes when several origins share a database. One
+  // inbound edge can request a scan even if the component default is 0%.
+  // Widths go with their own operation (e.g. small GETs and larger PUTs).
+  function visitCost(n,s,t) {
+    if(!s.ratio||!s.visits?.some(v=>v.access))return cost(n,s.kb,t);
+    const mean={ms:0,io:0,lock:0,cpu:0},family=familyOf(n);
+    const mix={write:0,scan:0,explicit:0};
+    for(const {ratio,kb,access,from} of s.visits){
+      if(!ratio)continue;
+      const share=ratio/s.ratio;
+      let portion=cost(n,kb,t);
+      if(access)mix.explicit+=share;
+      if(family==='db'){
+        const p=access?{...n.p,write:access==='write'?100:0,scan:access==='scan'?100:0}:n.p;
+        mix.write+=share*p.write;mix.scan+=share*p.scan;
+        if(access)portion=cost({...n,extraLoad:n.extraLoad,p},kb,t);
+      }else if(family==='store'&&access){
+        portion=cost(n,kb,{...t,action:access==='write'?'put':'get'});
+      }else if(n.type==='zset'&&access){
+        portion=cost(n,kb,{...t,command:access==='read'?'range':'add'});
+      }else if(n.extraLoad?.read&&access==='read'){
+        const read=n.extraLoad.read;
+        const work=n.p.ms+(read[from]??read.default)+n.extraLoad.cpu;
+        portion={ms:work,cpu:work,io:0,lock:0};
+      }
+      for(const key of Object.keys(mean))mean[key]+=share*portion[key];
+    }
+    if(family==='db')s.mix=mix;
+    return mean;
+  }
   function project(d,payloadFloor,rate) {
     const L=globalThis.DesignLab;
     const {order,out,roots,map}=graph(d);
-    const base=roots.reduce((v,n)=>v+n.p.rps,0);
+    const base=roots.reduce((v,n)=>v+sourceRate(n),0);
     const stat=new Map(order.map(n=>[n.id,{ratio:0,kb:0,own:0,full:0}]));
     const links=new Map(),bounds=[];
     // A floor applied to the mean of two merged streams would underprice
@@ -326,9 +370,10 @@
     for (const n of order) {
       const s=stat.get(n.id), edges=out.get(n.id);
       const t=L.tune(n);
-      if (isSource(n)) {s.ratio=n.p.rps/base;s.kb=L.inputKB(n,t);}
+      if (isSource(n)) {s.ratio=sourceRate(n)/base;s.kb=L.inputKB(n,t);}
       else s.kb=s.ratio?s.kb/s.ratio:0;
-      Object.assign(s,cost(n,s.kb,t));
+      Object.assign(s,visitCost(n,s,t));
+      delete s.visits;
       s.pass=pass(n,t,s.kb);
       const total=edges.reduce((v,e)=>v+e.weight,0);
       const forwarded=rate&&t.emit==='count'&&n.p.windowMs?
@@ -351,6 +396,7 @@
         }
         const target=stat.get(e.to);
         target.ratio+=ratio;target.kb+=kb*ratio;
+        (target.visits??=[]).push({ratio,kb,access:e.access,from:n.role});
         const wire=transfer(kb,e.mbps);
         links.set(e.id,{ratio,kb,wire,share});
         if (ratio&&wire) bounds.push({id:e.id,name:n.name+' → '+map.get(e.to).name,kind:'链路带宽',
@@ -374,26 +420,28 @@
       const costs=[[c.fit*c.lanes*1000/(p.hold||c.type==='lambda'||c.type==='run'||n.type==='lb'?s.full:s.ms),'处理并发']];
       if(c.dynamic&&s.cpu*c.t.cpuPct>0)costs.push([c.fit*c.perCPU*100000/(s.cpu*c.t.cpuPct),'容器 CPU']);
       if(!c.fit)costs.unshift([0,'无可用实例']);
-      const required=Math.min(p.write===100?Infinity:L.required(n,c.t,'read'),
-        p.write?L.required(n,c.t,'write'):Infinity);
+      const write=s.mix?.write??p.write;
+      const required=Math.min(write>=100-1e-8?Infinity:L.required(n,c.t,'read'),
+        write?L.required(n,c.t,'write'):Infinity);
       if(c.t.voters>c.max||required>Math.min(c.fit,L.copiesFor(n,c.t)))
         costs.push([0,'副本配置']);
       if(n.type==='dynamo'&&c.t.itemKB>400)costs.push([0,'项目过大']);
-      if(n.type==='dynamo'&&p.scan===100&&L.dynUnits(n,c.t,'scan')>3000*c.t.keys)
+      if(n.type==='dynamo'&&(s.mix?.scan??p.scan)>=100-1e-8&&L.dynUnits(n,c.t,'scan')>3000*c.t.keys)
         costs.push([0,'单次扫描超过读预算']);
       if(c.type==='lambda')costs.push([c.max*10,'函数请求率']);
       if (s.io) costs.push([c.fit*1000/s.io,'读写带宽']);
       if (s.lock) costs.push([1000/s.lock,'热点写入']);
       if (p.limit) costs.push([p.limit,'入口限速']);
       if (isBroker(n)&&wait) costs.push([dispatchSlots(n,c.t)*1000/wait,n.type==='kafka'?'分区消费':'确认窗口']);
-      costs.push([L.serviceLimit(n,c.t,s.kb),'服务配额']);
+      const priced=n.type==='dynamo'&&s.mix?{...n,p:{...p,write:s.mix.write,scan:s.mix.scan}}:n;
+      costs.push([L.serviceLimit(priced,c.t,s.kb),'服务配额']);
       const [local,kind]=costs.sort((a,b)=>a[0]-b[0])[0];
       Object.assign(s,{local,kind,cap:local/s.ratio});
       bounds.push({id:n.id,name:n.name,kind,ratio:s.ratio,local,cap:s.cap});
     }
     L.hardwareBounds(d,plan,stat,links,bounds);
     bounds.sort((a,b)=>a.cap-b.cap);
-    const offered=Array.from({length:d.flow.seconds},(_,s)=>rateAt(d.flow,s,base));
+    const offered=arrivals(d,roots,base);
     return {stat,links,base,bounds,bottleneck:bounds[0],offered,peak:Math.max(...offered),plan};
   }
 
@@ -414,7 +462,7 @@
   };
   function example(key='shop') {
     if (!own(examples,key)) key='shop';
-    if(key.startsWith('study-'))return globalThis.DesignLab.interviewDesign(key.slice(6),true);
+    if(key.startsWith('study-'))return globalThis.DesignLab.Arch?.designFor(key.slice(6))||globalThis.DesignLab.interviewDesign(key.slice(6),true);
     const d={format:'myNotes-system-design',version:1,name:examples[key][0],flow:profile(),nodes:[],edges:[]};
     const node=(type,x,y=0,name='',opts={})=>{
       const n=makeNode('n'+(d.nodes.length+1),type,Math.round(x*236),Math.round(y*188),name,opts);
@@ -492,5 +540,5 @@
   }
   globalThis.DesignLab={groups,catalog,jobs,policies,modes,faults,limits,keys,ranges,profile,defaults,makeNode,makeEdge,
     familyOf,isSource,isBroker,dispatchSlots,scanIO,pointMs,scanTime,transfer,cost,pass,outName,serial,
-    rateAt,own,assert,validate,graph,preflight,analyze,examples,example,distribution,expansion};
+    rateAt,sourceAt,sourceRate,own,assert,validate,graph,preflight,analyze,examples,example,distribution,expansion};
 })();

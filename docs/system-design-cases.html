@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>系统设计面试案例 · myNotes</title>
-<meta name="description" content="按两卷目录练习 25 个设计案例，另有百万用户扩容和 5 道配套题。打开示例可以试改参考图，从头练习会保留题目的输入与交付点。">
+<meta name="description" content="25 道设计题、百万用户扩容和 5 道配套题，每题都有入门、进阶、挑战三档。打开示例可切换两套参考方案，从头练习会保留题目的输入与交付点。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
 <link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-ebdfff96c3530628.js"></script>
+<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-4c6cfd9490807514.js"></script>
 </head><body class="design-guide" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -31,13 +31,14 @@
 <div class="recent" hidden><div class="rail-label">上次读到</div><a data-resume></a></div>
 </aside><main id="main"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="system-design.html">系统设计</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><span>系统设计面试案例</span></nav>
 <header class="page-title"><span class="kicker">System Design Interview　/　两卷导读</span><h1>系统设计面试案例</h1>
-<p>按两卷目录练习 25 个设计案例，另有百万用户扩容和 5 道配套题。打开示例可以试改参考图，从头练习会保留题目的输入与交付点。</p></header>
+<p>25 道设计题、百万用户扩容和 5 道配套题，每题都有入门、进阶、挑战三档。打开示例可切换两套参考方案，从头练习会保留题目的输入与交付点。</p></header>
 <div class="sd-actions"><a class="sd-run" href="system-design-lab.html?interview=library"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>打开 31 道练习</a>
 <a href="#vol1">卷一 · 16 章</a><a href="#vol2">卷二 · 13 章</a>
 <a href="system-design-components.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 6C9 4 5 4 2 5V19C6 18 9 18 12 20C15 18 18 18 22 19V5C18 4 15 4 12 6V20"/></svg>组件笔记</a></div>
 <aside class="sd-method"><b>怎样用这份导读</b>
-<p>选择一道练习，先讲清用户何时得到什么结果，再估算平均、峰值和带宽。用六轮模拟找瓶颈，比较两套参考解。最后回到题目下方的追问，解释系统重试、宕机时仍应满足的约束。</p>
-<p>章节按 Alex Xu 的<a href="https://blog.bytebytego.com/p/system-design-interview-books-volume">两卷纸书目录</a>排列。卷一前 3 章与第 16 章提供学习方法和扩容练习。每题选择一条能验证的业务路径，题设与参考图均为本站原创。模拟通过不证明业务正确或全局最优。详见<a href="system-design-research.html">模型与资料</a>。</p></aside>
+<p>先在「架构复盘」里看单链路遗漏了什么。打开示例默认进入进阶档。用下拉框逐条跟踪输入，在「设计取舍」只改一项，试算后对照基线。想独立设计，就从题设端点开始，或选「给我组件，自己连线」。</p>
+<p>以<a href="#v2-5">监控告警</a>为例。入门先分清采样、查询、评估和通知。进阶再看历史归档会不会挤占告警评估。挑战档还要考虑监控自己宕机。提交时分别跑常态、高峰和故障，检查业务承诺、时限和资源成本。旧练习保存在<a href="system-design-lab.html?interview=library&amp;tier=0">单链路题库</a>。</p>
+<p>章节按 Alex Xu 的<a href="https://blog.bytebytego.com/p/system-design-interview-books-volume">两卷纸书目录</a>排列。卷一第 2、3、16 章为方法与延伸阅读，第 1 章提供扩容练习。题设、工作负载、故障情景与参考图由本站设计。文中的讨论可以超出模拟范围，自动评分以题目列出的验收项为准。详见<a href="system-design-research.html#architecture-model">模型与边界</a>。</p></aside>
 <section class="sd-section" id="vol1">
 <div class="sd-chapter-row"><h2>卷一 · 基础能力与应用系统</h2><a href="system-design-lab.html?interview=library&amp;volume=1">按卷练习 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div>
 <article class="sd-chapter" id="v1-1">
@@ -49,23 +50,40 @@
 <details><summary>同一服务扩到十份，为什么数据库反而先撑不住？</summary><p>把每实例连接池乘以实例数。核对数据库可用连接、每次占用时间和重试量，扩容前给全局连接预算留余量。</p>
 <p><b>继续推演</b>　先拆开用户会话、静态内容和商品记录。让登录状态跨副本可读，热点内容按版本缓存，写入路径保留唯一的事实来源。等回源读量成为瓶颈，再评估只读副本或分片。</p>
 <p><b>自己验证</b>　撤掉一台应用主机，接着让一批热点键同时过期。区分登录中断、数据库连接耗尽和回源过载，逐一说明如何恢复。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-http.html">HTTP 请求</a><a href="design-lb.html">负载均衡</a><a href="design-service.html">自定义服务</a><a href="design-redis.html">Redis</a><a href="design-memcached.html">Memcached</a><a href="design-mysql.html">MySQL</a></div><div class="sd-related"><b>配套 · 商品详情聚合</b><span class="sd-actions">
+<div class="sd-tags"><span>关联笔记</span><a href="design-http.html">HTTP 请求</a><a href="design-lb.html">负载均衡</a><a href="design-service.html">自定义服务</a><a href="design-redis.html">Redis</a><a href="design-memcached.html">Memcached</a><a href="design-mysql.html">MySQL</a></div>
+<details class="sd-scene" id="scenario-scale">
+<summary>架构复盘 · 百万用户的首页</summary>
+<p><b>单链路遗漏了什么</b>　首页先把资料查询分到多台机器，单链路可以量出缓存变冷后数据库多接了多少请求。请求改由另一台机器处理时，能否保持登录还要另验。</p>
+<p><b>多条业务流</b>　登录后需要跨请求保留的身份信息叫会话。把它放到多台应用都能访问的地方，入口就能把下一次请求交给任一健康实例。资料更新先写入正式数据库，再让旧缓存失效。读取时只在找不到可用副本时查库，相同用户的并发查询可以共用一次查库结果。</p>
+<p><b>一次故障推演</b>　小赵在甲机登录，甲机随即下线。乙机接手时，恰好一批热门资料同时过期。要核对小赵能否继续访问自己的资料，再看数据库有没有被重复查询挤满。限制同时查库的数量可以保护数据库，代价是部分读者要等或看到稍旧的介绍。</p>
+<details><summary>面试追问　应用实例翻倍后数据库连接却先耗尽，你会给在线查询、资料更新和重新填充缓存各留多少余量？</summary><p>我会先压测数据库，找出响应时间达标时能同时占用多少连接，扣掉故障和运维预留。把每秒高峰请求数乘以平均占用连接的秒数，分别估算在线查询和更新的需求，后台回填只用剩余额度。实例翻倍时重分这笔总额。让热门资料同时过期，检查查询排队多久，更新能不能按时提交。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=scale&amp;tier=1">入门</a><a href="system-design-lab.html?interview=scale&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=scale&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://docs.aws.amazon.com/wellarchitected/latest/reliability-pillar/rel_mitigate_interaction_failure_stateless.html">AWS 让请求能在不同实例上继续处理</a><a href="https://aws.amazon.com/builders-library/caching-challenges-and-strategies/">AWS 缓存冷启动和故障时的回源保护</a></div></details><div class="sd-related"><b>配套 · 商品详情聚合</b><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-product"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
-<a href="system-design-lab.html?interview=product"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></article><article class="sd-chapter" id="v1-2">
+<a href="system-design-lab.html?interview=product"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><details class="sd-scene" id="scenario-product">
+<summary>架构复盘 · 商品详情聚合</summary>
+<p><b>单链路遗漏了什么</b>　原图要求指定规格的商品资料和库存都查到才能返回，测并行读取能省多久。它不会在查询和下单之间替顾客锁住库存。</p>
+<p><b>多条业务流</b>　用户选好颜色和尺码后，详情服务按同一规格发出两次查询。图文介绍可以复用早先的副本，库存则要读到最近已经提交的改动。以 DynamoDB 为例，可以按主键向表发起强一致读，不能直接依靠异步更新的全局二级索引，也就是按另一组字段查找的副本。下单时还要在扣减的同一步重新核对余量。</p>
+<p><b>一次故障推演</b>　红色 38 码只剩一双。小林和小张刷新时都查到有货，小张先提交购买。小林随后下单时应看到售罄，库存最终为零，只有小张有有效订单。若希望小林查看时就得到保证，需要预留库存，还要收回过期的预留。</p>
+<details><summary>面试追问　库存服务超时，商品介绍却已经到达。页面可以先展示什么，怎样避免把未知库存显示成售罄或有货？</summary><p>图文、尺码说明可以先展示，库存位置标明暂时无法确认，提供重试入口，先不显示可购买或售罄。完整详情仍记为未成功，避免把半张页面算成达标。重试成功后核对返回的是用户当前选中的规格，下单时再检查一次库存。测试时让红鞋查询超时，用户改选蓝鞋，旧回复不能改变蓝鞋的购买状态。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=product&amp;tier=1">入门</a><a href="system-design-lab.html?interview=product&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=product&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://aws.amazon.com/builders-library/caching-challenges-and-strategies/">AWS 缓存冷启动和故障时的回源保护</a><a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.ReadConsistency.html">DynamoDB 哪些读取支持强一致性</a><a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Expressions.ConditionExpressions.html">DynamoDB 如何在更新时检查库存条件</a></div></details></article><article class="sd-chapter" id="v1-2">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v1-2">卷一 · 02</a>
 <h3>快速估算容量</h3></div><div class="sd-actions"><a href="system-design-lab.html?interview=maps">练估算 · 导航矩阵 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></div>
 <p>从日活与每人请求数起算日均和峰值，区分链路带宽、存储与并发量。用导航矩阵核对数量级。</p>
 <details><summary>平均、峰值和并发的单位如何转换？</summary><p>把每天的业务量除以 86,400 得平均每秒请求数，乘峰值倍数得压测输入。稳定时用到达率乘平均停留秒数估算在途量，尾延迟还需另测。</p>
 <p><b>继续推演</b>　从一个用户一天做几次操作开始。业务操作数要换算成入口请求、下游调用和实际读写字节，分别估平时、尖峰和故障补偿。</p>
 <p><b>自己验证</b>　给每个中间量带单位。若两端地点数量各翻一倍，HTTP 请求数可以不变，矩阵结果数为什么变成四倍？</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-http.html">HTTP 请求</a><a href="design-event.html">业务事件</a><a href="design-osrm.html">OSRM 路由引擎</a></div></article><article class="sd-chapter" id="v1-3">
+<div class="sd-tags"><span>关联笔记</span><a href="design-http.html">HTTP 请求</a><a href="design-event.html">业务事件</a><a href="design-osrm.html">OSRM 路由引擎</a></div>
+</article><article class="sd-chapter" id="v1-3">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v1-3">卷一 · 03</a>
 <h3>组织一次系统设计面试</h3></div><div class="sd-actions"><a href="system-design-lab.html?interview=hotel">练澄清 · 酒店预订 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></div>
 <p>先界定成功，再画一条读写路径。用酒店预订依次练习澄清、估算、搭建、验收和复盘。</p>
 <details><summary>问题有十项需求，先画哪一条？</summary><p>选一个用户可观察的成功结果。说清输入和必须等到的确认，把其余假设写下，沿最难恢复的写入路径继续追问。</p>
 <p><b>继续推演</b>　把澄清写成可以否决方案的约束，接着画数据路径、拟接口和最小数据模型。挑一个最危险的步骤深入，最后比较可替代方案。</p>
 <p><b>自己验证</b>　用一个反例说明方案边界。预订接口返回成功、支付完成和库存锁定各由哪条持久记录证明？</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-service.html">自定义服务</a><a href="design-postgres.html">PostgreSQL</a></div></article><article class="sd-chapter" id="v1-4">
+<div class="sd-tags"><span>关联笔记</span><a href="design-service.html">自定义服务</a><a href="design-postgres.html">PostgreSQL</a></div>
+</article><article class="sd-chapter" id="v1-4">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v1-4">卷一 · 04</a>
 <h3>限流器</h3></div><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-throttle"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
@@ -74,7 +92,15 @@
 <details><summary>多个地域各自满桶时，如何给同一客户承诺全球限额？</summary><p>可以把额度预分到各地并设过期再分配，暂时闲置额度会降低利用率。需要严格上限时，跨区失败要明确拒绝策略。</p>
 <p><b>继续推演</b>　先定义身份、资源和时间口径，再选择算法和状态位置。共享额度需要处理并发更新与协调延迟。分给各区域时，要说明借额、收回和失联期间允许超出多少。</p>
 <p><b>自己验证</b>　让同一租户跨两个网关并发请求，在秒边界做两次突发。核对每次准入与拒绝，并解释额度服务断开时谁还能继续。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-limiter.html">限流器</a><a href="design-gateway.html">API 网关</a><a href="design-service.html">自定义服务</a></div></article><article class="sd-chapter" id="v1-5">
+<div class="sd-tags"><span>关联笔记</span><a href="design-limiter.html">限流器</a><a href="design-gateway.html">API 网关</a><a href="design-service.html">自定义服务</a></div>
+<details class="sd-scene" id="scenario-throttle">
+<summary>架构复盘 · 保护限额接口</summary>
+<p><b>单链路遗漏了什么</b>　单链路只给一个租户配置一组额度，测正常放行和超额拒绝。它没有判断同一商户换个入口后能否再用一次完整额度。</p>
+<p><b>多条业务流</b>　入口先识别商户和操作，再查该商户还剩多少额度。固定秒窗每到整秒重新计数，令牌桶则定期补充通行凭据，最多存到约定上限。多个入口各自计数响应快，却可能合计超额。若要求统一扣减，可以共用计数服务，或把总额分给各入口并定期调整。</p>
+<p><b>一次故障推演</b>　假设规则是任意连续一秒最多五百次。同一商户在第 0.99 秒和第 1.01 秒各来五百次。固定秒窗会全放过，连续一秒却有一千次。若严格按过去一秒的记录核对，第二批应被挡住，代价是要维护更细的到达记录。</p>
+<details><summary>面试追问　统一计数服务不可达时，哪些请求值得继续放行，如何限制恢复之前可能多花的额度？</summary><p>我会先看超额的后果。会产生费用的写入，只能用事先从总额里划给本机的剩余额度，用完或过期就停。低成本查询可以另给一笔应急额度，各入口的上限加起来就是最多可能多放的量，断线期间不自动补充。演练时让同一商户轮换入口并重启一台，检查额度没有重新发一遍。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=throttle&amp;tier=1">入门</a><a href="system-design-lab.html?interview=throttle&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=throttle&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://www.envoyproxy.io/docs/envoy/latest/configuration/http/http_filters/local_rate_limit_filter">Envoy 本地令牌桶的作用范围</a><a href="https://blog.cloudflare.com/counting-things-a-lot-of-different-things/">Cloudflare 如何估算滚动时间段内的请求数</a></div></details></article><article class="sd-chapter" id="v1-5">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v1-5">卷一 · 05</a>
 <h3>一致性哈希</h3></div><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-partition"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
@@ -83,7 +109,15 @@
 <details><summary>谁来决定环迁移后的旧请求该写到哪台？</summary><p>分区表带版本，复制快照后追平增量，再切到新的写入任期。旧路由的请求需转发或被拒绝，复制完成前保留可回退的源数据。</p>
 <p><b>继续推演</b>　给路由表分配版本，复制新增分片接管的旧数据，再追上这段期间的变更。新旧客户端会短暂共存，旧节点要能转发或拒绝过期写入。</p>
 <p><b>自己验证</b>　固定一批键，边扩容边写入。在切换前后各暂停一个旧客户端，验证其迟到写入不会覆盖已经确认的新值。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-ring.html">一致性哈希</a><a href="design-lb.html">负载均衡</a><a href="design-mysql.html">MySQL</a></div></article><article class="sd-chapter" id="v1-6">
+<div class="sd-tags"><span>关联笔记</span><a href="design-ring.html">一致性哈希</a><a href="design-lb.html">负载均衡</a><a href="design-mysql.html">MySQL</a></div>
+<details class="sd-scene" id="scenario-partition">
+<summary>架构复盘 · 扩容时搬多少键</summary>
+<p><b>单链路遗漏了什么</b>　在原图中新增节点，可以数出多少商品换了归属、最忙的库接到多少查询。实际搬迁资料和切换新旧路由还要另行推演。</p>
+<p><b>多条业务流</b>　一致性哈希把键和机器映射到同一个环上，从键出发沿约定方向找到负责它的机器。让同一台机器占据多个位置，叫作虚拟节点。扩容时先算出该转交哪些区段，再把旧数据和复制期间的新改动送到新机器，核对追上后才切换请求。最后处理仍拿着旧路由表的客户端。</p>
+<p><b>一次故障推演</b>　商品 K7 从甲迁到乙。乙已复制第七版，旧客户端却又把第八版写到甲。此时直接切换会读回第七版。交接时短暂停止甲接受旧路由的写入，补齐并核对第八版再放开乙。这样会有短暂等待，但切换前后的最新值相同。</p>
+<details><summary>面试追问　若最热的商品始终只有一个键，怎样分担读取压力，又不让迁移中的两台机器都批准新写入？</summary><p>多划几个区段，仍然只有一台机器负责这个键。我会让允许稍旧的商品介绍从只读副本或缓存分流，改价只交给当前负责写入的机器。切换前先让旧机器停写，补齐最后几笔，再授权新机器。故意让一个旧客户端继续往原处写，确认它被拒绝或转交，新价格没有被旧值盖掉。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=partition&amp;tier=1">入门</a><a href="system-design-lab.html?interview=partition&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=partition&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://cassandra.apache.org/doc/latest/cassandra/architecture/dynamo.html">Cassandra 中的虚拟节点、复制和读写确认</a><a href="https://cassandra.apache.org/doc/latest/cassandra/managing/operating/topo_changes.html">Cassandra 增减节点与迁移数据</a></div></details></article><article class="sd-chapter" id="v1-6">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v1-6">卷一 · 06</a>
 <h3>键值存储</h3></div><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-kv"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
@@ -92,7 +126,15 @@
 <details><summary>旧副本恢复后，能否立刻参加强一致读取？</summary><p>先核对副本进度与确认条件。用版本信息和修复机制追平缺失写入，在可见性无法证明时限制它服务的读模式。</p>
 <p><b>继续推演</b>　先约定 get 和 put 的版本条件。按键选择副本集合，将操作持久化，明确读写的确认数和失败语义。恢复时对比不同副本的版本并修复分歧。</p>
 <p><b>自己验证</b>　让两个客户端在网络隔离期间更新同一条记录。说明该拒绝哪次写、何时返回冲突，删除后又怎样防止旧值复活。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-cassandra.html">Cassandra</a><a href="design-mongo.html">MongoDB</a><a href="design-dynamo.html">DynamoDB</a></div></article><article class="sd-chapter" id="v1-7">
+<div class="sd-tags"><span>关联笔记</span><a href="design-cassandra.html">Cassandra</a><a href="design-mongo.html">MongoDB</a><a href="design-dynamo.html">DynamoDB</a></div>
+<details class="sd-scene" id="scenario-kv">
+<summary>架构复盘 · 键值存储的写入确认</summary>
+<p><b>单链路遗漏了什么</b>　原图在三台机器上保存同一个键，测少一台时写入还能否得到多数确认。它不检查写完立刻能读到什么，也没有模拟并发改值。</p>
+<p><b>多条业务流</b>　同一份数据放在多台机器上，每份叫副本。以同一机房的 Cassandra 为例，写入会发给所有副本，等几份答复由调用者选择。读请求再按约定收集版本并选出结果，落后的副本要补齐。MongoDB 8.0 默认配置下，即使多数确认已返回，操作日志已落盘，部分副本仍可能还没把变更应用到记录。</p>
+<p><b>一次故障推演</b>　同一机房内，键 K7 的第八版在 Cassandra 中已获甲乙确认，丙只有第七版。只问丙会读到旧值，改问乙丙就能找到第八版。前提是副本固定、写入时间戳正常且没有并发改值。代价是三台里少两台就凑不齐两份答复。若要先读再扣，仍需单独保护这两步。</p>
+<details><summary>面试追问　写入刚获多数确认，客服却看到旧值。你会怎样查明写入日志、读取副本和缓存分别到了哪一步？</summary><p>我会给这次修改记下键、版本和确认时间，先绕过缓存查正式记录，再查客服实际读到的副本。以 MongoDB 8.0 为例，要把日志已保存的位置和变更已应用的位置分开看。若副本还没执行到这次修改，就等它追上。若副本已经是新版，就核对缓存版本和失效时间，清掉这一项后沿原路径再读。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=kv&amp;tier=1">入门</a><a href="system-design-lab.html?interview=kv&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=kv&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://cassandra.apache.org/doc/latest/cassandra/architecture/dynamo.html">Cassandra 中的虚拟节点、复制和读写确认</a><a href="https://www.mongodb.com/docs/manual/reference/write-concern/">MongoDB 多数确认和读取进度的关系</a><a href="https://cassandra.apache.org/doc/latest/cassandra/developing/cql/dml.html">Cassandra 何时需要条件写入</a></div></details></article><article class="sd-chapter" id="v1-7">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v1-7">卷一 · 07</a>
 <h3>分布式唯一 ID</h3></div><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-ids"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
@@ -101,7 +143,15 @@
 <details><summary>发号时间能直接用于结算顺序吗？</summary><p>不同机器有时钟偏差，申请编号也可能早于事务提交很久。以业务认可的提交序列定义先后，跨分区时另行规定顺序范围。</p>
 <p><b>继续推演</b>　把机器编号分配和高频本地发号拆开。租约过期、节点重新上线或时钟倒退时，要有停止发号的明确条件。还要约定同一次业务重试能否换号。</p>
 <p><b>自己验证</b>　同一机器号启动两个进程，并让一台机器的时钟回拨。检查是否出现重复值，再说明等待、拒绝或重新分配的代价。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-snowflake.html">Snowflake 发号器</a><a href="design-gateway.html">API 网关</a></div></article><article class="sd-chapter" id="v1-8">
+<div class="sd-tags"><span>关联笔记</span><a href="design-snowflake.html">Snowflake 发号器</a><a href="design-gateway.html">API 网关</a></div>
+<details class="sd-scene" id="scenario-ids">
+<summary>架构复盘 · 批量分配订单 ID</summary>
+<p><b>单链路遗漏了什么</b>　每次取 128 个编号，原图能测一台发号机下线后其余机器的序号容量。没有逐个核对编号，也没有模拟时钟倒退。</p>
+<p><b>多条业务流</b>　发号器可以把毫秒时间、机器编号和这一毫秒内的序号拼成一个数字。发号前先分配互不冲突的机器编号。若只允许某台机器在一段时间内使用它，这项授权叫租约。发号时还要记住上次时间，遇到时钟倒退或序号用尽就等待或拒绝，避免重新使用同一组数。</p>
+<p><b>一次故障推演</b>　甲机暂停后，乙机接手同一机房的七号发号权。甲机又醒来，若两台都用七号，在同一毫秒各从序号零开始，就会发出相同编号。复用七号前要隔离甲机，并越过它用过的时间范围。拿不准时暂缓发号，会牺牲一段可用时间。</p>
+<details><summary>面试追问　如果重启后本地时钟比上次发号早了几秒，你会保留哪些跨重启的证据，怎样决定何时恢复？</summary><p>我会保存机器编号、使用权限和已经分配的时间上界。每次先在可靠存储里登记一小段将要用的时间，登记成功才发其中的编号。重启时先确认旧进程无法再发号，再等时钟越过整段上界。若找不到记录就暂停复用该机器编号。测试时在刚发号后强制重启并拨慢时钟，合并两轮结果查重。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=ids&amp;tier=1">入门</a><a href="system-design-lab.html?interview=ids&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=ids&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://github.com/twitter-archive/snowflake/blob/snowflake-2010/src/main/scala/com/twitter/service/snowflake/IdWorker.scala">Twitter 早期 Snowflake 发号器源码</a><a href="https://etcd.io/docs/v3.6/learning/api/">etcd 租约到期与实例注册的生命周期</a></div></details></article><article class="sd-chapter" id="v1-8">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v1-8">卷一 · 08</a>
 <h3>短链接服务</h3></div><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-short"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
@@ -110,7 +160,15 @@
 <details><summary>怎样创建短码，才能让同一时间的两个申请不会相互覆盖？</summary><p>区分重试与独立请求。按创建操作号幂等，映射表用唯一约束或条件写入抢占短码。冲突换候选并限制重试，明确旧短码何时可以再用。</p>
 <p><b>继续推演</b>　创建时检查目标地址、过期规则与别名冲突，通过唯一约束保留映射。跳转时先读缓存，回源后回填。访问统计可单独异步汇总，避免拖慢跳转。</p>
 <p><b>自己验证</b>　两个用户同时抢同一别名。再修改目标并短暂断开失效通知，说明旧目标还能被访问多久，以及紧急下架如何生效。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-http.html">HTTP 请求</a><a href="design-gateway.html">API 网关</a><a href="design-mysql.html">MySQL</a><a href="design-redis.html">Redis</a><a href="design-snowflake.html">Snowflake 发号器</a></div></article><article class="sd-chapter" id="v1-9">
+<div class="sd-tags"><span>关联笔记</span><a href="design-http.html">HTTP 请求</a><a href="design-gateway.html">API 网关</a><a href="design-mysql.html">MySQL</a><a href="design-redis.html">Redis</a><a href="design-snowflake.html">Snowflake 发号器</a></div>
+<details class="sd-scene" id="scenario-short">
+<summary>架构复盘 · 短链跳转</summary>
+<p><b>单链路遗漏了什么</b>　原图从已经分配的短码开始，测查找和返回跳转地址的耗时。短码怎样生成、浏览器已保存的旧跳转怎样撤销，都还没有涉及。</p>
+<p><b>多条业务流</b>　创建短链时，服务选一个短码，要求数据库只在该码尚未使用时才写入目标。访问时按短码取出目标、状态和有效期，决定是否让浏览器跳转。管理端改址后要更新正式记录并清理服务端的旧副本。若浏览器仍可直接复用旧跳转，清理服务端还不够。</p>
+<p><b>一次故障推演</b>　小芸和小苏同时申请别名 summer，分别指向不同商店。两人先查都没找到，再直接写入会有一人拿到指错商店的链接。条件写入应只允许一人成功，另一人明确收到冲突。要先核对赢家的目标，再让输家换名重试。</p>
+<details><summary>面试追问　商家要求停用后一分钟内不再跳转，你会怎样设置各层缓存，并验证已经点过链接的用户看到什么？</summary><p>从停用提交算起，数据库变更传播、服务端缓存、边缘和浏览器合计不能超过一分钟。可撤销的链接我会用临时跳转，要求浏览器每次复核，各层沿用同一到期时刻，过期查不到就暂停跳转。拿停用前已访问的浏览器重试。过去已长期保存的永久跳转无法靠改服务器撤回，要单列例外。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=short&amp;tier=1">入门</a><a href="system-design-lab.html?interview=short&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=short&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_PutItem.html">DynamoDB 按条件创建记录，保护已有短码</a><a href="https://www.rfc-editor.org/rfc/rfc9111.html">HTTP 缓存何时复用响应和重新验证</a></div></details></article><article class="sd-chapter" id="v1-9">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v1-9">卷一 · 09</a>
 <h3>网页抓取调度</h3></div><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-crawler"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
@@ -119,7 +177,15 @@
 <details><summary>哪些 URL 能合并为同一抓取目标？</summary><p>先按来源协议决定参数、片段和版本的语义。保留原始地址和合并依据，对内容变化和重复内容分别设计检查。</p>
 <p><b>继续推演</b>　从获准同步的种子文档开始，规范化地址，按来源调度和限流。保存响应及解析版本，已见地址和相同内容分别去重，变化频繁的页面单独安排回访。</p>
 <p><b>自己验证</b>　在测试文档中安排循环链接、重定向和重复内容，再让一个来源持续变慢。检查队列是否有界、是否遵守抓取策略、其他来源能否继续。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-event.html">业务事件</a><a href="design-sqs.html">Amazon SQS</a><a href="design-worker.html">后台 Worker</a><a href="design-s3.html">Amazon S3</a></div></article><article class="sd-chapter" id="v1-10">
+<div class="sd-tags"><span>关联笔记</span><a href="design-event.html">业务事件</a><a href="design-sqs.html">Amazon SQS</a><a href="design-worker.html">后台 Worker</a><a href="design-s3.html">Amazon S3</a></div>
+<details class="sd-scene" id="scenario-crawler">
+<summary>架构复盘 · 公开文档抓取与归档</summary>
+<p><b>单链路遗漏了什么</b>　原有离线任务都已获准访问且只出现一次，能测出解析变慢后有多少网页等着归档。页面之间会不会反复互相引用，还没有验证。</p>
+<p><b>多条业务流</b>　在一组获准使用的离线页面中，调度器先核对每个来源的访问约定。首次查访问规则就遇到网络故障时，先暂停这个来源，让其他来源继续。解析程序保存页面、提取新链接，交回调度器。入队前按地址去重，避免来回访问同一页。保存后再比较正文，识别不同地址下的相同内容，同时保留各自的来源。</p>
+<p><b>一次故障推演</b>　页面甲指向乙，乙又指回甲，还指向内容和甲一样的丙。本轮应只处理三个获准地址，按正文可以只保留两份内容，但要能找到三个来源。若把地址永久记成已完成，下一轮就发现不了页面更新，所以还要记录复查时间。</p>
+<details><summary>面试追问　一个来源持续变慢，另一个来源刚发布了更新。怎样分配处理机会，并对无法确认访问许可的任务做决定？</summary><p>我会按来源分队列，限制每个来源同时占用的处理位置。慢来源先退回等待，其他来源轮流取任务，新发布的页面可以优先。首次获取访问规则就遇到网络故障时，暂停这个来源，等规则可核实再决定。用离线页面重现故障，检查新页能按时归档，许可未知的页面没有被读取。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=crawler&amp;tier=1">入门</a><a href="system-design-lab.html?interview=crawler&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=crawler&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://www.rfc-editor.org/rfc/rfc9309.html#section-2.3.1.4">RFC 9309 规定访问规则不可达时的处理</a><a href="https://nutch.apache.org/documentation/javadoc/api/org/apache/nutch/crawl/DeduplicationJob.html">Apache Nutch 如何识别内容重复的页面</a></div></details></article><article class="sd-chapter" id="v1-10">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v1-10">卷一 · 10</a>
 <h3>通知系统</h3></div><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-notify"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
@@ -128,7 +194,15 @@
 <details><summary>邮件已排队时用户退订了，是否还允许发送？</summary><p>把通知分成交易消息与可退订消息。入队保存偏好版本，实际投递前重新核验当前许可，渠道已接收的消息可能无法撤回。</p>
 <p><b>继续推演</b>　按用户偏好、时区和模板生成不同渠道的投递任务。每个渠道独立限速和重试，保存供应商回执，并区分受理、送达与用户已读。</p>
 <p><b>自己验证</b>　模拟供应商已收下消息但调用方超时。还原一次重投，说明重复通知怎样被发现、何时停止以及如何处理刚刚退订的用户。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-event.html">业务事件</a><a href="design-rabbit.html">RabbitMQ</a><a href="design-sqs.html">Amazon SQS</a><a href="design-worker.html">后台 Worker</a><a href="design-pubsub.html">Pub/Sub</a><a href="design-lambda.html">函数处理器</a></div></article><article class="sd-chapter" id="v1-11">
+<div class="sd-tags"><span>关联笔记</span><a href="design-event.html">业务事件</a><a href="design-rabbit.html">RabbitMQ</a><a href="design-sqs.html">Amazon SQS</a><a href="design-worker.html">后台 Worker</a><a href="design-pubsub.html">Pub/Sub</a><a href="design-lambda.html">函数处理器</a></div>
+<details class="sd-scene" id="scenario-notify">
+<summary>架构复盘 · 异步订单通知</summary>
+<p><b>单链路遗漏了什么</b>　从一次入队到一次后台推送，可以测出排队和处理时间。它没有区分邮件与手机等不同渠道，也不能证明用户看过消息。</p>
+<p><b>多条业务流</b>　订单服务先登记要通知谁、因为什么事，再按收件人和渠道拆成独立任务。发送前检查订阅意愿和通知期限。渠道接受后要记录它给出的编号，设备是否送达、用户是否打开则另找证据。某条路暂时失败时只安排那一份重试，避免已经成功的邮件跟着再发。</p>
+<p><b>一次故障推演</b>　订单 O6 的邮件已经送出，手机推送却超时。顾客随后退订了这类可选提醒。重试前应再查一次当前订阅，停止新的推送，邮件也不重发。第一次超时的推送仍可能已交给渠道，记录为结果未知比宣称从未送达更准确。</p>
+<details><summary>面试追问　若顾客半小时后才上线，怎样决定哪些旧通知值得补发，哪些该合并成订单的当前状态？</summary><p>先按订单核对最新状态、订阅意愿和通知的有效期。像已接单、已出库、已送达这串进度，只补一条当前状态。还需顾客处理且没过期的事项单独保留，已经处理或退订的提醒取消。让测试设备延迟上线，核对每条提醒的业务编号，已送达的订单不该再提示正在配送。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=notify&amp;tier=1">入门</a><a href="system-design-lab.html?interview=notify&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=notify&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://docs.aws.amazon.com/sns/latest/dg/sns-message-delivery-retries.html">Amazon SNS 的重试策略与失败通知</a><a href="https://www.rfc-editor.org/rfc/rfc8030.html#section-5.2">Web Push 对消息有效期与送达回执的规定</a></div></details></article><article class="sd-chapter" id="v1-11">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v1-11">卷一 · 11</a>
 <h3>信息流</h3></div><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-feed"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
@@ -137,7 +211,15 @@
 <details><summary>大账号一次发布触发几百万条写入，如何避免普通用户的消息也被拖慢？</summary><p>用普通账号写扩散、大账号读时合并的方式交换读写成本。隔离队列，按关注关系和游标合并并去重，检查首屏新鲜度。</p>
 <p><b>继续推演</b>　写入时先保存动态与可见范围。普通账号可提前分发候选，超大账号可在读取时合并。读取阶段去重、按权限过滤、排序，最后把稳定的分页位置返回客户端。</p>
 <p><b>自己验证</b>　在翻页期间插入热门动态，撤回一条旧内容，再取消一段关注关系。检查重复、漏读、撤回可见时间与访问权限。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-service.html">自定义服务</a><a href="design-vector.html">向量检索</a><a href="design-mysql.html">MySQL</a><a href="design-redis.html">Redis</a></div></article><article class="sd-chapter" id="v1-12">
+<div class="sd-tags"><span>关联笔记</span><a href="design-service.html">自定义服务</a><a href="design-vector.html">向量检索</a><a href="design-mysql.html">MySQL</a><a href="design-redis.html">Redis</a></div>
+<details class="sd-scene" id="scenario-feed">
+<summary>架构复盘 · 首页信息流</summary>
+<p><b>单链路遗漏了什么</b>　单链路先取出备好的候选帖子，再按读者偏好排序，能看到刷新首页要等多久。哪些帖子该入选、权限变化后怎样移除，都留在了图外。</p>
+<p><b>多条业务流</b>　普通作者发帖时，可以预先把帖子编号放进关注者的候选名单，让刷新更快。关注者很多的作者若每发一次都写大量名单，成本很高，可以改为读者刷新时再取其新帖。首页合并两路候选，按帖子编号去重，检查当前权限，再按读者偏好排序。</p>
+<p><b>一次故障推演</b>　小沈打开第一页后，作者删除了帖子 P8。第二页既从预先保存的名单拿到 P8，又在稍旧的热门列表见到它。两路合并后仍要按当前状态剔除 P8，并用其他合格内容补位。多一次检查会增加延迟，也可能需要再取一批候选。</p>
+<details><summary>面试追问　同一位作者拥有许多几乎不登录的粉丝，你会看哪些读写数据，决定哪些人的候选值得提前生成？</summary><p>我会看作者多久发一次帖，以及每位粉丝在帖子仍值得推荐时会刷新几次。对常刷新的读者，提前把帖子放进候选名单，长期不登录的人等打开首页再合并近期帖子，省掉没人读的写入。用同一段发帖和刷新记录回放，比较每次有效展示要写几份候选、首页等多久，再单独测久未登录的用户第一次打开要等多久。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=feed&amp;tier=1">入门</a><a href="system-design-lab.html?interview=feed&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=feed&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://jeffterrace.com/docs/feeding-frenzy-sigmod10-web.pdf">《Feeding Frenzy》如何按读写频率选择分发时机</a><a href="https://engineering.fb.com/2021/01/26/ml-applications/news-feed-ranking/">Meta 信息流如何选出候选帖子并排序</a></div></details></article><article class="sd-chapter" id="v1-12">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v1-12">卷一 · 12</a>
 <h3>聊天系统</h3></div><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-chat"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
@@ -146,7 +228,15 @@
 <details><summary>离线用户重连后如何发现群消息缺口？</summary><p>按会话分配可比较的序号，客户端保存最后连续收到的位置，重连后补查历史。推送和补查相遇时按消息身份去重。</p>
 <p><b>继续推演</b>　给消息分配客户端操作号和会话内顺序，持久化后再推送到在线设备。离线设备按连续确认位置补读。成员关系和多设备回执要允许独立变化。</p>
 <p><b>自己验证</b>　让手机漏掉一条消息后先收到下一条，电脑却已全部读完。重连并重复发送原消息，核查两端最终历史与回执。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-socket.html">WebSocket</a><a href="design-worker.html">后台 Worker</a><a href="design-mysql.html">MySQL</a><a href="design-pubsub.html">Pub/Sub</a><a href="design-cassandra.html">Cassandra</a></div></article><article class="sd-chapter" id="v1-13">
+<div class="sd-tags"><span>关联笔记</span><a href="design-socket.html">WebSocket</a><a href="design-worker.html">后台 Worker</a><a href="design-mysql.html">MySQL</a><a href="design-pubsub.html">Pub/Sub</a><a href="design-cassandra.html">Cassandra</a></div>
+<details class="sd-scene" id="scenario-chat">
+<summary>架构复盘 · 在线群聊</summary>
+<p><b>单链路遗漏了什么</b>　原图要求一条群消息写入历史库并完成三次在线转发。它没有记录每台设备收到哪里，也无法从转发次数推出谁已读。</p>
+<p><b>多条业务流</b>　用户发言后，服务先给消息分配群内位置并保留历史。频道服务找到成员当前连着的网关，也就是维持设备长连接的服务器，再由网关分别推送。手机和电脑各自记下上次连续收齐了哪些消息。断线重连后从该位置补取历史，与刚收到的在线消息按编号合并。</p>
+<p><b>一次故障推演</b>　小陈的电脑已读到第 83 条，手机却在第 81 条后断线，重连时先收到第 83 条。若沿用电脑进度，手机就会漏掉第 82 条。让手机从 81 之后补取，核对 82、83 各出现一次，代价是要为每台设备保留独立进度。</p>
+<details><summary>面试追问　设备离线期间被移出群，后来重新加入。你会怎样划定可补读的时间段，并验证不同设备的结果？</summary><p>先约定只允许读取本人在群期间的消息。服务端按群内事件顺序记录每次加入和移除的位置，补读时把设备请求的范围与这些允许区间取交集。手机和电脑各记进度，缓存也要按当前权限复核。让手机离线、电脑在线，在离群前后各发消息，检查两端都拿不到离群期间的正文。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=chat&amp;tier=1">入门</a><a href="system-design-lab.html?interview=chat&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=chat&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://slack.engineering/real-time-messaging/">Slack 在频道与连接服务器之间分发消息</a><a href="https://spec.matrix.org/latest/client-server-api/#get_matrixclientv3sync">Matrix 设备如何从上次进度继续同步</a></div></details></article><article class="sd-chapter" id="v1-13">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v1-13">卷一 · 13</a>
 <h3>搜索自动补全</h3></div><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-suggest"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
@@ -155,7 +245,15 @@
 <details><summary>删除一个违规热词，如何尽快从所有前缀结果消失？</summary><p>给词条和索引带版本，先在最终返回前应用高优先级屏蔽规则，再异步重建候选并清理各层缓存，核验最长残留时间。</p>
 <p><b>继续推演</b>　从经过筛选的输入日志更新词频，建立前缀候选与排序结果，按版本切换词典。热门短前缀适合预计算，长尾词可以动态查找。敏感内容需要独立的快速下架路径。</p>
 <p><b>自己验证</b>　使用同一组拼写、语言和短前缀样本，分别量首次响应、前几名的相关性、新词上线时间，以及被下架词最后一次出现的时刻。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-elastic.html">Elasticsearch</a><a href="design-redis.html">Redis</a><a href="design-gateway.html">API 网关</a></div></article><article class="sd-chapter" id="v1-14">
+<div class="sd-tags"><span>关联笔记</span><a href="design-elastic.html">Elasticsearch</a><a href="design-redis.html">Redis</a><a href="design-gateway.html">API 网关</a></div>
+<details class="sd-scene" id="scenario-suggest">
+<summary>架构复盘 · 搜索联想</summary>
+<p><b>单链路遗漏了什么</b>　输入前缀后，原图测的是复用缓存或查询现有索引要多久。新词何时能被找到、前几条建议是否有用，都要另外验证。</p>
+<p><b>多条业务流</b>　编辑和搜索日志提供候选词，先按语言整理并检查可见性，再建一份便于按开头几个字找词的索引。索引刷新后新词才能被搜到。查询时先取候选，再按热度和相关性排序。缓存要区分语言和词库版本，下线词也要在返回前按最新规则复核。</p>
+<p><b>一次故障推演</b>　用户先输入「北」，随即补成「北京」。后一批候选先返回，慢到的「北」却盖掉了结果。给输入变化编号，只展示当前编号的回复。再用标过相关词的样本数一数前五条有几条合用。丢弃旧回复能保住显示次序，但已发出的查询仍会占用资源。</p>
+<details><summary>面试追问　新店今天改了名字，搜索能找到它，联想却还是旧名。你会怎样分辨是索引、缓存还是返回次序的问题？</summary><p>我会固定输入前缀、语言和店铺编号，绕过缓存直接查联想索引。这里仍是旧名，就查改名事件有没有送到、索引有没有刷新。直接查到新名而正常请求仍旧，核对缓存键和版本。如果接口已经返回新名，就把前一次输入的响应故意延迟，看看页面是否让旧回复盖掉了新结果。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=suggest&amp;tier=1">入门</a><a href="system-design-lab.html?interview=suggest&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=suggest&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://www.elastic.co/docs/reference/elasticsearch/mapping-reference/search-as-you-type">Elasticsearch 怎样为输入前缀建立索引</a><a href="https://react.dev/reference/react/useEffect">React 示例中怎样忽略晚到的旧查询回复</a><a href="https://www.elastic.co/docs/reference/elasticsearch/rest-apis/search-rank-eval">Elasticsearch 如何用标注结果评估检索质量</a></div></details></article><article class="sd-chapter" id="v1-14">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v1-14">卷一 · 14</a>
 <h3>YouTube 型视频点播</h3></div><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-vod"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
@@ -164,9 +262,24 @@
 <details><summary>新上传的视频已经有播放清单，边缘节点还在返回旧内容怎么办？</summary><p>分片使用带版本的不可变地址，最后发布清单。分别设置清单和分片的缓存策略，保留旧分片直到旧清单不再有效。</p>
 <p><b>继续推演</b>　客户端分块上传，原片完整后触发多种清晰度转码。验证每种码率的分片和时间轴，版本化发布播放清单。播放端从边缘取分片，按可用带宽切换质量。</p>
 <p><b>自己验证</b>　让一档清晰度的中间分片迟到，再重放转码任务。检查清单是否引用缺失对象，统计首次播放耗时、卡顿和回退成功率。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-s3.html">Amazon S3</a><a href="design-minio.html">MinIO</a><a href="design-sqs.html">Amazon SQS</a><a href="design-worker.html">后台 Worker</a><a href="design-cdn.html">CDN</a></div><div class="sd-related"><b>配套 · 视频分片分发</b><span class="sd-actions">
+<div class="sd-tags"><span>关联笔记</span><a href="design-s3.html">Amazon S3</a><a href="design-minio.html">MinIO</a><a href="design-sqs.html">Amazon SQS</a><a href="design-worker.html">后台 Worker</a><a href="design-cdn.html">CDN</a></div>
+<details class="sd-scene" id="scenario-vod">
+<summary>架构复盘 · 视频上传与转码</summary>
+<p><b>单链路遗漏了什么</b>　单链路把一段原片保存后交给队列，测生成一种清晰度的分片要多久。它没有把多个片段拼成可播放的版本，也不负责播放器读取。</p>
+<p><b>多条业务流</b>　上传服务先把原片存好，编码程序再分别生成适合不同网速的清晰度。每档影片切成一段段可单独下载的文件，播放清单列出这些分片的地址和顺序。发布服务先确认清单里列出的分片都能取到，再把这一档交给播放器。最后由各地的分发节点承接观看流量。</p>
+<p><b>一次故障推演</b>　影片 V8 的标清版已备齐，高清版却少了第 42 片。若先公布两档完整清单，用户切到高清就可能中途卡住。可以先只发完整的标清版，补齐并实际读取第 42 片后再加高清。这样能早点开播，但首批观众画质较低。</p>
+<details><summary>面试追问　更新清单时有人还在使用旧版播放器。怎样选择新旧分片的保留期限，验证暂停后继续观看也能接上？</summary><p>我会先上传所有新版分片，逐一验证可用后再换清单。旧分片至少留到旧清单最后可能被取到的时刻，再加上允许的暂停时长和剩余播放时间。超期后要求重新取清单，按播放时间找回位置。拿旧播放器切换前暂停，分别在期限内外恢复，检查有没有缺片、跳帧或重复播放。若旧版不会刷新，只能延长保留或要求升级。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=vod&amp;tier=1">入门</a><a href="system-design-lab.html?interview=vod&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=vod&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://www.rfc-editor.org/rfc/rfc8216.html#section-6.2.1">HLS 对播放清单和分片可用性的要求</a><a href="https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/on-demand-streaming-video.html">AWS 按需视频从转码到分发的流程</a></div></details><div class="sd-related"><b>配套 · 视频分片分发</b><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-video"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
-<a href="system-design-lab.html?interview=video"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></article><article class="sd-chapter" id="v1-15">
+<a href="system-design-lab.html?interview=video"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><details class="sd-scene" id="scenario-video">
+<summary>架构复盘 · 视频分片分发</summary>
+<p><b>单链路遗漏了什么</b>　单链路按一个已编码分片估算传输和回源成本。它没有逐个检查缓存内容，也没有模拟播放器下载期间还剩多少画面可播。</p>
+<p><b>多条业务流</b>　播放器读清单后按顺序请求分片。靠近观众的边缘服务器把版本、清晰度和影响内容的音轨一起作为缓存键，用来判断能否复用同一份响应。只有追踪号不同的请求可以共享内容。边缘缺片时先问上层缓存，找不到才向保存原片段的源站取。命中也要把完整字节送到观众手里。</p>
+<p><b>一次故障推演</b>　假设播放器串行取片，每片能播四秒，下载却要五秒。即使附近服务器每次都有副本，播放期间每取一片仍会少一秒缓冲。换成每秒画面所需数据量更少的版本后，核对持续下载能赶上播放，再比较画质损失和卡顿次数。</p>
+<details><summary>面试追问　只有一座城市的观众频繁卡顿，源站却很空闲。你会在哪几段计时，怎样区分缺片和下载带宽不足？</summary><p>我会固定同一版本、清晰度和分片，在故障城市和正常城市分别记录发出请求、收到首字节和收完文件的时刻，再对照边缘命中、上层取片和源站记录。若同一片反复返回找不到文件，先查清单和发布。若每片都命中却下载得比播放慢，就在同一网络换低码率试播，看缓冲是否恢复。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=video&amp;tier=1">入门</a><a href="system-design-lab.html?interview=video&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=video&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/understanding-the-cache-key.html">CloudFront 哪些字段决定能否复用缓存</a><a href="https://developers.cloudflare.com/cache/how-to/tiered-cache/">Cloudflare 分层缓存如何减少回源</a><a href="https://www.rfc-editor.org/rfc/rfc8216.html#section-6.3.3">HLS 播放器如何选择分片和保持播放</a></div></details></article><article class="sd-chapter" id="v1-15">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v1-15">卷一 · 15</a>
 <h3>Google Drive 型文件同步</h3></div><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-drive"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
@@ -175,16 +288,32 @@
 <details><summary>共享文件被删除后，离线设备再次提交同一路径怎么办？</summary><p>记录文件身份与删除版本，旧设备的条件更新应失败。是否作为新文件恢复要由显式冲突规则决定，避免用路径复活旧对象。</p>
 <p><b>继续推演</b>　客户端记录稳定文件标识和基版本，上传变化的数据块，最后条件提交文件清单。其他设备通过变更日志和游标追上进度。共享权限、删除标记和垃圾回收另行维护。</p>
 <p><b>自己验证</b>　两台离线设备分别修改和删除同一文件。改变上线顺序，验证是否保留冲突版本、旧权限能否继续读，以及共享块何时可回收。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-s3.html">Amazon S3</a><a href="design-minio.html">MinIO</a><a href="design-postgres.html">PostgreSQL</a><a href="design-service.html">自定义服务</a><a href="design-sqlite.html">SQLite</a></div><div class="sd-related"><b>配套 · 图片上传与缩略图</b><span class="sd-actions">
+<div class="sd-tags"><span>关联笔记</span><a href="design-s3.html">Amazon S3</a><a href="design-minio.html">MinIO</a><a href="design-postgres.html">PostgreSQL</a><a href="design-service.html">自定义服务</a><a href="design-sqlite.html">SQLite</a></div>
+<details class="sd-scene" id="scenario-drive">
+<summary>架构复盘 · 多端文件同步</summary>
+<p><b>单链路遗漏了什么</b>　原图先写一个变更块，再把新版本登记进目录，测存储变慢时的发布延迟。它不处理两台设备离线编辑或一边删除一边上传。</p>
+<p><b>多条业务流</b>　客户端只上传有变化的数据块，目录里的一份清单记录哪些块组成这个版本。发布清单时要再次核对起初读到的版本仍然有效。其他设备收到变化提示后，从上次同步位置开始取变更。这个位置叫游标，若已过期就重新比对目录，同时保留本机还没上传的修改。</p>
+<p><b>一次故障推演</b>　电脑离线编辑了第七版文档，手机随后删除它，电脑重连时已传完新数据块。若直接发布新清单，文件会被意外恢复。检查旧版本已失效后应拒绝覆盖，让作者另存冲突副本。要保留双方的结果，就得暂时多存一些数据。</p>
+<details><summary>面试追问　一台设备重装后丢失同步进度，本地却还有未上传的草稿。怎样重新建立目录，又避免把草稿当成垃圾删除？</summary><p>先把本机未确认上传的文件单独保留，暂停自动删除。重新取一份云端目录和对应的同步起点，再补齐下载目录期间发生的变化。按文件身份和版本比对，能证明未改动的文件才直接替换，两边都改过或来源不明的草稿另存一份。恢复后核对草稿内容，再跑一轮同步检查不会重复上传。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=drive&amp;tier=1">入门</a><a href="system-design-lab.html?interview=drive&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=drive&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.1">HTTP 条件更新如何防止覆盖新版本</a><a href="https://developers.dropbox.com/detecting-changes-guide">Dropbox 用游标追踪文件变化与重建同步</a><a href="https://developers.google.com/workspace/drive/api/guides/manage-changes">Google Drive 变更记录与增量同步</a></div></details><div class="sd-related"><b>配套 · 图片上传与缩略图</b><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-image"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
-<a href="system-design-lab.html?interview=image"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></article><article class="sd-chapter" id="v1-16">
+<a href="system-design-lab.html?interview=image"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><details class="sd-scene" id="scenario-image">
+<summary>架构复盘 · 图片上传与缩略图</summary>
+<p><b>单链路遗漏了什么</b>　单链路先保存原图，再把任务送入队列，另测缩略图生成和保存。它没有模拟同名图片反复上传，或旧任务晚于新任务完成。</p>
+<p><b>多条业务流</b>　上传接口保存原图和版本，后台任务按这一版读取，生成的缩略图放到独立位置，避免写入结果又触发同一任务。展示前再核对当前原图版本。以 S3 为例，变更事件里的顺序标记能比较同一个对象名下的先后，不能拿来给所有图片排出统一顺序。</p>
+<p><b>一次故障推演</b>　用户先上传蓝色头像 A，再换成红色 B。B 的缩略图先完成，A 后来才写好。让两个结果各自带版本，只允许当前版本更新展示地址，最后应看到红色。旧图暂留便于核对重试，但还要安排清理不再使用的版本。</p>
+<details><summary>面试追问　原图已经保存，程序却在提交缩略图任务前停止。你会凭什么找出漏掉的图片，怎样补做又避免反复生成？</summary><p>我会把原图编号、版本和缩略图规格组成任务编号，定期对照原图清单与已生成的结果。先找出缺图的版本，确认没人处理或旧任务已超时再补发。重复收到任务时先核对目标文件，已有合格结果就直接确认。测试时在保存原图后和写完缩略图后各停一次，恢复后核对同一版本只发布一份结果，旧版不覆盖新版。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=image&amp;tier=1">入门</a><a href="system-design-lab.html?interview=image&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=image&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/notification-content-structure.html">Amazon S3 同一对象的事件次序</a><a href="https://docs.aws.amazon.com/lambda/latest/dg/with-s3.html">AWS Lambda 用上传事件触发处理时如何避免循环</a></div></details></article><article class="sd-chapter" id="v1-16">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v1-16">卷一 · 16</a>
 <h3>继续学习与复盘</h3></div><div class="sd-actions"><a href="system-design-research.html#cases">回到 40 篇工程案例 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div></div>
 <p>选一个失败假设，找相近的公开工程案例，再用单变量试验检验它。对照组件笔记，记下模型遗漏的行为。</p>
 <details><summary>怎样确认今天学到的结论能迁移到自己的系统？</summary><p>明确一个可被推翻的假设，列出观测量和失败样本。更换真实负载、硬件或版本后重新验证，记录适用范围。</p>
 <p><b>继续推演</b>　同一个问题找一份官方接口说明、一篇工程复盘和一个候选人的经验。把可复现事实、环境假设和个人建议分开记，再选一个变量回到画布。</p>
 <p><b>自己验证</b>　写下一个原本相信的结论，再找能让它不成立的工作负载。说明它仍适用的范围和还缺的生产证据。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-worker.html">后台 Worker</a><a href="design-kafka.html">Kafka</a><a href="design-click.html">ClickHouse</a></div></article></section><section class="sd-section" id="vol2">
+<div class="sd-tags"><span>关联笔记</span><a href="design-worker.html">后台 Worker</a><a href="design-kafka.html">Kafka</a><a href="design-click.html">ClickHouse</a></div>
+</article></section><section class="sd-section" id="vol2">
 <div class="sd-chapter-row"><h2>卷二 · 数据、位置与交易系统</h2><a href="system-design-lab.html?interview=library&amp;volume=2">按卷练习 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></a></div>
 <article class="sd-chapter" id="v2-1">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v2-1">卷二 · 01</a>
@@ -195,7 +324,15 @@
 <details><summary>门店落在格子边界，为什么只查当前格会漏结果？</summary><p>搜索圆可能跨越多个格子。先求覆盖集合，按门店身份去重，最后用实际距离排除格子四角的误报。</p>
 <p><b>继续推演</b>　维护门店坐标、营业状态和可检索版本。先用空间索引筛选，再严格核验半径、可见范围和营业条件。按稳定规则排序，跨网格要处理去重和边界补取。</p>
 <p><b>自己验证</b>　让网格里最热门的十家都在圆外，第十一家在圆内。再让一家刚刚停业，检查结果是否漏选或继续推荐关门的店。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-postgis.html">PostGIS</a><a href="design-postgres.html">PostgreSQL</a><a href="design-elastic.html">Elasticsearch</a></div></article><article class="sd-chapter" id="v2-2">
+<div class="sd-tags"><span>关联笔记</span><a href="design-postgis.html">PostGIS</a><a href="design-postgres.html">PostgreSQL</a><a href="design-elastic.html">Elasticsearch</a></div>
+<details class="sd-scene" id="scenario-places">
+<summary>架构复盘 · 附近的营业门店</summary>
+<p><b>单链路遗漏了什么</b>　原图把半径固定为一公里，测门店变密后逐家验距的开销。它不判断一家店是否还营业，也不验证推荐名单有没有漏店。</p>
+<p><b>多条业务流</b>　店主改地址时，系统要同步更新门店资料和空间索引，后者按位置组织数据，让查询可以跳过远处的店。顾客打开地图，先按包住搜索圆的方框找候选，再核对实际距离、营业时间和配送范围。跨格子出现两次的店只留一份，最后按距离和门店编号排出前十。</p>
+<p><b>一次故障推演</b>　假设方框内最热门的十家都在圆外，第十一家才在圆内。若先取热门前十再验距，页面会显示附近没有店。应先筛出合格门店再取名次，核对第十一家确实出现。代价是市中心可能要多查几批。</p>
+<details><summary>面试追问　用户翻到第二页时有门店刚刚停业，你会怎么补位，又怎样避免同一家店反复出现？</summary><p>我会固定这轮搜索的中心和排序，用距离加唯一门店编号决定先后，把上一页查到的位置带回来。下一页继续向后找，逐家核对当前营业状态，碰到停业门店就跳过并再补一家。若店址会变，保留已展示的门店编号并跳过重复项。测试时让同距离的两家店恰好跨页，再关闭一家，检查没有重复或漏掉另一家。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=places&amp;tier=1">入门</a><a href="system-design-lab.html?interview=places&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=places&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://postgis.net/docs/ST_DWithin.html">PostGIS 如何按距离筛选地点</a><a href="https://postgis.net/workshops/postgis-intro/indexing.html">PostGIS 空间索引的粗筛与精查</a></div></details></article><article class="sd-chapter" id="v2-2">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v2-2">卷二 · 02</a>
 <h3>附近好友</h3></div><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-nearby"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
@@ -204,7 +341,15 @@
 <details><summary>还未送达的位置更新遇到好友关系解除，哪一步需要重新检查？</summary><p>发送前核对访问者、对象和授权版本，并失效旧订阅。缓存候选与最终可见集合分开，撤销延迟应可观测。</p>
 <p><b>继续推演</b>　位置写入带设备代次、采样时间和版本，只保留可用的新位置。按好友关系、授权与有效期筛选接收者，通过在线通道发增量，重连后先取快照。</p>
 <p><b>自己验证</b>　旧设备恢复网络并补传昨天的位置，同时用户取消了共享。检查旧数据不会覆盖新坐标，撤权后也不会继续出现在推送或缓存中。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-socket.html">WebSocket</a><a href="design-postgis.html">PostGIS</a><a href="design-service.html">自定义服务</a></div></article><article class="sd-chapter" id="v2-3">
+<div class="sd-tags"><span>关联笔记</span><a href="design-socket.html">WebSocket</a><a href="design-postgis.html">PostGIS</a><a href="design-service.html">自定义服务</a></div>
+<details class="sd-scene" id="scenario-nearby">
+<summary>架构复盘 · 附近好友的位置更新</summary>
+<p><b>单链路遗漏了什么</b>　单链路让位置更新经过长连接、附近检索和可见性检查，测一个入口停机后的承载量。它没有保存真实坐标或好友授权。</p>
+<p><b>多条业务流</b>　手机上报时，先核对当前是哪台设备在分享，再按采样时刻和更新序号保留新坐标。位置服务用这些坐标找附近的人，推送服务只把仍在有效期内的位置发给有权查看的好友。授权变化要通知负责推送的机器。设备重连时先取一份当前可见名单，再接收后续变化。</p>
+<p><b>一次故障推演</b>　小林的新位置已排队发给小唐，随后小林关闭共享，旧手机又补传昨天的坐标。检查新坐标没有被覆盖，发送前发现授权已撤回就丢弃待发消息。多一次复核会增加等待，也无法收回小唐已经看到的内容。</p>
+<details><summary>面试追问　两地之间暂时断网，推送端无法判断分享是否已撤回。你会让谁继续看见什么，多久后停止展示？</summary><p>我会先停止向无法核实权限的好友发送新坐标。若要求撤权立即生效，应用无法在线核准时连旧位置也要隐藏。若产品允许短暂延迟，只展示上次获准的坐标，到授权或位置较早的到期时刻就隐藏，断网不能续期。测试时断开两地连接再撤权，恢复后先同步权限，检查排队的旧坐标没有补发。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=nearby&amp;tier=1">入门</a><a href="system-design-lab.html?interview=nearby&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=nearby&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://firebase.google.com/docs/firestore/solutions/geoqueries">Firebase 地理范围查询与距离复核</a><a href="https://firebase.google.com/docs/database/web/offline-capabilities">Firebase 断线任务与权限复核</a><a href="https://firebase.google.com/docs/database/security/rules-conditions">Firebase 如何按身份与当前数据决定访问权</a></div></details></article><article class="sd-chapter" id="v2-3">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v2-3">卷二 · 03</a>
 <h3>Google Maps 型导航</h3></div><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-maps"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
@@ -213,7 +358,15 @@
 <details><summary>司机走错路时，是否需要每次定位都重新算全程？</summary><p>先将定位匹配到道路，比较偏离程度与连续观测。触发重算时保留路网版本、行驶方向和交通条件，并为频繁重算限流。</p>
 <p><b>继续推演</b>　把地址定位、地图展示、道路图更新和路线服务分开。导航先匹配道路，批量派单可以先取时间矩阵再算具体路线。保留图版本与交通权重的时间点，途中偏航再重算。</p>
 <p><b>自己验证</b>　把起终点对调，再封闭一条单行路。核对不可达结果和缓存版本，分别记录请求耗时与预测到达误差。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-osrm.html">OSRM 路由引擎</a><a href="design-postgis.html">PostGIS</a><a href="design-gateway.html">API 网关</a></div></article><article class="sd-chapter" id="v2-4">
+<div class="sd-tags"><span>关联笔记</span><a href="design-osrm.html">OSRM 路由引擎</a><a href="design-postgis.html">PostGIS</a><a href="design-gateway.html">API 网关</a></div>
+<details class="sd-scene" id="scenario-maps">
+<summary>架构复盘 · 导航与到达时间矩阵</summary>
+<p><b>单链路遗漏了什么</b>　原图放大司机和目的地的数量，测返回每对地点行车时间的成本。它没有替司机分配订单，也没有推演封路后的导航。</p>
+<p><b>多条业务流</b>　地图服务把道路、行驶方向和通行时间整理成带版本的路网。派单时先把定位点匹配到可通行的道路，再生成时间矩阵，每行是一位司机，每列是一个上车点，不可达的组合要排除。派单程序选好配对后才取逐段路线。途中若持续偏航或道路关闭，再按新位置和可用路网重算。</p>
+<p><b>一次故障推演</b>　假设甲到东、西两处分别要 60、65 秒，乙要 70、260 秒。若甲先去较近的东边，乙就只能去西边，两人共跑 320 秒。若目标是让总耗时最短，让甲去西、乙去东只需 135 秒。代价是甲要多走 5 秒，还得在下发前检查两段路仍可通行。</p>
+<details><summary>面试追问　派单算完到司机接单之间，一条单行路关闭了。如何定位受影响的配对，同时避免全城一起重算？</summary><p>我会在选定路线后记下经过的路段、行驶方向和路网版本，再按路段反查尚未接单的配对。封路时先标记这些配对，接单前用新路网重算，仍不可达就重新派单。若只保存了耗时矩阵，就不能从数字反推经过哪条路。测试时只封一个方向，检查无法到达的订单被改派，其他区域的计算量没有突然上升。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=maps&amp;tier=1">入门</a><a href="system-design-lab.html?interview=maps&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=maps&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://project-osrm.org/docs/v5.24.0/api/#table-service">OSRM 5.24 路网时间矩阵与逐条路线</a><a href="https://developers.google.com/optimization/assignment/assignment_example">Google OR-Tools 如何按总代价分配任务</a></div></details></article><article class="sd-chapter" id="v2-4">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v2-4">卷二 · 04</a>
 <h3>分布式消息队列</h3></div><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-mq"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
@@ -222,16 +375,32 @@
 <details><summary>队列磁盘接近写满，先丢什么？</summary><p>先区分必须持久化的任务与可重建的派生数据。设置高水位背压、生产配额和保留策略，不能把未落盘写入误报为已持久受理。</p>
 <p><b>继续推演</b>　把生产者确认、日志复制、消费者分配和消费进度分开。定义顺序范围、保留期限以及积压上限。代理恢复后先确定可读位置，消费者再从持久进度续读。</p>
 <p><b>自己验证</b>　在外部写入之后、提交消费位置之前停止消费者，随后回放。检查已确认的数据能否读回，重复交付是否会造成第二次业务效果。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-kafka.html">Kafka</a><a href="design-rabbit.html">RabbitMQ</a><a href="design-sqs.html">Amazon SQS</a><a href="design-pubsub.html">Pub/Sub</a><a href="design-worker.html">后台 Worker</a></div></article><article class="sd-chapter" id="v2-5">
+<div class="sd-tags"><span>关联笔记</span><a href="design-kafka.html">Kafka</a><a href="design-rabbit.html">RabbitMQ</a><a href="design-sqs.html">Amazon SQS</a><a href="design-pubsub.html">Pub/Sub</a><a href="design-worker.html">后台 Worker</a></div>
+<details class="sd-scene" id="scenario-mq">
+<summary>架构复盘 · 分布式队列的确认</summary>
+<p><b>单链路遗漏了什么</b>　三台消息服务器中有一台离线后，原图能看出多少任务仍能入队并完成。它不演练重启后从哪里继续，也无法证明外部操作只生效一次。</p>
+<p><b>多条业务流</b>　生产者提交消息后，要核对它能否送到目标队列，以及保存消息的服务器按什么条件答复。后台程序取出消息，办完业务再登记进度。RabbitMQ 可逐条确认已投递的任务，Kafka 把一类消息分成几份可独立读取的日志，叫分区。一组读取程序分别记下每个分区重启时从哪里继续。两种进度都要和外部业务结果对得上。</p>
+<p><b>一次故障推演</b>　任务 M7 要给用户增加五个积分。数据库已经加完，程序却在确认前退出。恢复后又读到 M7，应查到处理记录，总积分仍只增加五个。要做到这一点，任务编号和积分改动得一同提交，还要为可重放的历史保留记录。</p>
+<details><summary>面试追问　两份任务的外部写入一快一慢，你怎样决定哪份可以先确认，重启后又从哪里接着读？</summary><p>先确认两份任务能否独立完成。若可以，RabbitMQ 用逐条手动确认，只确认已写成功的那份。Kafka 同一分区若前一条还没写完，提交的恢复位置就不能跨过它，后一条即使完成也可能重读。把任务编号和外部写入一起保存，在快任务完成后停机，重启时核对慢任务没丢、快任务没重复生效。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=mq&amp;tier=1">入门</a><a href="system-design-lab.html?interview=mq&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=mq&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://kafka.apache.org/42/javadoc/org/apache/kafka/clients/consumer/KafkaConsumer.html">Kafka 4.2 消费位置与故障恢复</a><a href="https://www.rabbitmq.com/docs/4.2/confirms">RabbitMQ 4.2 发布与消费确认</a><a href="https://www.postgresql.org/docs/current/tutorial-transactions.html">PostgreSQL 事务如何整体提交或回滚</a></div></details></article><article class="sd-chapter" id="v2-5">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v2-5">卷二 · 05</a>
 <h3>指标监控与告警</h3></div><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-metrics"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
 <a href="system-design-lab.html?interview=metrics"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div>
-<p>在同一规格主机上把标签组合放大十倍，寻找最先用完的资源。讨论缺测和误报。</p>
+<p>一条异常样本多久会到达值班人？让采集、仪表盘、规则评估与通知同时运行，比较标签基数、历史归档和告警分组的代价。</p>
 <details><summary>同一个机房停电会触发几百条告警，怎样减轻值班负担？</summary><p>按共同故障域分组，抑制已知根因触发的从属通知。保留原始证据并给抑制规则设置解除条件，另设独立探针。</p>
 <p><b>继续推演</b>　通过服务发现获得目标，抓取指标并写入时间序列。周期评估规则，按服务和故障范围归并通知。把查询负载和监控自身的外部探测也纳入容量规划。</p>
-<p><b>自己验证</b>　先让目标出现故障，再让它从发现列表消失。两次都检查值班渠道收到什么，测量从故障开始到可操作通知的真实延迟。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-prometheus.html">Prometheus</a><a href="design-event.html">业务事件</a><a href="design-iot.html">IoT 传感器</a><a href="design-service.html">自定义服务</a></div></article><article class="sd-chapter" id="v2-6">
+<p><b>自己验证</b>　记录异常发生、第一批异常样本落库、规则生效和渠道收到通知的时间。改成逐目标发送，再核对通知数量。最后说明目标消失会怎样影响判断。</p></details>
+<div class="sd-tags"><span>关联笔记</span><a href="design-prometheus.html">Prometheus</a><a href="design-kafka.html">Kafka</a><a href="design-flink.html">Apache Flink</a><a href="design-redis.html">Redis</a><a href="design-s3.html">Amazon S3</a><a href="design-service.html">自定义服务</a></div>
+<details class="sd-scene" id="scenario-metrics">
+<summary>架构复盘 · 服务监控与告警</summary>
+<p><b>单链路遗漏了什么</b>　原图让每批指标触发一次规则评估，测标签组合增多后的内存和磁盘压力。它没有走完从首次异常到值班人员收到通知的过程。</p>
+<p><b>多条业务流</b>　监控服务定时向目标抓取指标。每个指标名和一组标签对应一条随时间变化的记录。另一个定时任务检查这些记录，对于要求持续异常的规则，首次满足时先等待，持续达到约定时长才触发告警。通知服务再按机房或服务合并相关告警，送给对应的值班人员。每一段等待都会影响发现故障的时间。</p>
+<p><b>一次故障推演</b>　主机 A 刚报高温，还没到告警触发时间，就从采集名单消失。此后没有温度值，不能把空白当成降温。应对照预期在线的主机清单，核对缺测时长，单独报告失联。等待越短越快发现故障，短暂重启也更容易打扰值班。</p>
+<details><summary>面试追问　同一机房的上百台主机同时失联，你会怎样合并通知，又保留哪些证据判断恢复是否完整？</summary><p>我会按机房和故障类型合并通知，先报受影响的服务和主机数。只有独立探测也证实机房故障时，才暂缓逐台重复提醒，单机记录仍然保留。恢复时对照故障前应在线的主机清单，逐台检查有没有新的正常样本和成功的业务探测。故意让一台继续失联，检查整组通知没有过早解除。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=metrics&amp;tier=1">入门</a><a href="system-design-lab.html?interview=metrics&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=metrics&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/">Prometheus 告警条件和持续时间</a><a href="https://prometheus.io/docs/alerting/latest/alertmanager/">Alertmanager 的分组与抑制</a><a href="https://prometheus.io/docs/prometheus/latest/querying/functions/#absent_over_time">Prometheus 如何识别一段时间内没有样本</a></div></details></article><article class="sd-chapter" id="v2-6">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v2-6">卷二 · 06</a>
 <h3>广告点击聚合</h3></div><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-aggregate"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
@@ -240,9 +409,24 @@
 <details><summary>如何知道去重状态什么时候能删？</summary><p>先定义允许的迟到范围和最大重放历史，按事件身份保留覆盖该范围的去重信息。更晚的修正交给独立核账流程。</p>
 <p><b>继续推演</b>　保留原始事件与稳定标识，按发生时间和广告维度归桶。先局部聚合再合并热点，迟到或无效点击走修正路径。对外区分实时暂估和已结算快照。</p>
 <p><b>自己验证</b>　同一点击在两个窗口边界被投递两次，另一条晚到。逐个对照事件身份、窗口归属和修正版本，确认重放报表不会重复计费。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-flink.html">Apache Flink</a><a href="design-spark.html">Spark Structured Streaming</a><a href="design-kafka.html">Kafka</a><a href="design-rabbit.html">RabbitMQ</a><a href="design-click.html">ClickHouse</a></div><div class="sd-related"><b>配套 · 广告点击归档</b><span class="sd-actions">
+<div class="sd-tags"><span>关联笔记</span><a href="design-flink.html">Apache Flink</a><a href="design-spark.html">Spark Structured Streaming</a><a href="design-kafka.html">Kafka</a><a href="design-rabbit.html">RabbitMQ</a><a href="design-click.html">ClickHouse</a></div>
+<details class="sd-scene" id="scenario-aggregate">
+<summary>架构复盘 · 按窗口汇总广告点击</summary>
+<p><b>单链路遗漏了什么</b>　单链路按处理时间每 100 毫秒汇总一次，核对唯一点击是否随窗口落库。它不验证真实重复事件，也不决定迟到点击属于哪期。</p>
+<p><b>多条业务流</b>　采集端先留下原始点击，来源和事件编号合在一起识别同一次点击。统计程序按广告位和点击发生时段分组，每段叫一个窗口。它依据各路输入报告的时间进度先出暂定总数，允许修订期间再写新版本。结算端只认约定的版本，超过期限的明细另留给核账。</p>
+<p><b>一次故障推演</b>　某时段已经报出十次点击。断网手机随后补传三条，其中一条与已记录的点击同号同来源，另两条确实发生在这段时间内。允许修订时总数应从十变成十二，两版相加会错成二十二。保留去重记录和旧窗口都要占空间。</p>
+<details><summary>面试追问　广告主在结算后才提交一批离线点击，你会怎样核对身份、修正应付金额，并保留原账的依据？</summary><p>先核对广告主、来源和事件编号，把补交明细与原始点击逐条比对，确认发生时间、是否重复以及合同是否允许补计。保留原结算快照，按原计价规则重算受影响时段，只把新旧应付金额的差额记成一笔关联调整。重复导入同一批，调整总额应保持不变，且每笔差额都能追到原始点击。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=aggregate&amp;tier=1">入门</a><a href="system-design-lab.html?interview=aggregate&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=aggregate&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/datastream/operators/windows/">Flink 事件时间窗口与迟到更新</a><a href="https://nightlies.apache.org/flink/flink-docs-stable/docs/learn-flink/fault_tolerance/">Flink 如何恢复计算和外部写入</a><a href="https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md">CloudEvents 1.0.2 如何标识同一次事件</a></div></details><div class="sd-related"><b>配套 · 广告点击归档</b><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-clicks"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
-<a href="system-design-lab.html?interview=clicks"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></article><article class="sd-chapter" id="v2-7">
+<a href="system-design-lab.html?interview=clicks"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><details class="sd-scene" id="scenario-clicks">
+<summary>架构复盘 · 广告点击归档</summary>
+<p><b>单链路遗漏了什么</b>　单链路让每条点击都经过流处理并写入明细库，测入队到归档的延迟。它没有核对重放前后的事件身份，也不生成窗口总数。</p>
+<p><b>多条业务流</b>　入口把原始点击保存到可重读的队列，后台按来源和事件编号记录每条明细。同一次点击可能被投递多次，投递记录能帮助查重试，唯一点击清单则说明哪些业务事件已经归档。等一批明细可靠保存后再登记读取进度，需要小时报表时再从这些明细统计。</p>
+<p><b>一次故障推演</b>　同一来源发出 A、B、C 三次点击，归档批次里却是 A、A、C。只比行数会以为已经齐了。对照事件编号可发现 B 缺失，补读后应有三条不同的点击，同时留着 A 重投的证据。保存两类记录会增加空间和核账工作。</p>
+<details><summary>面试追问　生产端只提供每小时总数，怎样补充能定位漏行的证据，并让补读期间的新点击继续进入归档？</summary><p>只有总数，无法知道漏了哪一条。我会让生产端另存每批的来源、事件编号清单和能重新读取原文的位置，归档端按清单找缺项。补读使用单独的进度和受限的处理额度，新点击继续照常归档。让同一批里既有重复又有缺失，核对补完后编号集合一致，实时队列也没有持续增长。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=clicks&amp;tier=1">入门</a><a href="system-design-lab.html?interview=clicks&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=clicks&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md">CloudEvents 1.0.2 如何标识同一次事件</a><a href="https://engineering.atspotify.com/2016/03/spotifys-event-delivery-the-road-to-the-cloud-part-ii">Spotify 如何跟踪事件从发送到归档的完整性</a></div></details></article><article class="sd-chapter" id="v2-7">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v2-7">卷二 · 07</a>
 <h3>酒店预订</h3></div><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-hotel"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
@@ -251,7 +435,15 @@
 <details><summary>预订覆盖三晚，第二晚库存为零怎么办？</summary><p>将日期按一致顺序加锁或做条件更新，一次事务中检查全部日期并整体提交或回滚。不能只靠每天各自的成功回应。</p>
 <p><b>继续推演</b>　搜索可以读取近似可售量，真正预订要在同一业务操作下校验全部入住日期。为临时保留设置期限，再接支付与确认，给迟到回调和取消定义补偿。</p>
 <p><b>自己验证</b>　两个用户同时订最后一间房，同时制造一次支付成功但回执丢失。核对已售量、有效保留和可售量，并确认重复回调不会生成第二张订单。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-mysql.html">MySQL</a><a href="design-postgres.html">PostgreSQL</a><a href="design-service.html">自定义服务</a></div></article><article class="sd-chapter" id="v2-8">
+<div class="sd-tags"><span>关联笔记</span><a href="design-mysql.html">MySQL</a><a href="design-postgres.html">PostgreSQL</a><a href="design-service.html">自定义服务</a></div>
+<details class="sd-scene" id="scenario-hotel">
+<summary>架构复盘 · 抢订最后一间客房</summary>
+<p><b>单链路遗漏了什么</b>　让更多请求抢同一房型，原图能显示库存写入排队多久。一次提交耗时说明不了连住几晚是否都有房，也处理不了迟到的付款。</p>
+<p><b>多条业务流</b>　搜索页可以展示稍早的可售数。真正预订时，把入住到离店前一晚的库存按日期依次核对，全部有房才一起扣减并登记限时保留。只在付款已核实且保留仍有效时才确认订单。分配具体房号时，还要检查同一间房的两段入住时间有没有重叠。</p>
+<p><b>一次故障推演</b>　小周订周五和周六两晚，暂时保留了最后一间。保留到期后房间已转给小陈，小周的付款成功通知才到。两晚都只能保留小陈的有效预订。查实小周已付款后，按原交易退款。及时释放库存的代价是要处理迟到的付款。</p>
+<details><summary>面试追问　如果客人要求两晚都住同一个房间，每天都有一间可售还缺什么证据，何时该确定房号？</summary><p>第一晚只剩东侧那间，第二晚只剩西侧那间，按天都有库存也得换房。我会先找出整个入住区间都空闲的房号，在承诺不换房前保留其中一个，限制同一房号不能有重叠的有效预订。客人可以到入住时才知道具体房号。测试时让两人同时订唯一合格的房间，核对最多只有一份有效保留。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=hotel&amp;tier=1">入门</a><a href="system-design-lab.html?interview=hotel&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=hotel&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://www.postgresql.org/docs/current/tutorial-transactions.html">PostgreSQL 事务如何整体提交或回滚</a><a href="https://docs.stripe.com/refunds">Stripe 退款状态和失败处理</a><a href="https://www.postgresql.org/docs/current/rangetypes.html#RANGETYPES-CONSTRAINT">PostgreSQL 用排斥约束限制同一房间的重叠预订</a></div></details></article><article class="sd-chapter" id="v2-8">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v2-8">卷二 · 08</a>
 <h3>分布式邮件服务</h3></div><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-mail"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
@@ -260,7 +452,15 @@
 <details><summary>收件方暂时拒收时，如何避免影响发往其他域的邮件？</summary><p>按域分队列、限制并发并做有上限的退避。对永久错误记录退信，恢复时逐步放量，并观察最老未送达邮件。</p>
 <p><b>继续推演</b>　分别设计出站发信、域间转交与收件箱。业务接收任务后按域排队、重试并处理退信。入站路径做路由与过滤，保存正文、附件和邮箱元数据，再更新检索与未读状态。</p>
 <p><b>自己验证</b>　域间转交在正文末尾断线，再重复提交同一封信。核对收件人级状态和重复风险，并检查附件已持久化后才对收件箱可见。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-smtp.html">SMTP 投递</a><a href="design-rabbit.html">RabbitMQ</a><a href="design-worker.html">后台 Worker</a></div></article><article class="sd-chapter" id="v2-9">
+<div class="sd-tags"><span>关联笔记</span><a href="design-smtp.html">SMTP 投递</a><a href="design-rabbit.html">RabbitMQ</a><a href="design-worker.html">后台 Worker</a></div>
+<details class="sd-scene" id="scenario-mail">
+<summary>架构复盘 · 跨域邮件投递</summary>
+<p><b>单链路遗漏了什么</b>　原图改变收件域的集中程度，测邮件入队后到下一台服务器接受要多久。它没有核对逐个收件人的结果或收件箱状态。</p>
+<p><b>多条业务流</b>　发送端保存正文和附件，按收件地址所属的域安排投递。邮件服务器之间用 SMTP 协议交接，先逐个问对方是否接收这个地址，再发送正文并等待最终答复。收件方还要过滤邮件、存进邮箱。手机通过 IMAP 等邮箱访问协议同步邮件和已读标记，已读与交接成功是两件事。</p>
+<p><b>一次故障推演</b>　同一封信发给小余和小许。对方永久拒绝小余的地址，接受了小许的地址，却在正文发完后断线。小余应有退信记录，小许的交接结果仍未知。重试只针对小许。若对方已收下邮件但答复丢失，重投仍可能让他收到两封。</p>
+<details><summary>面试追问　某个收件域持续暂时拒收，你会怎么安排重试和退信，避免这个域的旧邮件拖累其他收件人？</summary><p>我会按收件域分开排队，限制故障域占用的连接数，暂时拒收就拉长重试间隔，错开发送时间。其他域保留自己的发送机会。逐个收件人登记答复，永久拒收或超过约定重试期限才报告最终失败。让一个域持续拒收、另一个正常接收，比较正常域最老邮件的等待时间，恢复后再逐步增加发送量。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=mail&amp;tier=1">入门</a><a href="system-design-lab.html?interview=mail&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=mail&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://www.rfc-editor.org/rfc/rfc5321.html#section-4.2.5">SMTP 如何确认逐个收件人与邮件正文</a><a href="https://www.rfc-editor.org/rfc/rfc9051.html#section-2.3.1.1">IMAP 邮箱内的消息编号与有效期</a></div></details></article><article class="sd-chapter" id="v2-9">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v2-9">卷二 · 09</a>
 <h3>S3 型对象存储</h3></div><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-objects"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
@@ -269,7 +469,15 @@
 <details><summary>如何在断点续传时确认上次完成了哪几片？</summary><p>用上传会话维护分片编号、长度和校验信息。重试先核对已提交片，完整性通过后一次公布对象，定期收回废弃会话。</p>
 <p><b>继续推演</b>　对象接口校验权限并分配上传身份。数据节点存块和校验信息，元数据目录在必要分片就绪后发布清单。读取时验证完整性，在后台回收未发布块并补齐退化数据。</p>
 <p><b>自己验证</b>　在最后一块写完后、清单生效前终止协调器，再重试完成上传。检查读者不会读到缺块版本，孤立数据可安全清理。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-minio.html">MinIO</a><a href="design-s3.html">Amazon S3</a><a href="design-postgres.html">PostgreSQL</a></div></article><article class="sd-chapter" id="v2-10">
+<div class="sd-tags"><span>关联笔记</span><a href="design-minio.html">MinIO</a><a href="design-s3.html">Amazon S3</a><a href="design-postgres.html">PostgreSQL</a></div>
+<details class="sd-scene" id="scenario-objects">
+<summary>架构复盘 · 对象存储的写入路径</summary>
+<p><b>单链路遗漏了什么</b>　先写对象块再提交清单，原图能比较数据片和校验片占用多少空间。断点续传、完整文件校验和坏盘修复仍需单独验证。</p>
+<p><b>多条业务流</b>　上传一份大文件时，客户端按上传编号记录各段进度。存储层可以把数据再切成小片并生成校验片，丢掉部分数据时用其余片重建。完成上传前先核对分段次序、长度和校验值，再一次公布列出完整内容的清单。读者只取已公布版本，后台另行修复缺片和清理废弃上传。</p>
+<p><b>一次故障推演</b>　替换照片 P7 时，最后一段已经写好，完成请求却只收到成功状态码就断线。以 S3 为例，错误仍可能在响应正文里。查清目标版本和校验值，确认未完成才重试，读者只能看到完整新图或旧图。保留未决分段方便续传，也暂时占用空间。</p>
+<details><summary>面试追问　一个分段今天还没被任何清单引用，怎样区分它已被放弃，还是仍有客户端准备继续上传？</summary><p>我会先查上传编号对应的状态、最后一次活动和允许续传的截止时间。仍有效的上传即使没有清单也要保留。到期时先有条件地把会话改成取消中，防止同时发布。等已开始的分段写入结束，再核对残留并清理。让完成请求和清理任务同时到达，检查已发布文件完整，取消的上传没有继续占空间。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=objects&amp;tier=1">入门</a><a href="system-design-lab.html?interview=objects&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=objects&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html">Amazon S3 分段上传、校验和清理</a><a href="https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html">Amazon S3 完成分段上传时如何识别失败</a><a href="https://docs.min.io/aistor/operations/core-concepts/erasure-coding/">MinIO AIStor 如何用校验片恢复数据</a></div></details></article><article class="sd-chapter" id="v2-10">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v2-10">卷二 · 10</a>
 <h3>实时游戏排行榜</h3></div><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-board"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
@@ -278,7 +486,15 @@
 <details><summary>每区保留前十名，是否足够计算全服前十？</summary><p>同一严格排序、成员只属于一个分区时成立。某人在自己分区排到十名以后，全服也不可能进入前十。并列全部入榜或跨区重复时需要额外处理。</p>
 <p><b>继续推演</b>　结算服务记录每局唯一事件、分数和玩家版本，独立更新全服与地区榜。展示读取排名区间和个人位置。结算快照固定截止点，明确并列、违规与更正规则。</p>
 <p><b>自己验证</b>　把两场比赛倒序重放，再制造一次同分卡在奖励线的局面。对照权威记录检查个人分数、全局排名和补发奖励。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-zset.html">Redis 有序集合</a><a href="design-redis.html">Redis</a><a href="design-service.html">自定义服务</a></div></article><article class="sd-chapter" id="v2-11">
+<div class="sd-tags"><span>关联笔记</span><a href="design-zset.html">Redis 有序集合</a><a href="design-redis.html">Redis</a><a href="design-service.html">自定义服务</a></div>
+<details class="sd-scene" id="scenario-board">
+<summary>架构复盘 · 实时游戏排行榜</summary>
+<p><b>单链路遗漏了什么</b>　原图按玩家编号更新全服榜的绝对分数，测榜单变大后的内存和写入压力。它不执行比赛纠错、同分裁决和跨区发奖。</p>
+<p><b>多条业务流</b>　结算系统先按对局编号记录比赛结果，并给每位玩家的总分标上更新版本。全服榜和地区榜各自接收变更，只接受更新的版本，再写入有序集合，也就是按分数排列的玩家名单。玩家能随时查自己的位置。赛季结束则要固定截止时刻、分数版本和同分规则，才能据此发奖。</p>
+<p><b>一次故障推演</b>　小夏的总分先变成一百分，复核后降为九十分。降分记录先到，旧的一百分随后重发。若只接受更高分，榜上会错留一百分。用同一次更新检查版本再写分数，结果应是九十分。代价是每位玩家还要多存一份版本。</p>
+<details><summary>面试追问　第十名有三人同分，规则要求并列都得奖。各地区只报十个人会漏掉谁，应该怎样补取？</summary><p>假设全服前九和接下来同分的三位都在甲区。甲区只报十人，三位并列者就漏了两位。若每人只归一区且各区用同一版成绩，我会合并各区前十，找出全服第十名的分数，再向各区补取所有达到奖励线的玩家，按编号去重。用完整成绩表交叉核对，三位并列者都应各得一次奖励。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=board&amp;tier=1">入门</a><a href="system-design-lab.html?interview=board&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=board&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://redis.io/docs/latest/commands/zadd/">Redis ZADD 的分数更新条件</a><a href="https://redis.io/docs/latest/commands/zrange/">Redis ZRANGE 的分数排序和并列次序</a></div></details></article><article class="sd-chapter" id="v2-11">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v2-11">卷二 · 11</a>
 <h3>支付系统</h3></div><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-charge"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
@@ -287,9 +503,24 @@
 <details><summary>渠道成功回调在同步响应前到达，怎样避免状态倒退？</summary><p>按支付身份持久化已验证的回调，并以条件更新推进状态。较晚返回的旧状态不能覆盖已确认终态，无法判定时转入核对。</p>
 <p><b>继续推演</b>　先创建稳定支付操作号，并记录外部渠道尝试。网关响应、异步回调和主动查询都驱动同一个状态机。把成功支付、账本、结算和退款分开核对。</p>
 <p><b>自己验证</b>　渠道已扣款，网络在回执前中断。让重试和回调同时到达，核对渠道收据、业务状态和账本条目，列出结果未知时的处置。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-service.html">自定义服务</a><a href="design-lb.html">负载均衡</a><a href="design-mysql.html">MySQL</a><a href="design-postgres.html">PostgreSQL</a></div><div class="sd-related"><b>配套 · 支付回执入账</b><span class="sd-actions">
+<div class="sd-tags"><span>关联笔记</span><a href="design-service.html">自定义服务</a><a href="design-lb.html">负载均衡</a><a href="design-mysql.html">MySQL</a><a href="design-postgres.html">PostgreSQL</a></div>
+<details class="sd-scene" id="scenario-charge">
+<summary>架构复盘 · 支付请求与渠道确认</summary>
+<p><b>单链路遗漏了什么</b>　单链路按同一操作号调用一次支付渠道，测对方变慢后本地记录结果需要多久。它没有演练钱已扣但本地尚不知道的情形。</p>
+<p><b>多条业务流</b>　收银台先保存支付意图，也就是这笔订单准备收多少钱、目前进展到哪一步。发往渠道的同一次操作用固定编号，重试沿用原编号和金额。渠道的即时答复、主动发来的结果通知和商家的查询都对应同一笔支付。这样的主动通知叫回调。确认后再记账，资金实际到账还要另行核对。</p>
+<p><b>一次故障推演</b>　商家为订单 P8 收取八十元，渠道扣款后网络中断。用户再次点击时，成功回调恰好先到。确认这次回调真实且对应 P8 后，只推进一次付款状态，核对一笔扣款和一份入账。查不清时保持处理中，代价是顾客需要等待。</p>
+<details><summary>面试追问　一笔支付一直查不到最终结果，你会留下哪些编号供客服核对，满足什么条件才允许重新发起？</summary><p>我会保留订单号、商家支付操作号、渠道支付编号、每次请求和回调编号，再附上金额、币种和时间。结果未知时继续查原交易并核对渠道账单，不能因超时就换号重扣。在渠道仍能识别原请求时，可沿用原编号和参数重试。只有确认旧尝试不会再扣款才允许另起一笔，最后核对成功扣款至多一笔。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=charge&amp;tier=1">入门</a><a href="system-design-lab.html?interview=charge&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=charge&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://docs.stripe.com/api/idempotent_requests">Stripe 重试同一请求时如何复用结果</a><a href="https://docs.stripe.com/payments/payment-intents">Stripe 用支付意图跟踪一笔付款</a><a href="https://docs.stripe.com/webhooks">Stripe 回调的重复、乱序与签名检查</a></div></details><div class="sd-related"><b>配套 · 支付回执入账</b><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-payment"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
-<a href="system-design-lab.html?interview=payment"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div></article><article class="sd-chapter" id="v2-12">
+<a href="system-design-lab.html?interview=payment"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>从头练习</a></span></div><details class="sd-scene" id="scenario-payment">
+<summary>架构复盘 · 支付回执入账</summary>
+<p><b>单链路遗漏了什么</b>　原图接收一份支付回执，校验订单并同步记账，提交后才回复渠道。它不发起扣款，也没有让重复和乱序的回执真正到达。</p>
+<p><b>多条业务流</b>　回执入口先核验发送方和消息内容，再把渠道交易号、订单号、金额和币种对上。可把收到的事件与入账结果一起提交。接入 Stripe 等要求快速应答的渠道时，可以先可靠保存回执再回复，后台随后入账。后一种约定下，应答只说明事件已收妥，商家仍需另查账本结果。</p>
+<p><b>一次故障推演</b>　交易 T9 的成功回执已经入账，回复却丢失。渠道重发成功事件，稍后又送来更早的处理中状态。按渠道交易和入账用途核对，只应有一笔收款，订单仍为已付。要保留旧事件供排查，并承担追查未入账回执的成本。</p>
+<details><summary>面试追问　同一笔交易有两份编号不同的成功回执，后来又有一笔部分退款。你会用哪些字段判重，哪些变更必须另记？</summary><p>先按渠道和回执编号识别重投，再按商户、渠道交易号和操作类型核对业务结果。同一笔收款的两份通知，金额和币种都与订单相符才记一笔，有冲突就暂停入账并单独核对。部分退款按退款编号另记，关联原收款，保留每份通知。把三份回执乱序重放，检查净入账等于收款减实际退款，重复通知不再改余额。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=payment&amp;tier=1">入门</a><a href="system-design-lab.html?interview=payment&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=payment&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://docs.stripe.com/webhooks">Stripe 回调的重复、乱序与签名检查</a><a href="https://docs.stripe.com/payments/payment-intents/verifying-status">Stripe 建议怎样确认一笔付款已经成功</a><a href="https://stripe.com/blog/ledger-stripe-system-for-tracking-and-validating-money-movement">Stripe 如何按记录核对资金流水</a></div></details></article><article class="sd-chapter" id="v2-12">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v2-12">卷二 · 12</a>
 <h3>数字钱包</h3></div><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-wallet"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
@@ -298,7 +529,15 @@
 <details><summary>转账后来被撤销，能不能直接修改原始分录？</summary><p>保留原始历史，写入引用原交易的冲正分录，限制重复冲正，并让余额和审计视图都能按顺序重建。</p>
 <p><b>继续推演</b>　转账以唯一操作号进入账本。借贷双方、币种和金额在一次受约束的更新中记录，余额可由分录核对。跨分片时明确冻结、释放、最终确认和故障恢复。</p>
 <p><b>自己验证</b>　从同一账户并发转出两笔，各自余额足够、合计超支。检查可用余额、冻结金额和每笔借贷是否平衡，再重复发送一条冲正。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-postgres.html">PostgreSQL</a><a href="design-mysql.html">MySQL</a><a href="design-service.html">自定义服务</a></div></article><article class="sd-chapter" id="v2-13">
+<div class="sd-tags"><span>关联笔记</span><a href="design-postgres.html">PostgreSQL</a><a href="design-mysql.html">MySQL</a><a href="design-service.html">自定义服务</a></div>
+<details class="sd-scene" id="scenario-wallet">
+<summary>架构复盘 · 账户转账与复式记账</summary>
+<p><b>单链路遗漏了什么</b>　原图让转账的借贷两侧共用一次数据库提交，测热门收款账户的等待。它不检查真实余额是否够用，也不执行冻结或冲正。</p>
+<p><b>多条业务流</b>　先用转账号识别同一次请求。即时转账在提交时检查可用余额，同一币种下付款方减少多少，收款方就增加多少。若还要等确认，可先冻结资金，让它暂时不能再花，成功时入账，失败时释放。转账已完成后要撤销，另记一笔方向相反、指向原交易的更正记录，叫作冲正。</p>
+<p><b>一次故障推演</b>　小叶有一百元，同时向两位朋友各转八十元。两次查询都看到余额足够，若都放行就会透支。核对余额和冻结金额要一起完成，只让一笔占用八十元，另一笔被拒。前一笔若取消，可用余额恢复一百元。代价是同一账户的请求要排队。</p>
+<details><summary>面试追问　如果付款方和收款方分属两套账本，收款已确认而付款方只显示冻结，你怎样恢复并验证两边的余额？</summary><p>先用转账号核对双方账户、币种、金额和收款账本的已提交记录。确认收款已经生效且付款冻结仍在，就用固定的确认编号把冻结转为正式扣款，不再给收款方加钱。若冻结已经释放，先暂停自动处理，单独核对。重复执行恢复流程后，应只有一借一贷，双方变动金额相等，成功交易不再占用冻结额度。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=wallet&amp;tier=1">入门</a><a href="system-design-lab.html?interview=wallet&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=wallet&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://docs.tigerbeetle.com/coding/two-phase-transfers/">TigerBeetle 转账的冻结、确认与释放</a><a href="https://docs.tigerbeetle.com/reference/account/">TigerBeetle 账户的余额约束</a><a href="https://docs.tigerbeetle.com/coding/linked-events/">TigerBeetle 让相关操作共同生效</a></div></details></article><article class="sd-chapter" id="v2-13">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#v2-13">卷二 · 13</a>
 <h3>证券交易所</h3></div><span class="sd-actions">
 <a class="sd-run" href="system-design-lab.html?example=study-exchange"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>打开示例</a>
@@ -307,7 +546,15 @@
 <details><summary>撤单请求和最后一笔成交几乎同时到来，以什么为准？</summary><p>以同一交易对认可的命令顺序为准。成交先到就只撤剩余数量，撤单先到则该部分不再参与撮合。重放应得到相同结果。</p>
 <p><b>继续推演</b>　把委托校验、风险检查、排序、撮合和行情分发分开。按交易对维护顺序与订单簿，保留可回放日志和快照，分别发布成交回执与行情增量。</p>
 <p><b>自己验证</b>　同价委托、部分成交和撤单在切换时交错到达。按确认顺序重放，比较恢复前后的未成交数量、成交对手和每笔成交标识。</p></details>
-<div class="sd-tags"><span>关联笔记</span><a href="design-kafka.html">Kafka</a><a href="design-service.html">自定义服务</a><a href="design-event.html">业务事件</a></div></article></section></main></div>
+<div class="sd-tags"><span>关联笔记</span><a href="design-kafka.html">Kafka</a><a href="design-service.html">自定义服务</a><a href="design-event.html">业务事件</a></div>
+<details class="sd-scene" id="scenario-exchange">
+<summary>架构复盘 · 单一交易对的撮合</summary>
+<p><b>单链路遗漏了什么</b>　同一交易对的委托进入一条日志，原图能测单个撮合器的处理上限。它不决定谁先成交，也不验证重启后撤单能否生效。</p>
+<p><b>多条业务流</b>　入口先检查委托和风险，再给同一交易对的买卖、撤单排出共同次序。撮合器维护订单簿，里面是尚未成交的委托。这里约定价格更优者先成交，同价按进入撮合器的先后处理。个人成交回执与公开行情各自发送，恢复时先装入某个序号的完整状态，再重放后续命令。</p>
+<p><b>一次故障推演</b>　同价卖单甲四份、乙五份依次到达。买方要六份，随后乙申请撤单。按上述规则，甲成交四份，乙成交两份，余下三份撤销。若成交后重启，重放也应得到相同对手和数量。逐笔保留顺序便于核对，却限制了同一交易对的并行处理。</p>
+<details><summary>面试追问　如果个人回执已发出，行情服务却漏掉一次成交，怎样补齐公开的订单簿，同时避免重复结算？</summary><p>我会先保留新到的行情消息，取一份带序号的完整订单簿，再按顺序补上快照之后的消息。若中间还缺序号就重新取快照。这个过程只更新公开行情，缺少的成交明细按原成交编号另补，不能重新提交买卖委托。演练时故意漏一条，恢复后对照各价位剩余量和结算记录，原成交应仍只结算一次。</p></details>
+<div class="sd-tags"><span>带着问题练习</span><a href="system-design-lab.html?interview=exchange&amp;tier=1">入门</a><a href="system-design-lab.html?interview=exchange&amp;tier=2">进阶</a><a href="system-design-lab.html?interview=exchange&amp;tier=3">挑战</a></div>
+<div class="sd-tags"><span>工程资料</span><a href="https://docs.cdp.coinbase.com/exchange/concepts/matching-engine">Coinbase 的价格与时间优先规则</a><a href="https://docs.cdp.coinbase.com/exchange/websocket-feed/channels">Coinbase 如何用快照和后续消息恢复订单簿</a><a href="https://github.com/exchange-core/exchange-core">Exchange Core 撮合引擎的日志、快照与重放</a></div></details></article></section></main></div>
 <footer class="site-foot"><div class="wrap">
 <a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
 <a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>

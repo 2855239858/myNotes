@@ -307,7 +307,7 @@
   }
   function staticMemory(n,t,limit) {
     const p=n.p;
-    let reserved=t.rss||0;
+    let reserved=(t.rss||0)+(n.extraLoad?.ram||0);
     switch(n.type) {
       case 'zset':reserved+=t.members*t.memberBytes/1048576;break;
       case 'postgis':if(t.spatial==='gist')reserved+=t.indexMB;break;
@@ -331,7 +331,7 @@
     return reserved;
   }
   function staticDisk(n,t) {
-    let total=t.volume||0;
+    let total=(t.volume||0)+(n.extraLoad?.volume||0);
     if(n.type==='prometheus')total+=t.series/t.interval*t.days*86400*2/1048576;
     if(n.type==='vector') total+=t.vectors*t.dims*(t.precision==='int8'?5:4)/1048576;
     if(n.p.rows&&n.type!=='sqlite'&&!managed.has(n.type))total+=n.p.rows*n.p.rowBytes/1048576;
@@ -355,6 +355,9 @@
     return t.spatial==='scan'?t.points:Math.min(t.points,Math.ceil(4*t.radius**2*t.density));
   }
   function extraWork(n,t) {
+    return (n.extraLoad?.cpu||0)+technologyWork(n,t);
+  }
+  function technologyWork(n,t) {
     switch(n.type){
       case 'postgis':return spatialChecks(t)*t.distanceUs/1000;
       case 'osrm':return (t.origins*t.destinations-1)*t.pairUs/1000;
@@ -368,6 +371,8 @@
   }
   function opsFor(n,t,op,kb) {
     let bytes=t.ioKiB||0,ops=t.ioOps||0,retain=0;
+    const extra=n.extraLoad?.io;
+    if(extra&&extra.when===op){ops+=extra.ops;bytes+=extra.bytes/1024;}
     const p=n.p;
     if(op==='read'&&t.activeMB){
       const miss=Math.max(0,1-t.bufferMB/t.activeMB);
@@ -376,7 +381,7 @@
     if(n.type==='kafka'||n.type==='rabbit') {
       retain=kb*copiesFor(n,t);
       bytes+=retain;
-    } else if(n.type==='minio'&&t.action==='put')retain=kb*storageRatio(n,t);
+    } else if(n.type==='minio'&&(op==='put'||op!=='get'&&t.action==='put'))retain=kb*storageRatio(n,{...t,action:'put'});
     if(op==='write'&&L.familyOf(n)==='db'&&n.type!=='sqlite'&&!managed.has(n.type)){
       bytes+=p.rowBytes*copiesFor(n,t)/1024;
       if(t.flush==='sync')ops+=1;

@@ -10,6 +10,7 @@ function closeSheet(){if(sheet.open)sheet.close();}
 function closeTask() {
   if(sheet.open)return;
   if(sheetKind==='interview')finishInterviewSheet();
+  if(sheetKind==='architecture')finishArchitectureSheet();
   if(sheetKind==='capacity'||sheetKind==='trials'||sheetKind==='technology') {
     cancelRun();
     if(!result&&!modelIssues.length)queueSimulation();
@@ -41,7 +42,7 @@ function showRename(project) {
 function showHelp() {
   openSheet('help','第一次使用',`<div class="guide-text">
     <h3>从一道面试题开始</h3>
-    <p>在题库选择业务场景，向面试官确认范围、估算流量，再连接给定端点。提交评审可对照参考图，查看高峰、故障和每千次合格交付的资源开销。作答与自由画布分开保存。</p>
+    <p>在题库选择业务场景，向面试官确认范围、估算流量，再连接给定端点。提交评审可对照参考图，查看高峰、故障与单位业务的资源开销。作答与自由画布分开保存。</p>
     <button class="solid" data-drill="library">${icon('cap')}面试题库</button>
     <h3>先自己判断，再打开提醒核对</h3>
     <p>顶部「提醒」旁的数字会列出本轮异常与风险。点击标记的参数名，页面会展开并定位对应设置。红色表示配置冲突、运行失败或目标未达成，橙色表示有待检查的限制。一次只改一个参数，用基线验证推测。</p>
@@ -142,7 +143,7 @@ function showReport() {
     return [clickName(e.id,edgeName(e)),esc(L.outName(getNode(e.from),e)),pretty(s.count),
       pretty(s.bytes/1048576,2),reportValue(s.interrupted,'传输中断',e.id,'network'),timeText(s.meanWait),timeText(s.peak)];
   });
-  openSheet('report','模拟报告 · '+design.name,`<div class="summary-strip">
+  openSheet('report','模拟报告 · '+design.name,`${reportCallout()}<div class="summary-strip">
     <span>发出 <b>${pretty(r.sent)}</b></span><span>成功 <b class="good">${pretty(r.ok)}</b></span>
     <span>失败 <b class="bad">${pretty(r.failed)}</b></span><span>截止未完成 <b>${pretty(r.open)}</b></span></div>
     <p>${L.modes[flow.mode]}输入 ${flow.seconds} 秒，输入期间成功 ${pretty(r.finished)}，停发后成功 ${pretty(r.ok-r.finished)}。${r.open?'再观察 '+flow.drain+' 秒仍有未完成请求。':'停发后 '+timeText(r.drainMs)+' 完成入口结算。'}</p>
@@ -166,10 +167,10 @@ function showComparison() {
   const rows=metricDefinitions.map(([key,label,,unit])=>[
     label+' ('+unit+')',pretty(baseline.values[key],2),pretty(m[key],2),delta(key,m[key],baseline.values[key])]);
   const facts=comparisonFacts(result,analysis,design);
-  const same=JSON.stringify(a.flow)===JSON.stringify(design.flow)&&JSON.stringify(a.nodes.filter(L.isSource).map(n=>[n.id,n.type,n.p.rps,n.p.kb,L.tune(n)]))===JSON.stringify(design.nodes.filter(L.isSource).map(n=>[n.id,n.type,n.p.rps,n.p.kb,L.tune(n)]));
+  const same=JSON.stringify(a.flow)===JSON.stringify(design.flow)&&JSON.stringify(a.nodes.filter(L.isSource).map(n=>[n.id,n.type,n.p.rps,n.p.kb,n.clock,L.tune(n)]))===JSON.stringify(design.nodes.filter(L.isSource).map(n=>[n.id,n.type,n.p.rps,n.p.kb,n.clock,L.tune(n)]));
   const returns=d=>JSON.stringify(d.nodes.filter(n=>n.p.early).map(n=>n.id).sort());
   const responseChange=returns(a)!==returns(design);
-  openSheet('comparison','基线对比',`<p>基线为「${esc(a.name)}」，当前为「${esc(design.name)}」。${same?'输入设置和随机种子相同。':'输入条件发生了变化，不能只用组件改动解释差异。'}</p>
+  openSheet('comparison','基线对比',`${outcomeComparison(baseline.review,result.review)}<p>基线为「${esc(a.name)}」，当前为「${esc(design.name)}」。${same?'输入设置和随机种子相同。':'输入条件发生了变化，不能只用组件改动解释差异。'}</p>
     ${responseChange?'<p class="explain">消息返回时机有变化。入口延迟的统计终点不同，请同时比较后台交付情况。</p>':''}
     ${table(['指标','基线','当前','变化'],rows)}
     ${baseline.background?.enabled||result.background.enabled?table(['后台消息','基线','当前'],
@@ -185,15 +186,19 @@ function showCapacity() {
   if(modelIssues.length){closeSheet();toast(modelIssues[0],true);return;}
   stopPlay();cancelRun();
   const hasAsync=design.nodes.some(n=>n.p.early);
-  const g=design.goals||L.goalDefaults,stamp=[g.p95,g.slo,g.success].join('/');
+  const spec=currentSpec(),scalable=design.nodes.filter(n=>L.isSource(n)&&!n.clock);
+  const g=design.goals||L.goalDefaults,stamp=[g.p95,g.slo,g.success,design.arch?.id,design.arch?.level].join('/');
   if(stamp!==goalStamp){
     goalStamp=stamp;
+    previousGoal.period=spec?.seconds||10;
     Object.assign(previousGoal,{budget:g.p95,slo:g.slo,loss:Number((100-g.success).toFixed(8))});
   }
   const data=analysis.bounds.map(b=>[clickName(b.id,b.name),b.kind,pretty(b.ratio,4),pretty(b.local,1),pretty(b.cap,1)]);
-  openSheet('capacity','容量测试',`<div class="capacity-start"><span>理想稳态上限</span><strong>${pretty(analysis.bottleneck.cap,0)} <small>RPS</small></strong>
+  openSheet('capacity','容量测试',`<div class="capacity-start"><span>${spec?'原比例静态估算 · 合计':'理想稳态上限'}</span><strong>${pretty(analysis.bottleneck.cap,0)} <small>RPS</small></strong>
     ${hintsOn?'<span>受限于 '+esc(analysis.bottleneck.name)+' · '+analysis.bottleneck.kind+'</span>':''}</div>
-    <p>保留各入口比例和业务参数，切换为平稳流量并关闭计划故障。以总览中的目标为起点，寻找能通过的最高档位。调整下方目标仅影响容量测试。</p>
+    ${spec?`<p>只放大${esc(scalable.map(n=>'「'+n.name+'」').join('、')||'跟随流量曲线的入口')}，保持它们的相对比例。独立时钟和事件触发规则保持原样。${spec.cells>1?'按单一分区模拟。':''}</p>
+    <p>目标列是可放大的业务 RPS，合计到达包含固定时钟。顶部估算假设所有入口同比放大，仅作原配置参考。本次平稳压测关闭计划故障，逐档核对每条流的交付、业务约束和下方全局目标。建议每档输入至少 ${spec.seconds} 秒，过短会漏掉定时任务。</p>`:
+    '<p>保留各入口比例和业务参数，切换为平稳流量并关闭计划故障。以总览中的目标为起点，寻找能通过的最高档位。调整下方目标仅影响容量测试。</p>'}
     <p class="tip">P95 只看成功响应。按时成功还要求全部发出请求中，有足够比例在同一时限内返回成功。填 0 可关闭这项检查。</p>
     ${hasAsync?'<p class="explain">P95 衡量入口响应。对入队就返回的分支，另算后台消息的重试耗尽和未确认比例。两个比例都要满足设定上限。</p>':''}
     <form id="sweep-form">
@@ -217,8 +222,9 @@ function showCapacity() {
     if(!Number.isInteger(previousGoal.period))return;
     const records=[];
     const draw=()=>{
-      $('#sweep-table').innerHTML=table(['目标 RPS','到达 RPS','成功 RPS','P95','按时成功','失败及未完成',...(hasAsync?['后台失败及未确认']:[]),'停发未结算','判定'],records.map(r=>[
+      $('#sweep-table').innerHTML=table([spec?'业务目标 RPS':'目标 RPS',spec?'合计到达 RPS':'到达 RPS','成功 RPS','P95','按时成功','失败及未完成',...(hasAsync?['后台失败及未确认']:[]),'停发未结算',...(spec?['业务验收']:[]),'判定'],records.map(r=>[
         pretty(r.rate),pretty(r.sent/(previousGoal.period*r.runs.length)),pretty(r.throughput),timeText(r.p95),percent(r.onTime,3),percent(r.loss,3),...(hasAsync?[percent(r.backgroundLoss,3)]:[]),pretty(r.endOpen),
+        ...(spec?[r.failures.length?esc(r.failures.slice(0,2).join('、'))+(r.failures.length>2?'…':''):'符合']:[]),
         r.pass?'<b class="good">通过</b>':'<span class="bad">'+(r.over?'超过上限':'未通过')+'</span>']));
     };
     function reset() {
@@ -232,11 +238,21 @@ function showCapacity() {
     $('#sweep-table').innerHTML='';target.textContent='正在模拟各档流量…';
     runJob('sweep',previousGoal,r=>{
       reset();
-      target.innerHTML=`<div class="explain"><h3>${r.low?'最高通过 '+pretty(r.low)+' RPS':'没有通过的测试档位'}</h3>
-        ${r.limited?'达到本轮浏览器工作量限制，实际边界可能更高。':'最低未通过档位为 '+pretty(r.high)+' RPS。'}
+      target.innerHTML=`<div class="explain"><h3>${r.low?'最高通过 '+pretty(r.low)+(spec?' 业务 RPS':' RPS'):'没有通过的测试档位'}</h3>
+        ${spec?`<p>原业务约 ${pretty(r.load,2)} RPS。${r.low?'本轮最高通过的倍率为 '+pretty(r.low/r.load,2)+' 倍。':''}低负载下，稀疏流量可能缺少样本。这里只报告实际试过的档位。</p>`:''}
+        ${r.limited?'达到本轮浏览器工作量限制，实际边界可能更高。':spec?'相邻未通过的测试档为 '+pretty(r.high)+' 业务 RPS。':'最低未通过档位为 '+pretty(r.high)+' RPS。'}
         测试 ${r.records.length} 档，停发后每轮最多等待 ${Math.min(300,Math.max(5,Math.ceil(r.settings.budget/1000)+1))} 秒。到达 RPS 统计实际发出的请求，随机到达时会偏离目标值。
         ${r.seeds.length>1?`<p>每档用种子 ${r.seeds.join('、')} 分别模拟，全部通过才算达标。到达与成功 RPS 为各轮平均，其余列取最差一轮的数值。任一轮没有成功时，P95 记为 —。</p>`:''}</div>`;
       records.sort((a,b)=>a.rate-b.rate);draw();
+      if(spec){
+        const row=r.records.find(x=>x.rate===(r.low||r.high));
+        target.insertAdjacentHTML('beforeend',`<h3>${pretty(row.rate)} 业务 RPS · 逐流结果</h3>`+
+          table(['业务流','每轮到达均值','按时比例下限','交付 P95 最大值'],row.runs[0].lanes.map((l,i)=>{
+            const lanes=row.runs.map(x=>x.lanes[i]);
+            return [esc(l.name),pretty(lanes.reduce((v,n)=>v+n.sent,0)/lanes.length),percent(Math.min(...lanes.map(n=>n.ratio)),2),
+              lanes.some(n=>n.p95==null)?'—':timeText(Math.max(...lanes.map(n=>n.p95)))];
+          })));
+      }
     },err=>{target.textContent=err;reset();},row=>{records.push(row);target.textContent='已测试 '+records.length+' 档';draw();});
   };
 }

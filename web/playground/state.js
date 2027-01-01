@@ -7,10 +7,14 @@ const short=v=>v>=1e6?pretty(v/1e6,2)+'M':v>=10000?pretty(v/1000,1)+'k':pretty(v
 const clamp=(x,min,max)=>Math.min(max,Math.max(min,x));
 const storageKey='yunchuan.design.v1';
 const query=new URLSearchParams(location.search).get('example');
+const deepParams=new URLSearchParams(location.search);
+const linkedTier=deepParams.has('tier')&&/^[0-3]$/.test(deepParams.get('tier'))?Number(deepParams.get('tier')):null;
+const Arch=L.Arch;
 const caseId=Number(new URLSearchParams(location.search).get('case'));
 function studySample(key,d){
   if(!key?.startsWith('study-')||!L.own(L.examples,key))return null;
-  return {study:key.slice(6),design:d||L.example(key)};
+  const id=key.slice(6);
+  return {study:id,design:d||Arch.designFor(id,linkedTier||2,deepParams.get('plan')==='b'?'b':'a')};
 }
 let exercise=Number.isInteger(caseId)&&caseId>=1&&caseId<=studyCases.length?L.activity(caseId):null;
 if (exercise) exercise.design.name=studyCases[caseId-1].title;
@@ -27,7 +31,7 @@ function loadProject() {
   return L.example();
 }
 let design=loadProject(), analysis=L.analyze(design), modelIssues=L.preflight(design);
-const defaultSelection=d=>d.nodes.find(n=>L.familyOf(n)==='db')?.id||d.nodes[0]?.id||null;
+const defaultSelection=d=>d.arch&&d.nodes.find(n=>n.id==='src')?.id||d.nodes.find(n=>L.familyOf(n)==='db')?.id||d.nodes[0]?.id||null;
 let selected=exercise?.target||defaultSelection(design);
 let tab='node', mode='select', wireStart=null, result=null, baseline=null, simulation=null, simTimer, playTimer, cursor=null;
 let sheetKind='', messageTimer, lastEdit=null, chartMode='rate', autoFit=true;
@@ -58,6 +62,7 @@ function save(persist=true) {
   label.title=storageError?'本地存储不可用或草稿损坏，请导出 JSON':'仅保存在当前浏览器';
 }
 function updateTop() {
+  syncArchitecture();
   $('#project-name').textContent=design.name;
   $('#undo').disabled=!undo.length;$('#redo').disabled=!redo.length;
   const options=['steady','spike','ramp'];
@@ -65,11 +70,16 @@ function updateTop() {
   $('#modes').innerHTML=options.map(key=>`<button type="button" data-flow-mode="${key}" class="plain" aria-pressed="${design.flow.mode===key}">${icon(key)}${L.modes[key]}</button>`).join('');
   $('#traffic span').textContent=design.flow.mode==='trace'?'流量设置':short(analysis.base)+' RPS';
   $('#traffic').title='配置输入流量，峰值 '+pretty(analysis.peak)+' RPS';
+  if(design.arch?.id==='metrics'&&design.flow.mode!=='trace'){
+    const s=currentSpec();
+    $('#traffic span').textContent=short(s.sampleRate)+' 样本/s';
+    $('#traffic').title='全局 '+pretty(s.sampleRate,2)+' 样本/s，按 '+pretty(s.cells)+' 区均分。单区各入口合计均值约 '+pretty(analysis.base,2)+' 次/s。';
+  }
   updateExercise();
   paintInterviewBar();
 }
 function recompute() {analysis=L.analyze(design);modelIssues=L.preflight(design);}
-function currentState(){return {design:clone(design),selected,tab};}
+function currentState(){return {design:clone(design),selected,tab,route:preview&&design.arch&&!interview?location.href:null};}
 function change(next,{selection=selected,pane=tab,fit=false,visual=false,merge='',skipFields=false}={}) {
   let clean;
   try {clean=L.validate(next);}
@@ -100,7 +110,8 @@ function travel(back) {
   if(!src.length) return;
   dst.push(currentState());
   const state=src.pop();
-  design=state.design;selected=state.selected;tab=state.tab;
+  design=L.validate(state.design);selected=state.selected;tab=state.tab;
+  if(preview&&state.route&&design.arch&&!interview)setDrillUrl(new URL(state.route));
   lastEdit=null;setMode('select');applyChange(true);
 }
 function choose(id,open=true) {

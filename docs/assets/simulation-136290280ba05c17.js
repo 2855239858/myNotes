@@ -129,6 +129,19 @@
     f.mode==='ramp'?1+(f.factor-1)*s/Math.max(1,f.seconds-1):
     f.mode==='wave'?1+(f.factor-1)*(1-Math.cos(2*Math.PI*s/f.length))/2:1;
   function rateAt(f,s,base) { return f.mode==='trace'?f.trace[s]||0:base*atSecond(f,s); }
+  const sourceRate=n=>n.p.rps/(n.clock?.every||1);
+  function sourceAt(n,f,i,base){
+    if(f.mode==='trace')return rateAt(f,i,base)*sourceRate(n)/base;
+    if(!n.clock)return rateAt(f,i,n.p.rps);
+    const {mode,every,offset}=n.clock;
+    if(mode==='pulse')return i%every===offset?n.p.rps:0;
+    return sourceRate(n);
+  }
+  function arrivals(d,roots,base) {
+    const clocks=roots.some(n=>n.clock);
+    return Array.from({length:d.flow.seconds},(_,i)=>clocks?
+      roots.reduce((a,n)=>a+sourceAt(n,d.flow,i,base),0):rateAt(d.flow,i,base));
+  }
 
   // Numeric constraints also drive the editor, so imported projects obey the same bounds.
   const ranges = {
@@ -220,6 +233,7 @@
     const clean={format:d.format,version:1,name:title(d.name),nodes,edges,flow};
     graph(clean);
     globalThis.DesignLab.verifyExtra(d,clean);
+    globalThis.DesignLab.Arch?.extend(d,clean);
     return clean;
   }
   function preflight(d,report) {
@@ -294,8 +308,8 @@
     // Window output saturates. Prices and hardware demand use the offered
     // peak mix. Evaluate the bound again near its own rate, otherwise a
     // sparse initial workload falsely caps the whole pipeline at sink RPS.
-    const base=d.nodes.filter(isSource).reduce((v,n)=>v+n.p.rps,0);
-    const peak=Math.max(1,...Array.from({length:d.flow.seconds},(_,i)=>rateAt(d.flow,i,base)));
+    const roots=d.nodes.filter(isSource),base=roots.reduce((v,n)=>v+sourceRate(n),0);
+    const peak=Math.max(1,...arrivals(d,roots,base));
     const a=project(d,payloadFloor,peak);
     if(!a.bottleneck||!a.bottleneck.cap)return a;
     const rows=rate=>project(d,payloadFloor,Math.max(1e-9,rate)).bounds;
@@ -314,10 +328,40 @@
     a.bounds=result;a.bottleneck=result[0];a.windowed=true;
     return a;
   }
+  // Preserve separate classes when several origins share a database. One
+  // inbound edge can request a scan even if the component default is 0%.
+  // Widths go with their own operation (e.g. small GETs and larger PUTs).
+  function visitCost(n,s,t) {
+    if(!s.ratio||!s.visits?.some(v=>v.access))return cost(n,s.kb,t);
+    const mean={ms:0,io:0,lock:0,cpu:0},family=familyOf(n);
+    const mix={write:0,scan:0,explicit:0};
+    for(const {ratio,kb,access,from} of s.visits){
+      if(!ratio)continue;
+      const share=ratio/s.ratio;
+      let portion=cost(n,kb,t);
+      if(access)mix.explicit+=share;
+      if(family==='db'){
+        const p=access?{...n.p,write:access==='write'?100:0,scan:access==='scan'?100:0}:n.p;
+        mix.write+=share*p.write;mix.scan+=share*p.scan;
+        if(access)portion=cost({...n,extraLoad:n.extraLoad,p},kb,t);
+      }else if(family==='store'&&access){
+        portion=cost(n,kb,{...t,action:access==='write'?'put':'get'});
+      }else if(n.type==='zset'&&access){
+        portion=cost(n,kb,{...t,command:access==='read'?'range':'add'});
+      }else if(n.extraLoad?.read&&access==='read'){
+        const read=n.extraLoad.read;
+        const work=n.p.ms+(read[from]??read.default)+n.extraLoad.cpu;
+        portion={ms:work,cpu:work,io:0,lock:0};
+      }
+      for(const key of Object.keys(mean))mean[key]+=share*portion[key];
+    }
+    if(family==='db')s.mix=mix;
+    return mean;
+  }
   function project(d,payloadFloor,rate) {
     const L=globalThis.DesignLab;
     const {order,out,roots,map}=graph(d);
-    const base=roots.reduce((v,n)=>v+n.p.rps,0);
+    const base=roots.reduce((v,n)=>v+sourceRate(n),0);
     const stat=new Map(order.map(n=>[n.id,{ratio:0,kb:0,own:0,full:0}]));
     const links=new Map(),bounds=[];
     // A floor applied to the mean of two merged streams would underprice
@@ -326,9 +370,10 @@
     for (const n of order) {
       const s=stat.get(n.id), edges=out.get(n.id);
       const t=L.tune(n);
-      if (isSource(n)) {s.ratio=n.p.rps/base;s.kb=L.inputKB(n,t);}
+      if (isSource(n)) {s.ratio=sourceRate(n)/base;s.kb=L.inputKB(n,t);}
       else s.kb=s.ratio?s.kb/s.ratio:0;
-      Object.assign(s,cost(n,s.kb,t));
+      Object.assign(s,visitCost(n,s,t));
+      delete s.visits;
       s.pass=pass(n,t,s.kb);
       const total=edges.reduce((v,e)=>v+e.weight,0);
       const forwarded=rate&&t.emit==='count'&&n.p.windowMs?
@@ -351,6 +396,7 @@
         }
         const target=stat.get(e.to);
         target.ratio+=ratio;target.kb+=kb*ratio;
+        (target.visits??=[]).push({ratio,kb,access:e.access,from:n.role});
         const wire=transfer(kb,e.mbps);
         links.set(e.id,{ratio,kb,wire,share});
         if (ratio&&wire) bounds.push({id:e.id,name:n.name+' → '+map.get(e.to).name,kind:'链路带宽',
@@ -374,26 +420,28 @@
       const costs=[[c.fit*c.lanes*1000/(p.hold||c.type==='lambda'||c.type==='run'||n.type==='lb'?s.full:s.ms),'处理并发']];
       if(c.dynamic&&s.cpu*c.t.cpuPct>0)costs.push([c.fit*c.perCPU*100000/(s.cpu*c.t.cpuPct),'容器 CPU']);
       if(!c.fit)costs.unshift([0,'无可用实例']);
-      const required=Math.min(p.write===100?Infinity:L.required(n,c.t,'read'),
-        p.write?L.required(n,c.t,'write'):Infinity);
+      const write=s.mix?.write??p.write;
+      const required=Math.min(write>=100-1e-8?Infinity:L.required(n,c.t,'read'),
+        write?L.required(n,c.t,'write'):Infinity);
       if(c.t.voters>c.max||required>Math.min(c.fit,L.copiesFor(n,c.t)))
         costs.push([0,'副本配置']);
       if(n.type==='dynamo'&&c.t.itemKB>400)costs.push([0,'项目过大']);
-      if(n.type==='dynamo'&&p.scan===100&&L.dynUnits(n,c.t,'scan')>3000*c.t.keys)
+      if(n.type==='dynamo'&&(s.mix?.scan??p.scan)>=100-1e-8&&L.dynUnits(n,c.t,'scan')>3000*c.t.keys)
         costs.push([0,'单次扫描超过读预算']);
       if(c.type==='lambda')costs.push([c.max*10,'函数请求率']);
       if (s.io) costs.push([c.fit*1000/s.io,'读写带宽']);
       if (s.lock) costs.push([1000/s.lock,'热点写入']);
       if (p.limit) costs.push([p.limit,'入口限速']);
       if (isBroker(n)&&wait) costs.push([dispatchSlots(n,c.t)*1000/wait,n.type==='kafka'?'分区消费':'确认窗口']);
-      costs.push([L.serviceLimit(n,c.t,s.kb),'服务配额']);
+      const priced=n.type==='dynamo'&&s.mix?{...n,p:{...p,write:s.mix.write,scan:s.mix.scan}}:n;
+      costs.push([L.serviceLimit(priced,c.t,s.kb),'服务配额']);
       const [local,kind]=costs.sort((a,b)=>a[0]-b[0])[0];
       Object.assign(s,{local,kind,cap:local/s.ratio});
       bounds.push({id:n.id,name:n.name,kind,ratio:s.ratio,local,cap:s.cap});
     }
     L.hardwareBounds(d,plan,stat,links,bounds);
     bounds.sort((a,b)=>a.cap-b.cap);
-    const offered=Array.from({length:d.flow.seconds},(_,s)=>rateAt(d.flow,s,base));
+    const offered=arrivals(d,roots,base);
     return {stat,links,base,bounds,bottleneck:bounds[0],offered,peak:Math.max(...offered),plan};
   }
 
@@ -414,7 +462,7 @@
   };
   function example(key='shop') {
     if (!own(examples,key)) key='shop';
-    if(key.startsWith('study-'))return globalThis.DesignLab.interviewDesign(key.slice(6),true);
+    if(key.startsWith('study-'))return globalThis.DesignLab.Arch?.designFor(key.slice(6))||globalThis.DesignLab.interviewDesign(key.slice(6),true);
     const d={format:'myNotes-system-design',version:1,name:examples[key][0],flow:profile(),nodes:[],edges:[]};
     const node=(type,x,y=0,name='',opts={})=>{
       const n=makeNode('n'+(d.nodes.length+1),type,Math.round(x*236),Math.round(y*188),name,opts);
@@ -492,7 +540,7 @@
   }
   globalThis.DesignLab={groups,catalog,jobs,policies,modes,faults,limits,keys,ranges,profile,defaults,makeNode,makeEdge,
     familyOf,isSource,isBroker,dispatchSlots,scanIO,pointMs,scanTime,transfer,cost,pass,outName,serial,
-    rateAt,own,assert,validate,graph,preflight,analyze,examples,example,distribution,expansion};
+    rateAt,sourceAt,sourceRate,own,assert,validate,graph,preflight,analyze,examples,example,distribution,expansion};
 })();
 
 /* Technology-specific decisions, resource parameters and validation.
@@ -804,7 +852,7 @@
   }
   function staticMemory(n,t,limit) {
     const p=n.p;
-    let reserved=t.rss||0;
+    let reserved=(t.rss||0)+(n.extraLoad?.ram||0);
     switch(n.type) {
       case 'zset':reserved+=t.members*t.memberBytes/1048576;break;
       case 'postgis':if(t.spatial==='gist')reserved+=t.indexMB;break;
@@ -828,7 +876,7 @@
     return reserved;
   }
   function staticDisk(n,t) {
-    let total=t.volume||0;
+    let total=(t.volume||0)+(n.extraLoad?.volume||0);
     if(n.type==='prometheus')total+=t.series/t.interval*t.days*86400*2/1048576;
     if(n.type==='vector') total+=t.vectors*t.dims*(t.precision==='int8'?5:4)/1048576;
     if(n.p.rows&&n.type!=='sqlite'&&!managed.has(n.type))total+=n.p.rows*n.p.rowBytes/1048576;
@@ -852,6 +900,9 @@
     return t.spatial==='scan'?t.points:Math.min(t.points,Math.ceil(4*t.radius**2*t.density));
   }
   function extraWork(n,t) {
+    return (n.extraLoad?.cpu||0)+technologyWork(n,t);
+  }
+  function technologyWork(n,t) {
     switch(n.type){
       case 'postgis':return spatialChecks(t)*t.distanceUs/1000;
       case 'osrm':return (t.origins*t.destinations-1)*t.pairUs/1000;
@@ -865,6 +916,8 @@
   }
   function opsFor(n,t,op,kb) {
     let bytes=t.ioKiB||0,ops=t.ioOps||0,retain=0;
+    const extra=n.extraLoad?.io;
+    if(extra&&extra.when===op){ops+=extra.ops;bytes+=extra.bytes/1024;}
     const p=n.p;
     if(op==='read'&&t.activeMB){
       const miss=Math.max(0,1-t.bufferMB/t.activeMB);
@@ -873,7 +926,7 @@
     if(n.type==='kafka'||n.type==='rabbit') {
       retain=kb*copiesFor(n,t);
       bytes+=retain;
-    } else if(n.type==='minio'&&t.action==='put')retain=kb*storageRatio(n,t);
+    } else if(n.type==='minio'&&(op==='put'||op!=='get'&&t.action==='put'))retain=kb*storageRatio(n,{...t,action:'put'});
     if(op==='write'&&L.familyOf(n)==='db'&&n.type!=='sqlite'&&!managed.has(n.type)){
       bytes+=p.rowBytes*copiesFor(n,t)/1024;
       if(t.flush==='sync')ops+=1;
@@ -1182,7 +1235,7 @@
 
   function demands(n,t,s) {
     const p=n.p;
-    const write=(p.write||0)/100,scan=(p.scan||0)/100;
+    const write=(s.mix?.write??p.write??0)/100,scan=(s.mix?.scan??p.scan??0)/100;
     let extraMB=0,extraOps=0;
     for(const [op,fraction] of [['write',write],['scan',scan],['read',1-write-scan]]) {
       if(!fraction)continue;
@@ -1200,10 +1253,10 @@
       for(const [index,r] of c.usable.entries()) {
         const m=compiled.machines.get(r.host),h=m.spec;
         m.cpuDemand+=cost.cpu*q;
-        const busy=L.familyOf(n)==='db'?n.p.scan/100:1;
+        const busy=L.familyOf(n)==='db'?(s.mix?.scan??n.p.scan)/100:1;
         const io=Math.max(1000*cost.scanMB/h.diskMB,cost.scanMB>0?1000*busy/h.iops:0);
         const rf=L.copiesFor(n,c.t),liveRF=Math.min(c.fit,rf);
-        const bytes=L.isBroker(n)?s.kb:(n.p.write||0)*(n.p.rowBytes||0)/102400;
+        const bytes=L.isBroker(n)?s.kb:(s.mix?.write??n.p.write??0)*(n.p.rowBytes||0)/102400;
         if(liveRF>1&&h.nic) {
           for(let i=1;i<liveRF;i++){
             const peer=compiled.machines.get(c.usable[(index+i)%c.fit].host);
@@ -1390,6 +1443,7 @@
       if(m.blocked)return;
       if(why==='oom')m.offline=on;else m.planned=on;
       if(on) {
+        if(d.arch&&why==='host')m.interrupted=m.members.filter(v=>states.get(v.id).instances[v.index].up).map(v=>v.id);
         m.crashes++;resetClocks(m);
         for(const v of m.members){
           const r=states.get(v.id).instances[v.index];r.clocks=[];r.disk=0;
@@ -1731,7 +1785,7 @@
       // A calibrated write/publication already includes its uncontended
       // commit. Allow that I/O to overlap its service interval. Scans and
       // user-entered additional operations are explicit serial work.
-      const overlap=!job.io&&!t.ioOps&&!t.ioKiB&&!(job.op==='read'&&t.activeMB);
+      const overlap=!job.io&&!t.ioOps&&!t.ioKiB&&n.extraLoad?.io?.when!==job.op&&!(job.op==='read'&&t.activeMB);
       function issue() {
         if(job.cancelled)return;
         const physical=disk(s,m,mb,io.ops+(job.io?1:0));
@@ -1968,7 +2022,7 @@
         const {id,label,group,kind,members,limit,errors,peak,timeline,oom,crashes,blocked,
           cpuDelay,ioDelay,networkDelay,maxDemand,volume}=m;
         hosts.push({id,label,group,kind,members,limit,errors,denied:m.denied,peak,timeline,oom,crashes,
-          blocked:!!blocked,cpuDelay,ioDelay,networkDelay,maxDemand,volume});
+          ...(m.interrupted?{interrupted:m.interrupted}:{}),blocked:!!blocked,cpuDelay,ioDelay,networkDelay,maxDemand,volume});
       }
       for(const s of states.values()){
         const {cfg:c,desired,desiredPeak,peakOnline,coldStarts,online,cpuWait,ioWait,throttled,
@@ -2335,12 +2389,17 @@
     if(type==='sqlite'&&old.type!=='sqlite'&&!old.p.scanMs&&base.rows!==100000)base.scanMs=0;
     const name=old.name===L.catalog[old.type].title?'':old.name;
     const node=L.makeNode(id,type,old.x,old.y,name,base);
+    if(old.role&&L.Arch?.specOf(d)?.roles[old.role].types.includes(type))node.role=old.role;
+    if(old.clock)node.clock={...old.clock};
     if(old.on?.length&&old.on.every(h=>!L.hostReason(node,d.hosts.find(v=>v.id===h))))node.on=old.on.slice();
     const next=L.fields(node);
     for(const [k,v] of Object.entries(old.tune||{})){
       if(next[k]&&(common.includes(k)||['activeMB','dataset','quota','flush','flushMs','action','emit'].includes(k))&&
         (!next[k].options||L.own(next[k].options,v))) (node.tune??={})[k]=v;
     }
+    // A search product replacing a time-series store, for example,
+    // cannot silently keep a write operation it does not implement.
+    if(L.Arch)for(const e of d.edges)if(e.to===id&&e.access&&!L.Arch.supportsAccess(node,e.access))delete e.access;
     d.nodes[d.nodes.indexOf(old)]=node;
     return node;
   }
@@ -2399,9 +2458,15 @@
       const row={type,p:n.p,t:p.t,hosting:p.type,detached:!!(prior.on?.length&&!n.on?.length),
         lanes:p.lanes,initial:p.initial,cap:a.bottleneck?.cap,cost:a.stat.get(slot).ms,source:p.source,
         staticMB:p.slots[0]?.ram,blocking:a.bottleneck?.kind};
+      row.resetIO=project.edges.filter(e=>e.to===slot&&e.access&&!d.edges.find(a=>a.id===e.id)?.access).length;
       rows.push(row);
       try{
         const r=L.simulate(d,{trace:false,light:true}),s=r.nodes[slot],w=r.resources.workloads[slot];
+        if(r.review){
+          const m=r.review.lanes.find(l=>l.key===r.review.primary);
+          row.arch={compatible:!prior.role||prior.role===n.role,passed:r.review.pass,ratio:m.ratio,p95:m.p95,
+            failed:r.review.checks.filter(c=>!c.pass).map(c=>c.title),unit:r.review.unit,basis:r.review.basis};
+        }
         const report=inspect(d,a,r);
         const relevant=r.resources.hosts.filter(m=>m.members.some(v=>v.id===slot));
         const notices=report.issues.filter(v=>v.level!=='info'&&
@@ -4525,7 +4590,13 @@
     assert(!issues.length,issues[0]);
     const g=L.graph(d), f=d.flow, a=L.analyze(d,options.payloadFloor);
     const base=options.rate??a.base;
-    const inputCount=a.offered.reduce((v,r)=>v+r,0)*(base/a.base);
+    // A case capacity probe scales only foreground origins. Sampling,
+    // reconciliation and evaluation timers keep their physical cadence.
+    const scale=options.loadScale??1;
+    assert(Number.isFinite(scale)&&scale>0,'无效的入口放大倍数。');
+    const arrivalRate=(n,i)=>L.sourceAt(n,f,i,a.base)*(n.clock?1:scale)*base/a.base;
+    const inputCount=scale===1?a.offered.reduce((v,r)=>v+r,0)*(base/a.base):
+      a.offered.reduce((v,_,i)=>v+g.roots.reduce((u,n)=>u+arrivalRate(n,i),0),0);
     const tooLarge='单轮最多模拟 '+limits.arrivals.toLocaleString('en-US')+' 个入口请求，请缩短输入时长或降低速率。';
     assert(inputCount<=limits.arrivals,tooLarge);
     const timeline=[],latencies=[],current=[],cal=new Calendar();
@@ -4539,6 +4610,7 @@
       pending:0,peak:0,last:0,totalDelay:0,worstDelay:0,loss:0};
     // Interview runs preserve a single receipt per input even if the queue
     // retries. The contract allows exactly one early handoff per request.
+    const observer=d.arch?L.Arch.observe(d):null;
     const contract=options.receipts;
     const delivery=options.deliveryMs||contract?{complete:0,onTime:0,useful:0,withinInput:0,duplicate:0,missing:0}:null;
     const endTimes=[];
@@ -4651,6 +4723,7 @@
         assert(++liveCalls+background.pending<=limits.pending,'同时等待结果的调用过多，请减少并发输入、调用倍数或队列长度。');
         const e=w.e,target=states.get(e.to);
         const size=Math.max(options.payloadFloor?.get(e.id)||0,e.kb||(isSource(s.n)?kb:s.p.kb||kb));
+        observer?.dispatch(trace,target.n.role,now);
         const frame=hw.transmit(s,target,w,size,replica);
         const {wire,preferred}=frame;
         frame.sent=now;
@@ -4684,7 +4757,7 @@
           if(frame.lost)return;
           hw.closeFrame(frame);w.frames.delete(frame);
           observeLink(w,frame,now);
-          receive(target,size,settle,trace,span,preferred,w);
+          receive(target,size,settle,trace,span,preferred,w,frame.sent);
         });
       }
       if(targets.length===1&&targets[0].e.calls===1) return send(targets[0],done);
@@ -4740,11 +4813,13 @@
     }
     // A publish confirmation releases only this path's caller. The delivery
     // retains a separate completion and remains visible through the drain.
-    function trackDelivery(span,ticket) {
+    function trackDelivery(span,ticket,trace) {
+      const settle=observer?.asyncWork(trace);
       const start=now,b=background;
       b.published++;b.pending++;b.peak=Math.max(b.peak,b.pending);
       if(span)span.early=true;
       return success=>{
+        settle?.(success,now);
         b.last=now;b.pending--;
         if(span){span.confirmed=now;span.delivered=success;}
         if(success){
@@ -4774,7 +4849,7 @@
           if(item.span){item.span.release=now;item.span.action='汇总 '+kept.length+' 条';}
         }
         const trace=kept.find(([item])=>item.trace?.spans)?.[0].trace;
-        const group=contract?{...trace,ticket:kept.map(([item])=>item.trace?.ticket)}:trace;
+        const group=observer?observer.batch(trace,kept):contract?{...trace,ticket:kept.map(([item])=>item.trace?.ticket)}:trace;
         route(s,size,success=>{for(const [,settle] of kept)settle(success);},group,null,job.replica);
       });
     }
@@ -4784,7 +4859,7 @@
         if(s.depth>=p.buffer) {hw.releaseDisk(s,job,false);return fail(s,'overflow',done,job.span);}
         const retained=hw.retain(s,job);
         if(retained.error){hw.releaseDisk(s,job,false);return fail(s,retained.error,done,job.span);}
-        s.ready.push({kb:job.kb,done:p.early?trackDelivery(job.span,job.trace?.ticket):done,attempt:0,trace:job.trace,span:job.span,
+        s.ready.push({kb:job.kb,done:p.early?trackDelivery(job.span,job.trace?.ticket,job.trace):done,attempt:0,trace:job.trace,span:job.span,
           release:retained.release,replica:job.replica});
         s.depth++;s.published++;second.published++;
         s.peakBuffer=Math.max(s.peakBuffer,s.depth);
@@ -4794,7 +4869,7 @@
       if (s.kind==='cache') {
         const hit=s.mix()*100<L.hitRate(n,s.t,job.kb);
         if(job.span)job.span.action=hit?'缓存命中':'未命中';
-        if(hit){s.hits++;recordOutput(job.trace?.ticket,contract?.cached);return done(true);}
+        if(hit){if(n.role)observer?.record(job.trace,'@'+n.role,now);s.hits++;recordOutput(job.trace?.ticket,contract?.cached);return done(true);}
       }
       if (s.kind==='stream'&&s.mix()*100>=p.keep) {
         if(job.span)job.span.action='已过滤';
@@ -4824,12 +4899,12 @@
         // Anchor scans and writes at opposite ends. Changing one share only
         // exchanges work with point reads. Hot-key draws never shift this mix.
         const x=s.mix()*100;
-        if(x<p.scan) {
+        if(job.access==='scan'||!job.access&&x<p.scan) {
           s.scans++;job.op='scan';
           if(job.span)job.span.action='全表扫描';
           if(p.scanMs) work=p.scanMs;
           else io=scanIO(p);
-        } else if (x>=100-p.write) {
+        } else if (job.access==='write'||!job.access&&x>=100-p.write) {
           work=p.writeMs;s.writes++;job.op='write';
           locked=p.hot>0&&s.hotDraw()*100<p.hot;
           if(job.span)job.span.action=locked?'热点写入':'写入';
@@ -4837,11 +4912,26 @@
           s.reads++;work=pointMs(p);
           if(job.span)job.span.action='点查';
         }
-      } else if(s.kind==='store')io=job.kb*L.storageRatio(n,s.t)*1000/(1024*p.readMB);
+      } else if(s.kind==='store'){
+        const action=job.access==='read'?'get':job.access==='write'?'put':s.t.action;
+        job.op=action;
+        io=job.kb*L.storageRatio(n,{...s.t,action})*1000/(1024*p.readMB);
+      }
       else if(n.type==='click')io=scanIO(p);
       else if(n.type==='gateway')work+=s.t.authMs;
       else if(p.units)work*=p.units;
-      work+=L.extraWork(n,s.t);
+      if(n.type==='zset'&&job.access){
+        const command=job.access==='read'?'range':'add';job.op=job.access;
+        work+=L.extraWork(n,{...s.t,command});
+      }else if(n.extraLoad?.read&&job.access==='read'){
+        const read=n.extraLoad.read;
+        work+=(read[job.from]??read.default)+n.extraLoad.cpu;
+        job.op='read';
+      }else{
+        if(n.type==='prometheus')job.op=job.access||'write';
+        if(n.type==='zset')job.op=s.t.command==='range'?'read':'write';
+        work+=L.extraWork(n,s.t);
+      }
       const extra=L.costExtra(n,s.t,job.op);
       job.hot=locked;job.spill=extra.spill;job.extra=extra.wait*factor;
       job.io=(io+extra.io)*factor;job.work=work*s.vary()*factor;
@@ -4935,6 +5025,12 @@
         s.served++;s.serviceTime+=now-begin;
         if(s.p.error&&s.errors()*100<s.p.error)return abort(s,job,'error');
         recordOutput(job.trace?.ticket,s.n.id);
+        if(observer&&s.n.role){
+          observer.record(job.trace,s.n.role,now,job.kb);
+          if(s.kind==='db'||s.kind==='store'||['prometheus','zset'].includes(s.n.type))
+            observer.record(job.trace,s.n.role+'_'+job.op,now,job.kb,job.sentAt);
+          job.trace=observer.descend(job.trace,s.n.role);
+        }
         if(!isBroker(s.n))hw.releaseDisk(s,job,true);
         if(s.hold)forward(s,job,result=>{
           if(job.cancelled)return;
@@ -4957,7 +5053,7 @@
       while(s.waiting.size&&s.active.size<s.online*s.lanes)start(s,s.waiting.take());
       s.pumping=false;
     }
-    function receive(s,kb,done,trace,span,preferred,wire) {
+    function receive(s,kb,done,trace,span,preferred,wire,sentAt) {
       assert(++visits<=limits.visits,'处理次数达到浏览器保护上限，请减少输入。');
       countIn(s);
       if(!canReceive(s))return fail(s,'down',done,span);
@@ -4967,15 +5063,16 @@
       if(s.p.limit>0&&s.t.algorithm==='bucket'){
         const credit=Math.min(s.t.burst,(s.credit??s.t.burst)+(now-(s.refilled??now))*s.p.limit/1000);
         s.refilled=now;s.credit=credit;
-        if(credit<1-1e-10)return fail(s,'limit',done,span);
+        if(credit<1-1e-10){observer?.refuse(trace,s.n.role);return fail(s,'limit',done,span);}
         s.credit=Math.max(0,credit-1);
       }else if(s.p.limit>0){
         const sec=Math.floor(now/1000);
         if(s.rateWindow!==sec){s.rateWindow=sec;s.accepted=0;}
-        if(s.accepted>=s.p.limit)return fail(s,'limit',done,span);
+        if(s.accepted>=s.p.limit){observer?.refuse(trace,s.n.role);return fail(s,'limit',done,span);}
         s.accepted++;
       }
-      const job={kb,done,arrival:now,cancelled:false,trace,span,preferred};
+      const job={kb,done,arrival:now,cancelled:false,trace,span,preferred,sentAt,access:wire?.e.access,
+        from:wire?states.get(wire.e.from)?.n.role:null};
       if(s.active.size<s.online*s.lanes)start(s,job);
       else if(s.waiting.size>=s.p.queue&&!(s.cfg.type==='lambda'&&s.waiting.size<s.desired-s.online))return fail(s,'full',done,span);
       else{
@@ -5037,9 +5134,11 @@
         samples[Math.floor(now/1000)].push(trace);
       }
       if(delivery)(trace??={}).ticket={begin,outputs:{}};
+      if(observer)observer.launch(trace??={},s.n,begin);
       const lead=L.inputDelay(s.n,s.t);
       const send=()=>route(s,L.inputKB(s.n,s.t),success=>{
         if(trace){trace.end=now;trace.result=success;}
+        if(observer)observer.accept(trace,success,now);
         if(success&&trace?.ticket){trace.ticket.accepted=now;reconcileReceipt(trace.ticket);}
         lastSeen=now;
         if(success) {
@@ -5048,18 +5147,32 @@
       },trace);
       if(lead)at(now+lead,send);else send();
     }
+    // A rule transition can start a new, independently accounted workflow.
+    observer?.listen((role,when,count=1)=>{
+      const origin=g.roots.find(n=>n.role===role&&observer.triggered(n));
+      if(!origin||when>=f.seconds*1000)return;
+      assert(Number.isInteger(count)&&count>=1&&count<=10000,'派生事件的单批数量超限');
+      at(when,()=>{for(let j=0;j<count;j++)launch(states.get(origin.id));});
+    });
     // Arrival streams are independent of all service-time and routing draws.
     // Round each global trace bucket once. Give spare arrivals to the sources
     // with the largest cumulative deficit so tiny rates do not vanish.
     let carry=0;
     const deficit=g.roots.map(()=>0);
-    const quotas=a.offered.map(value=>{
+    const clocks=(scale!==1||g.roots.some(n=>n.clock))&&f.mode!=='trace';
+    const quotas=a.offered.map((value,i)=>{
+      if(clocks)return g.roots.map((n,j)=>{
+        const exact=arrivalRate(n,i)+deficit[j];
+        const count=Math.floor(exact+1e-9);
+        deficit[j]=exact-count;
+        return count;
+      });
       const exact=value*base/a.base+carry;
       const count=Math.floor(exact+1e-9);
       carry=exact-count;
       let spare=count;
       const assigned=g.roots.map((n,i)=>{
-        const share=count*n.p.rps/a.base,whole=Math.floor(share);
+        const share=count*L.sourceRate(n)/a.base,whole=Math.floor(share);
         deficit[i]+=share-whole;spare-=whole;
         return whole;
       });
@@ -5068,18 +5181,21 @@
       return assigned;
     });
     for (const [sourceIndex,n] of g.roots.entries()) {
+      if(observer?.triggered(n))continue;
       const s=states.get(n.id),rng=random(f.seed,'arrive'+n.id);
-      const share=n.p.rps/a.base;
+      const share=L.sourceRate(n)/a.base;
       for (let i=0;i<f.seconds;i++) {
-        const r=a.offered[i]*share*base/a.base;
+        const r=clocks?arrivalRate(n,i):a.offered[i]*share*base/a.base;
         if(!r) continue;
         const count=quotas[i][sourceIndex];
         at(i*1000,()=>{
-          if(options.quotaArrivals){
+          if(n.clock?.mode==='pulse'&&clocks){
+            for(let j=0;j<count;j++)launch(s);
+          }else if(options.quotaArrivals){
             // For comparable interview trials keep each second's exact
             // volume, with random arrival times inside the second.
             for(let j=0;j<count;j++)at((i+rng())*1000,()=>launch(s));
-          } else if(f.arrival==='fixed') {
+          } else if(f.arrival==='fixed'||n.clock?.mode==='steady') {
             // Stream events instead of filling the calendar a second in advance.
             let index=0;
             const tick=()=>{launch(s);if(++index<count)at(i*1000+(index+.5)*1000/count,tick);};
@@ -5139,11 +5255,17 @@
     const deadline=(d.goals||L.goalDefaults).p95;
     const timely=latencies.reduce((v,ms)=>v+(ms<=deadline?1:0),0);
     if(delivery)delivery.p95=quantile(endTimes.sort((a,b)=>a-b),.95);
-    return {sent,ok,failed,open,openPeak,finished,timely,deadline,observedMs,throughput:finished/f.seconds,traces,sampleLimit,stop,background,resources,
+    const result={sent,ok,failed,open,openPeak,finished,timely,deadline,observedMs,throughput:finished/f.seconds,traces,sampleLimit,stop,background,resources,
       ...(options.deliveryMs?{delivery}:{}),...(contract?{receipts:delivery}:{}),
       loss:sent?(failed+open)*100/sent:0,failRate:sent?failed*100/sent:0,
       p50:quantile(latencies,.5),p95:quantile(latencies,.95),p99:quantile(latencies,.99),
       lastSeen,drainMs:open?null:Math.max(0,lastSeen-1000*f.seconds),timeline,nodes,links};
+    if(observer){
+      result.inputSeconds=f.seconds;
+      result.lanes=observer.report();result.journal=observer.journal;
+      result.review=L.Arch.review(d,result,a,options.round||'live');
+    }
+    return result;
   }
   function sweep(input,settings,report=()=>{}) {
     const d=L.validate(input),{budget,loss,period,repeats=1,slo=0}=settings;
@@ -5158,6 +5280,7 @@
     d.flow={...d.flow,mode:'steady',seconds:period,drain:Math.min(300,Math.max(5,Math.ceil(budget/1000)+1))};
     for (const n of d.nodes) if(!isSource(n)) n.p.fault='off';
     for (const h of d.hosts||[]) h.down=0;
+    if(d.arch)return L.Arch.capacity(d,settings,report);
     const a=L.analyze(d);
     const perRoot=[...a.links.values()].reduce((total,e)=>total+e.ratio,0);
     const maxRate=Math.max(1,Math.floor(Math.min(500000,1250000/Math.max(1,perRoot))/period));
@@ -5196,6 +5319,7 @@
     return {records,low,high,limited:low===maxRate,maxRate,settings,seeds};
   }
   function execute(op,d,settings,report) {
+    if(op==='architecture')return L.Arch.assess(d,settings,report);
     if(op==='interview')return L.assessInterview(d,settings.id,report,settings);
     if(op==='sweep')return sweep(d,settings,report);
     if(op==='compare')return L.compare(d,settings,report);
@@ -5502,4 +5626,2981 @@
     }
   }
   Object.assign(L,{noteExercise,noteCompatible,noteChanged,noteVariant,noteMetric});
+})();
+
+/* Multi-workload scenarios share the v1 canvas, placement planner, hardware
+ * scheduler and event calendar.  Keep the only persisted extension small:
+ * case, tier, decisions, role bindings, independent clocks and I/O intent.
+ * Regenerate prices, input contracts and probes from trusted definitions. */
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab, {assert,own}=L;
+  const lessons=Object.create(null);
+  const levels=['单链路','入门','进阶','挑战'];
+  const copy=x=>JSON.parse(JSON.stringify(x));
+  const split=s=>s.trim().split(/\s+/).filter(Boolean);
+  const dbs='postgres mysql',bus='kafka rabbit sqs pubsub',appTypes='service worker lambda';
+  const alternatives={
+    service:appTypes,worker:'worker service lambda',lambda:'lambda worker service',
+    mysql:'mysql postgres',postgres:dbs,redis:'redis memcached',memcached:'memcached redis',
+    s3:'s3 minio',kafka:bus,rabbit:'rabbit kafka sqs pubsub',sqs:'sqs pubsub kafka rabbit',
+    pubsub:'pubsub sqs kafka rabbit',flink:'flink spark',spark:'spark flink'
+  };
+  const specOf=d=>d.arch&&blueprint(d.arch.id,d.arch.level,d.arch.settings);
+  function blueprint(id,level,settings={},alt=false) {
+    assert(typeof id==='string'&&own(lessons,id)&&[1,2,3].includes(level),'无效的架构案例或难度。');
+    assert(settings&&typeof settings==='object'&&!Array.isArray(settings),'架构决策格式错误');
+    const roles=Object.create(null),lanes=[],edges=[],controls=[],effects={},anchors=[];
+    const pick=(a,b,c)=>[a,b,c][level-1];
+    const spec={id,level,pick,alt,plus:level>1,pro:level===3,controls,roles,lanes,edges,anchors,effects,
+      settings:{},title:L.interviews[id].title,cells:1,unit:'业务请求',seconds:12,boost:pick(1.5,2,2.5),
+      goal:pick(97,98,99),recover:pick(90,93,95),criteria:[],probes:[],assets:[],hosts:[]};
+    function field(f){
+      const value=own(settings,f.key)?settings[f.key]:f.initial;
+      if(f.options)assert(typeof value==='string'&&own(f.options,value),f.label+' 选项无效');
+      else assert(Number.isSafeInteger(value)&&value>=f.min&&value<=f.max,
+        f.label+' 应为 '+f.min+' 至 '+f.max+' 的整数');
+      controls.push(f);spec.settings[f.key]=value;
+      return value;
+    }
+    function choose(key,label,options,a,b=a,note=''){
+      return field({key,label,options,initial:alt?b:a,note});
+    }
+    function num(key,label,unit,min,max,a,b=a,note='',given=false){
+      return field({key,label,unit,min,max,initial:alt?b:a,note,given});
+    }
+    // A role is a reusable component recipe, never inferred from the label.
+    function part(key,name,types,p={},tune={},note='',opts={}){
+      assert(!roles[key]&&own(L.catalog,split(types)[0]),'未知或重复的职责 '+key);
+      const list=split(alternatives[types]||types);
+      const type=list[0],role={key,name,types:list,type,p,tune,note,...opts};
+      roles[key]=role;
+      if(opts.anchor)anchors.push(key);
+      return role;
+    }
+    function app(key,name,ms=1,job='custom',p={},note=''){
+      return part(key,name,'service',{job,ms,copies:level===3?2:1,lanes:8,...p},{},note);
+    }
+    function db(key,name,write=0,types=dbs,p={},tune={},note=''){
+      return part(key,name,types,{scan:0,write,lanes:12,...p},tune,note);
+    }
+    function queue(key,name,type='kafka',p={},tune={},note=''){
+      const kafka=type==='kafka';
+      return part(key,name,type,{early:true,consumers:12,...(kafka?{partitions:12}:{}),...p},tune,note);
+    }
+    function wire(from,to,opts={}){
+      const existing=edges.find(e=>e.from===from&&e.to===to);
+      if(existing)Object.assign(existing,opts);
+      else edges.push({from,to,...opts});
+    }
+    function line(path,opts={}){
+      const keys=split(path);
+      for(let i=1;i<keys.length;i++)wire(keys[i-1],keys[i],i===keys.length-1?opts:{});
+    }
+    // Each origin has a separate delivery target. Obligations are ANDs of
+    // alternatives, e.g. '@cache|store' accepts a hit or an actual store read.
+    function flow(key,name,rate,ms,path,opts={}){
+      const {type='http',kb=1,every=1,clock='load',need=path,note='',label=name}=opts;
+      const source=part(key,name,type,{rps:rate,kb,data:label},{},note,{source:true,anchor:true});
+      if(clock!=='load')source.clock={mode:clock,every,offset:opts.offset||0};
+      const lane={key,name,ms,rate,need:split(need),clock,every,kb,goal:spec.goal,...opts};
+      lane.need=split(need);
+      lanes.push(lane);
+      if(path)line(key+' '+path);
+      return lane;
+    }
+    // Additional CPU is per visit. RAM and volume are per replica in MiB.
+    function load(key,cpu=0,ram=0,volume=0){
+      const e=effects[key]??={cpu:0,ram:0,volume:0};
+      e.cpu+=cpu;e.ram+=ram;e.volume+=volume;
+    }
+    // Reservations for per-operation bookkeeping, separate from the
+    // calibrated cost of the underlying query or commit.
+    function io(key,when,ops,bytes){
+      load(key);
+      effects[key].io={when,ops,bytes};
+    }
+    function anchor(...keys){anchors.push(...keys);}
+    function expect(title,target){spec.criteria.push({title,target});}
+    function test(fn){spec.probes.push(fn);}
+    function host(keys,name,params){
+      spec.hosts.push({keys:split(keys),h:L.host('hPool'+(spec.hosts.length+1),'server',name,params)});
+    }
+    Object.assign(spec,{choose,num,part,app,db,queue,wire,line,flow,load,io,anchor,expect,test,host});
+    lessons[id](spec);
+    for(const control of controls)control.note||=spec.guidance?.[control.key];
+    // Order only the dependencies the business needs. Parallel branches
+    // can take either order. A shorter tier may omit an entire obligation.
+    for(const lane of lanes){
+      const required=new Set(lane.need.map(key=>key.split(':')[0]));
+      lane.sequences=(spec.dependencies?.[lane.key]||[]).map(path=>
+        split(path).filter(k=>required.has(k))).filter(path=>path.length>1);
+      lane.before=lane.sequences.flatMap(path=>path.slice(1).map((k,i)=>[path[i],k]));
+    }
+    for(const k of Object.keys(settings))assert(own(spec.settings,k),'未知架构决策 '+k);
+    return spec;
+  }
+  function recipe(r,id=r.key,x=0,y=0){
+    const n=L.makeNode(id,r.type,x,y,r.name,r.p);
+    if(Object.keys(r.tune).length)n.tune={...r.tune};
+    if(r.clock)n.clock={...r.clock};
+    n.role=r.key;
+    return n;
+  }
+  // Columns follow the longest dependency path. The previous column's
+  // barycentre keeps parallel read and write flows near their predecessors.
+  function arrange(d){
+    if(d.arch?.id==='metrics'){
+      const slots={src:[0,0],discover:[1,0],collect:[2,0],log:[3,0],roll:[4,0],tsdb:[5,1.35],
+        dash:[0,1],query:[1,1],cache:[2,1],archive:[0,2],compact:[1,2],cold:[2,2.25],
+        tick:[0,3.35],rule:[1,3.35],alarm:[2.35,3.35],router:[3.35,3.35],channel:[4.35,3.35],
+        watch:[3.1,2.32],watchdog:[4.1,2.32]};
+      if(d.nodes.every(n=>own(slots,n.role))&&new Set(d.nodes.map(n=>n.role)).size===d.nodes.length){
+        if(!d.nodes.some(n=>n.role==='archive')){
+          for(const k of ['tick','rule','alarm','router','channel'])slots[k][1]=2.25;
+          slots.tsdb=[3,1];
+        }
+        for(const n of d.nodes){const [x,y]=slots[n.role];n.x=Math.round(228*x);n.y=Math.round(182*y);}
+        return d;
+      }
+    }
+    const {out,order}=L.graph(d),rows=new Map(),cols=[];
+    for(const n of order){
+      const col=rows.get(n.id)||0;
+      (cols[col]??=[]).push(n);
+      for(const e of out.get(n.id))rows.set(e.to,Math.max(rows.get(e.to)||0,col+1));
+    }
+    const parents=new Map(order.map(n=>[n.id,[]])),index=new Map();
+    for(const e of d.edges)parents.get(e.to).push(e.from);
+    for(const [x,col] of cols.entries()){
+      const pos=n=>{const p=parents.get(n.id);return p.reduce((a,k)=>a+index.get(k),0)/Math.max(1,p.length);};
+      col.sort((a,b)=>pos(a)-pos(b));
+      for(const [y,n] of col.entries()){
+        const row=y-(col.length-1)/2;
+        index.set(n.id,row);n.x=x*229;n.y=Math.round(row*184);
+      }
+    }
+    return d;
+  }
+  function designFor(id,level=2,variant='a'){
+    const s=blueprint(id,level,{},variant==='b');
+    const blank=variant==='start';
+    const flow={...L.profile(),mode:'spike',seconds:s.seconds,begin:Math.floor(s.seconds/3),
+      length:Math.ceil(s.seconds/4),factor:s.boost,arrival:'fixed',drain:Math.max(10,s.drain||0)};
+    const d={format:'myNotes-system-design',version:1,name:s.title+' · '+levels[level],flow,
+      arch:{version:1,id,level,settings:{...s.settings}},nodes:[],edges:[]};
+    for(const r of Object.values(s.roles)){
+      if(blank?!s.anchors.includes(r.key):r.optional)continue;
+      const n=recipe(r);
+      if(blank&&!r.source){n.x=474;n.y=d.nodes.filter(o=>!L.isSource(o)).length*174;}
+      if(blank&&r.source)n.y=d.nodes.filter(L.isSource).length*174;
+      d.nodes.push(n);
+    }
+    if(!blank){
+      for(const [i,e] of s.edges.entries()){
+        const opts={...e};delete opts.from;delete opts.to;
+        d.edges.push(L.makeEdge('e'+(i+1),e.from,e.to,opts));
+      }
+      if(s.hosts.length)d.hosts=s.hosts.map(p=>p.h);
+      for(const {h,keys} of s.hosts)for(const n of d.nodes)if(keys.includes(n.id))n.on=[h.id];
+      arrange(d);
+    }
+    return L.validate(d);
+  }
+  function supportsAccess(n,op){
+    const family=L.familyOf(n);
+    if(op==='scan')return family==='db';
+    return (op==='read'||op==='write')&&(['store','db'].includes(family)||['prometheus','zset'].includes(n.type));
+  }
+  function extend(original,d){
+    let s;
+    if(own(original,'arch')){
+      const a=original.arch;
+      assert(a&&a.version===1&&a.settings,'未知的架构练习版本');
+      s=blueprint(a.id,a.level,a.settings);
+      d.arch={version:1,id:s.id,level:s.level,settings:{...s.settings}};
+    }
+    for(const [i,n] of d.nodes.entries()){
+      const raw=original.nodes[i];
+      if(own(raw,'clock')){
+        const c=raw.clock;
+        assert(L.isSource(n)&&c&&['steady','pulse'].includes(c.mode)&&Number.isInteger(c.every)&&
+          c.every>=1&&c.every<=300&&Number.isInteger(c.offset)&&c.offset>=0&&c.offset<c.every,
+          '独立时钟仅用于流量源，周期 1–300 秒，起始偏移需小于周期。');
+        n.clock={mode:c.mode,every:c.every,offset:c.offset};
+      }
+      if(raw.role!=null){
+        const r=s?.roles[raw.role];
+        assert(typeof raw.role==='string'&&r&&r.types.includes(n.type),'职责与技术不兼容。请先调整职责或选择兼容技术。');
+        n.role=r.key;
+        const effect=s.effects[r.key];
+        if(effect)Object.defineProperty(n,'extraLoad',{value:effect});
+        if(r.bind)r.bind(n);
+      }
+    }
+    for(const [i,e] of d.edges.entries()){
+      const op=original.edges[i].access;
+      if(op!=null){
+        const target=d.nodes.find(n=>n.id===e.to);
+        assert(target&&supportsAccess(target,op),'连线目标不支持这种读写操作。全表扫描只适用于数据库。');
+        e.access=op;
+      }
+    }
+  }
+  const upperOnly={objects:['gc'],vod:['version'],metrics:['absent','resolution'],hotel:['late','minutes'],wallet:['key'],drive:['cursor','life'],exchange:['replay','snapshot'],image:['prefix'],video:['key'],mail:['cursor'],maps:['assign']};
+  const decisionFields=s=>s.controls.filter(f=>(s.plus||!upperOnly[s.id]?.includes(f.key))&&
+    (s.pro||s.id!=='maps'||f.key!=='off'));
+  // Change only dimensions owned by the decision. Preserve deployment,
+  // user wiring, overridden labels and unrelated calibrated parameters.
+  function revise(d,changes){
+    const s=specOf(d),next=copy(d);
+    Object.assign(next.arch.settings,changes);
+    const revised=specOf(next);
+    const role=id=>d.nodes.find(n=>n.id===id)?.role;
+    for(const e of next.edges){
+      const from=role(e.from),to=role(e.to);
+      const match=x=>x.from===from&&x.to===to;
+      const before=s.edges.find(match),after=revised.edges.find(match);
+      if(!before||!after)continue;
+      for(const k of ['calls','kb','label'])if(before[k]!==after[k]&&after[k]!=null){
+        if(k!=='label'||!e.label||e.label===before.label)e[k]=after[k];
+      }
+    }
+    if(s.id==='board'&&s.settings.take!==revised.settings.take){
+      const rank=next.nodes.find(n=>n.role==='rank');
+      if(rank)rank.tune={...rank.tune,returned:revised.settings.take};
+    }
+    return L.validate(next);
+  }
+  const A={lessons,levels,decisionFields,revise,supportsAccess,split,blueprint,specOf,recipe,arrange,designFor,extend,copy,
+    define(id,build){assert(own(L.interviews,id)&&!lessons[id],'重复的架构案例 '+id);lessons[id]=build;}};
+  L.Arch=A;
+})();
+
+/* Measure outcomes when the last required effect actually completes. An
+ * enqueue ACK, cache shortcut and a durable write are separate observations.
+ * Keep tickets only while the corresponding event is live. */
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab,A=L.Arch;
+  const at95=a=>a.length?a.sort((x,y)=>x-y)[Math.ceil(a.length*.95)-1]:null;
+  const parse=need=>need.map(expr=>expr.split('|').map(x=>{
+    const [role,num]=x.split(':');return {role,n:+num||1};
+  }));
+  const each=(r,fn)=>{if(Array.isArray(r))for(const item of r)each(item,fn);else if(r)fn(r);};
+  function observe(d){
+    const spec=A.specOf(d),lanes=new Map();
+    const tests=new Map(),required=new Map(),journal={};
+    const triggered=new Set(spec.lanes.filter(l=>l.triggered).map(l=>l.key));
+    // A successful producer invocation creates a private branch token.
+    // Segments from different renditions can finish out of order, but a
+    // sibling branch cannot claim another rendition's conversion.
+    const pairs=spec.pairs||{},paired=new Set(Object.values(pairs));
+    const branches=new WeakMap();
+    function descend(trace,role){
+      if(!trace||!pairs[role])return trace;
+      const child=Object.create(trace);
+      branches.set(child,{key:pairs[role],used:false});
+      return child;
+    }
+    let emit;
+    for(const lane of spec.lanes){
+      const {key,name,ms,api=ms,goal}=lane;
+      const row={key,name,ms,api,goal,sent:0,accepted:0,delivered:0,good:0,missing:0,late:0,
+        failed:0,duplicates:0,miss:{},counts:{},physical:{},precedence:{},beforeAck:{},lag:[],wait:[],perSecond:[]};
+      lanes.set(key,row);tests.set(key,parse(lane.need));
+      required.set(key,Object.fromEntries(tests.get(key).flat().map(v=>[v.role,v.n])));
+    }
+    function launch(trace,n,begin){
+      const row=lanes.get(n.role);
+      if(!row)return;
+      row.sent++;
+      // Non-enumerable so sampled traces sent back to the UI do not carry
+      // a reference to the entire run or leak internal bookkeeping.
+      Object.defineProperty(trace,'activity',{value:{row,begin,pending:0,ack:null,done:false,failed:false,
+        hits:Object.create(null),first:Object.create(null),last:Object.create(null),ready:Object.create(null),dispatch:Object.create(null),sizes:Object.create(null)}});
+    }
+    function dispatch(trace,role,now){
+      if(role)each(trace?.activity,t=>t.dispatch[role]??=now);
+    }
+    function record(trace,role,now,kb,sentAt){
+      if(!role)return;
+      // One batched write may vouch for hundreds of members. Charge
+      // and count the physical operation once per participating flow.
+      if(paired.has(role)){
+        const branch=branches.get(trace);
+        if(!branch||branch.key!==role||branch.used)
+          each(trace?.activity,t=>{t.row.unpaired=(t.row.unpaired||0)+1;});
+        else branch.used=true;
+      }
+      const physical=Array.isArray(trace?.activity)?new Set():null;
+      each(trace?.activity,t=>{
+        if(!physical?.has(t.row)){
+          t.row.physical[role]=(t.row.physical[role]||0)+1;
+          physical?.add(t.row);
+        }
+        const count=t.hits[role]=(t.hits[role]||0)+1;
+        if(count===1)t.first[role]=now;
+        t.last[role]=now;
+        // An authorized retry may read the same prerequisite again. Compare
+        // with the first full set (e.g. all video renditions), not a later retry.
+        if(count===(required.get(t.row.key)[role]||1))t.ready[role]=now;
+        if(kb!=null)t.sizes[role]=Math.min(t.sizes[role]??Infinity,kb);
+        const raw=role.replace(/_(write|read|scan|put|get)$/,'');
+        // A PUT and a later GET can target the same object store. Keep
+        // each operation's own dispatch time when evaluating precedence.
+        if(raw!==role)t.dispatch[role]=Math.min(t.dispatch[role]??Infinity,sentAt??t.dispatch[raw]);
+        t.row.counts[role]=(t.row.counts[role]||0)+1;
+      });
+    }
+    function finish(t,now){
+      if(t.done||t.pending||t.ack===null)return;
+      t.done=true;
+      const row=t.row;
+      if(t.failed){
+        const protectedRole=spec.lanes.find(v=>v.key===row.key).protect;
+        if(t.policy&&t.dispatch[protectedRole]!=null)row.leaked=(row.leaked||0)+1;
+        if(t.policy&&t.dispatch[protectedRole]==null&&t.ack-t.begin<=row.api){
+          row.protected=(row.protected||0)+1;
+          row.good++;return;
+        }
+        row.failed++;return;
+      }
+      const rules=tests.get(row.key);
+      let missing=false;
+      for(const any of rules)if(!any.some(({role,n})=>(t.hits[role]||0)>=n)){
+        const k=any.map(v=>v.role).join('|');row.miss[k]=(row.miss[k]||0)+1;missing=true;
+      }
+      const lane=spec.lanes.find(v=>v.key===row.key);
+      for(const [k,min] of Object.entries(lane.min||{})){
+        if(t.hits[k]&&!(t.sizes[k]>=min-1e-8)){
+          row.miss[k]=(row.miss[k]||0)+1;row.undersized=(row.undersized||0)+1;missing=true;
+        }
+      }
+      // Some jobs may carry the complete content or a pointer. Check
+      // actual bytes and causal evidence on each ticket, never an average.
+      const bad=lane.evidence?.(t);
+      if(bad){row.miss[bad]=(row.miss[bad]||0)+1;missing=true;}
+      if(missing){row.missing++;return;}
+      if(lane.once?.some(k=>t.hits[k]>1)){row.duplicates++;return;}
+      // Count *all* causally ordered outcomes. The small evidence sample
+      // below is for inspection only. Concurrent starts cannot earn credit
+      // by making the second operation arbitrarily slow.
+      for(const left of Object.keys(t.ready))for(const right of Object.keys(t.dispatch)){
+        if(t.ready[left]<=t.dispatch[right]){
+          const k=left+'>'+right;
+          row.precedence[k]=(row.precedence[k]||0)+1;
+        }
+      }
+      for(const k of Object.keys(t.ready))if(t.ready[k]<=t.ack)
+        row.beforeAck[k]=(row.beforeAck[k]||0)+1;
+      const elapsed=now-t.begin;
+      row.delivered++;row.lag.push(elapsed);
+      spec.react?.({key:row.key,begin:t.begin,now,emit,journal,hits:t.hits});
+      if(elapsed<=row.ms&&t.ack-t.begin<=row.api)row.good++;
+      else row.late++;
+      const sec=Math.floor(now/1000);
+      row.perSecond[sec]=(row.perSecond[sec]||0)+1;
+      // Keep one illustration, preferring a counterexample. The rubric
+      // uses the complete counters above, independent of the retained example.
+      const broken=lane.before.find(([a,b])=>!(t.ready[a]<=t.dispatch[b]));
+      if(!row.example||!row.example.broken&&(broken||elapsed>row.example.elapsed))
+        row.example={begin:t.begin,ack:t.ack,end:now,elapsed,broken,dispatch:t.dispatch,
+          hits:t.hits,first:t.first,last:t.last};
+    }
+    function accept(trace,success,now){
+      each(trace.activity,t=>{
+        t.ack=now;t.failed||=!success;
+        if(success){t.row.accepted++;t.row.wait.push(now-t.begin);}
+        finish(t,now);
+      });
+    }
+    function asyncWork(trace){
+      const a=trace?.activity;
+      each(a,t=>t.pending++);
+      return (success,now)=>each(a,t=>{
+        t.pending--;t.failed||=!success;finish(t,now);
+      });
+    }
+    function batch(trace,members){
+      const result={...trace};
+      Object.defineProperty(result,'activity',{value:members.map(([item])=>item.trace?.activity)});
+      return result;
+    }
+    function report(){
+      for(const row of lanes.values()){
+        row.p95=at95(row.lag);row.ack95=at95(row.wait);
+        row.ratio=row.sent?100*row.good/row.sent:0;
+        row.open=row.sent-row.failed-row.delivered-row.missing-row.duplicates-(row.protected||0);
+        delete row.lag;delete row.wait;
+      }
+      return Object.fromEntries(lanes);
+    }
+    function refuse(trace,role){
+      each(trace?.activity,t=>{
+        const lane=spec.lanes.find(l=>l.key===t.row.key);
+        if(role&&lane.refusal===role)t.policy=true;
+      });
+    }
+    return {launch,record,dispatch,descend,accept,asyncWork,batch,report,journal,refuse,
+      triggered:n=>triggered.has(n.role),listen:fn=>{emit=fn;}};
+  }
+  A.observe=observe;
+})();
+
+/* Architecture rubric. A topology is evidence of reachability, not delivery.
+ * A delivery receipt is not a proof of cross-request correctness. Evaluate both
+ * and keep efficiency separate from hard service and safety commitments. */
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab,A=L.Arch;
+  const f=(n,places=1)=>Number.isFinite(n)?n.toLocaleString('en-US',{maximumFractionDigits:places}):'—';
+  const per=(x,y)=>y?x*100/y:0;
+  const roundNames={live:'当前画布',normal:'常态',peak:'高峰',fault:'故障与恢复'};
+  const roleTitle=(s,k)=>s.roles[k.replace(/^@/,'').replace(/_(write|read|scan|put|get)$/,'')]?.name||k;
+  function effectTitle(s,key){
+    const verb=key.match(/_(write|read|scan|put|get)$/)?.[1];
+    return (key.startsWith('@')?'命中':'')+roleTitle(s,key)+
+      (verb?' · '+{read:'点读',write:'写入',scan:'扫描',put:'存入',get:'取回'}[verb]:'');
+  }
+  function timeline(s,e){
+    if(!e)return null;
+    const tagged=Object.keys(e.hits).filter(k=>/_(write|read|scan|put|get)$/.test(k)||k.startsWith('@'));
+    const base=k=>k.replace(/^@/,'').replace(/_(write|read|scan|put|get)$/,'');
+    const omit=new Set(tagged.map(base));
+    const steps=Object.keys(e.hits).filter(k=>!omit.has(k)).map(k=>({
+      key:k,label:effectTitle(s,k),count:e.hits[k],
+      sent:(e.dispatch[k]??e.dispatch[base(k)]??e.begin)-e.begin,
+      first:e.first[k]-e.begin,end:e.last[k]-e.begin
+    })).sort((a,b)=>a.end-b.end);
+    return {ack:e.ack-e.begin,elapsed:e.elapsed,begin:e.begin,broken:e.broken,steps};
+  }
+  const roundList=['normal','peak','fault'];
+  // Instructions and assessment use the same level-specific targets. Some
+  // targets follow a learner's own replication / storage configuration.
+  function requirements(d,s=A.specOf(d)){
+    const node=k=>d.nodes.find(n=>n.role===k);
+    const tune=k=>node(k)?L.tune(node(k)):{};
+    return s.criteria.map(({title,target})=>({title,expected:typeof target==='function'?target({node,tune}):target}));
+  }
+  function context(d,result,a,round){
+    const s=A.specOf(d),checks=[],facts=[],story=[],laneRows=[];
+    const byKey=new Map();
+    for(const n of d.nodes)if(n.role){
+      const v=byKey.get(n.role)||[];v.push(n);byKey.set(n.role,v);
+    }
+    const nodes=k=>byKey.get(k)||[];
+    const node=k=>nodes(k)[0],tune=k=>node(k)?L.tune(node(k)):{};
+    const stat=k=>result.nodes[node(k)?.id]||{};
+    const paths=(from,to,strict=false)=>{
+      const seen=new Set(nodes(from).map(n=>n.id));
+      const out=L.graph(d).out;
+      for(const id of seen)for(const e of out.get(id)||[]){
+        if(d.nodes.find(n=>n.id===id).p.policy==='split'&&!e.weight)continue;
+        if(nodes(to).some(n=>n.id===e.to))return true;
+        if(!strict)seen.add(e.to);
+      }
+      return false;
+    };
+    function check(title,pass,actual,expected,fix,keys='',group='safety'){
+      const roles=A.split(keys);
+      checks.push({title,pass:!!pass,actual:String(actual),expected:String(expected),fix,
+        roles,ids:roles.flatMap(k=>nodes(k).map(n=>n.id)),group});
+    }
+    function fact(label,value,unit='',note='',digits=2){
+      facts.push({label,value:Number.isFinite(value)||typeof value==='string'?value:null,unit,note,digits});
+    }
+    function event(at,action,evidence){story.push([String(at),String(action),String(evidence)]);}
+    const lanes=result.lanes;
+    function order(key,left,right){
+      const row=lanes[key];
+      return row?.delivered>0&&row.precedence[left+'>'+right]===row.delivered;
+    }
+    function independent(keys){
+      const ids=new Map();
+      for(const k of A.split(keys)){
+        if(!node(k))return false;
+        for(const n of nodes(k))for(const id of a.plan.nodes.get(n.id).hosts){
+          if(ids.has(id)&&ids.get(id)!==k)return false;
+          ids.set(id,k);
+        }
+      }
+      return true;
+    }
+    const active=k=>nodes(k).some(n=>result.nodes[n.id]?.served>0);
+    return {d,result,a,s,checks,facts,story,laneRows,nodes,node,tune,stat,paths,active,lanes,independent,order,
+      check,fact,event,round,f,per};
+  }
+  function review(d,result,a,round='live'){
+    const ctx=context(d,result,a,round);
+    const {s,check,checks,lanes,laneRows,nodes,stat}=ctx;
+    // A count window or duplicate role that invalidates evidence must
+    // also fail the live business report and capacity probes.
+    for(const message of gates(d))check('交付约束',false,message,'每条凭据对应有效的交付',message,'','contract');
+    for(const lane of s.lanes){
+      const row=lanes[lane.key],goal=round==='fault'?(lane.recover??s.recover):lane.goal;
+      const required=lane.need.map(expr=>expr.split('|').map(t=>{
+        const [key,count]=t.split(':'),verb=key.match(/_(read|write|scan|put|get)$/)?.[1];
+        return (key[0]==='@'?'命中':'')+roleTitle(s,key)+(verb?{read:'点读',write:'写入',scan:'扫描',put:'存入',get:'取回'}[verb]:'')+(count?' × '+count:'');
+      }).join(' 或 '));
+      const miss=Object.entries(row.miss).sort((a,b)=>b[1]-a[1])[0];
+      const reasons=miss?.[0].split('|').map(k=>k.replace(/^@/,'').replace(/_(write|read|scan|put|get)$/,''))||[];
+      const label=miss?reasons.map(k=>roleTitle(s,k)).join(' 或 '):'';
+      const busy=Object.values(s.roles).filter(r=>!r.source&&ctx.paths(lane.key,r.key))
+        .sort((l,r)=>(stat(r.key).dropped||0)-(stat(l.key).dropped||0)||(stat(r.key).peakUsage||0)-(stat(l.key).peakUsage||0))[0];
+      const cause=row.undersized?'传入「'+label+'」的实际载荷小于业务下限，检查上游输出大小和连线覆盖值。':miss?f(miss[1])+' 笔缺少「'+label+'」凭据，检查分支、读写操作和缓存短路。':
+        row.duplicates?'检查同一次交付中的重复写入、扇出和重试。':
+        '先看'+(busy?'「'+busy.name+'」的排队和失败':'下游连线')+'，再核对截止时间和网络等待。';
+      const ok=row.sent>0&&row.ratio+1e-8>=goal;
+      const detail={...row,goal,pass:ok,required};
+      detail.example=timeline(s,row.example);
+      delete detail.beforeAck;delete detail.perSecond;delete detail.precedence;
+      // Compare completion of the whole prerequisite with *dispatch* of
+      // the next effect for every delivery, including asynchronous batches.
+      for(const [left,right] of lane.before){
+        const n=row.delivered-(row.precedence[left+'>'+right]||0);
+        if(!n)continue;
+        const trail=effectTitle(s,left)+' → '+effectTitle(s,right);
+        const roles=[left,right].map(k=>k.replace(/_(write|read|scan|put|get)$/,''));
+        check(lane.name+' · 先后关系',false,n+' / '+row.delivered+' 笔未满足「'+trail+'」',
+          '前一步全部完成，才能发起后一步。','在上游选择顺序调用并调整顺序，或把后一步接在已完成的环节后面。',roles.join(' '),'contract');
+      }
+      laneRows.push(detail);
+      check(lane.name,ok,f(row.good)+' / '+f(row.sent)+(lane.refusal?' 正确执行或拒绝 · ':' 按时 · ')+f(row.ratio,2)+'%',
+        '≥ '+goal+'% 在 '+(row.api===row.ms?'':row.api+' ms 内确认、')+row.ms+' ms 内交付',
+        cause,[lane.key,...(reasons.length?reasons:busy?[busy.key]:[])].join(' '),'delivery');
+      if(row.missing||row.duplicates)check(lane.name+' 的结果凭据',false,'缺 '+row.missing+' · 重复 '+row.duplicates,
+        '已回应的请求不得跳过必要步骤或多次产生排他结果',cause,[lane.key,...reasons].join(' '),'contract');
+    }
+    // Optional caches may answer warm traffic, but they cannot substitute
+    // for a disconnected source of truth during the cold-start probe.
+    for(const key of s.anchors){
+      const r=s.roles[key];
+      const found=nodes(key).filter(n=>n.id===key);
+      check(r.name+' 可达',found.length===1&&(r.source||s.lanes.some(l=>ctx.paths(l.key,key))),
+        found.length?found[0].name:'缺少端点','保留题设端点，并接入有效路径','从组件库添加相应职责并接好连线。',key,'contract');
+    }
+    for(const lane of s.lanes){
+      for(const expr of lane.need){
+        const roles=expr.split('|').map(x=>x.split(':')[0].replace(/^@/,'').replace(/_(write|read|scan|put|get)$/,''));
+        const relevant=roles.filter(k=>s.roles[k]);
+        if(!relevant.some(k=>ctx.paths(lane.key,k)))check(lane.name+' 的下游',false,'没有有效连线',
+          relevant.map(k=>roleTitle(s,k)).join(' 或 '),'确认职责与连线方向，分流权重不能为零。',[lane.key,...relevant].join(' '),'contract');
+      }
+    }
+    const targets=new Map(requirements(d,s).map(c=>[c.title,c.expected]));
+    const verify=(title,passed,actual,fix,keys)=>{
+      L.assert(targets.has(title),'业务检查与题设不一致。');
+      check(title,passed,actual,targets.get(title),fix,keys);
+      targets.delete(title);
+    };
+    for(const fn of s.probes)fn({...ctx,check:verify});
+    L.assert(!targets.size,'业务检查有遗漏。');
+    const cost=L.interviewCost(d,a,result);
+    const main=laneRows.find(l=>l.key===(s.primary||'src'))||laneRows[0];
+    // Sampling more frequently cannot manufacture more monitored machines.
+    // Price the same target population over the same interval across designs.
+    const fleetCost=cost.total*s.cells;
+    const units=s.monitoredTargets?s.monitoredTargets*(result.inputSeconds/60)*(main.sent?main.good/main.sent:0):main.good*s.cells;
+    const basis=s.monitoredTargets?'每千目标分钟':'每千笔';
+    const unit=units?fleetCost*1000/units:null;
+    const peak=a.bottleneck;
+    const fault=s.hazard;
+    // One outage on a shared host can remove several replicas and
+    // unrelated services. Record the affected placement in the debrief.
+    let incident=null;
+    if(round==='fault'){
+      const machine=[...a.plan.machines.values()].find(m=>m.spec.down&&m.spec.victim===m.position+1);
+      const n=ctx.node(fault.key);
+      if(machine){
+        const affected=result.resources.hosts.find(m=>m.id===machine.id)?.interrupted||[];
+        const occupants=affected.map(id=>d.nodes.find(n=>n.id===id)).filter(Boolean);
+        const names=[...new Set(occupants.map(n=>n.name))];
+        incident={name:machine.label,kind:'host',start:machine.spec.at,seconds:machine.spec.down,
+          members:names,replicas:occupants.length,ids:[...new Set(occupants.map(n=>n.id))]};
+      }else if(n)incident={name:n.name,kind:fault.kind,start:n.p.at,seconds:n.p.down,factor:n.p.slow,
+        replicas:1,members:[n.name],ids:[n.id]};
+    }
+    const healthy=checks.every(c=>c.pass);
+    return {round,roundName:roundNames[round],checks,lanes:laneRows,facts:ctx.facts,story:ctx.story,
+      pass:healthy,id:s.id,level:s.level,cells:s.cells,primary:main.key,cost,unit,units,basis,fleetCost,fault,incident,
+      pressure:peak?{name:peak.name,kind:peak.kind,id:peak.id,limit:peak.cap}:null};
+  }
+  function stage(d,key){
+    const next=A.copy(d),s=A.specOf(d);
+    next.flow={...A.designFor(s.id,s.level).flow,mode:key==='normal'?'steady':'spike',
+      seed:{normal:37,peak:73,fault:109}[key],arrival:'fixed'};
+    const norm=A.blueprint(s.id,s.level);
+    for(const field of norm.controls)if(field.given)next.arch.settings[field.key]=field.initial;
+    const fixed=A.specOf(next);
+    for(const h of next.hosts||[])h.down=0;
+    for(const n of next.nodes){
+      const r=fixed.roles[n.role];
+      if(L.isSource(n)){
+        if(!r?.source)continue;
+        n.p={...L.defaults(r.type),...r.p};delete n.tune;
+        if(r.clock)n.clock={...r.clock};else delete n.clock;
+        continue;
+      }
+      n.p.fault='off';
+      // A learner may calibrate arbitrary workloads on the open canvas.
+      // In a scored comparison the same job has a common minimum work cost.
+      const base=L.defaults(n.type);
+      const min=r&&r.p.ms!=null?r.p.ms:base.ms;
+      n.p.ms=Math.max(n.p.ms,min);
+      n.p.cv=Math.max(n.p.cv,r?.p.cv??base.cv);
+      const costs=L.tune(n);
+      if(costs.cpuPct!=null){
+        const baseline=L.tune({...n,tune:null});
+        n.tune={...n.tune,cpuPct:Math.max(costs.cpuPct,r?.tune.cpuPct??baseline.cpuPct),
+          rss:Math.max(costs.rss,r?.tune.rss??baseline.rss)};
+      }
+      if(L.familyOf(n)==='db'){
+        n.p.writeMs=Math.max(n.p.writeMs,r?.p.writeMs??base.writeMs);
+        n.p.rowBytes=Math.max(n.p.rowBytes,r?.p.rowBytes??base.rowBytes);
+      }
+      if(L.familyOf(n)==='cache'){
+        const hit=r?.p.hit??base.hit;
+        n.p.hit=Math.min(n.p.hit,hit,key==='fault'?(fixed.cold??40):100);
+      }
+      if(key==='fault'&&n.role===s.hazard?.key){
+        const h=s.hazard;
+        Object.assign(n.p,{fault:h.kind||'slow',at:next.flow.begin,down:h.seconds||2,slow:h.factor||4});
+      }
+    }
+    if(key==='fault'&&s.pro&&s.hazard.kind==='one'){
+      const n=next.nodes.find(x=>x.role===s.hazard.key);
+      if(n?.on?.length){
+        const {plan}=L.analyze(L.validate(next));
+        const group=plan.nodes.get(n.id);
+        const hosts=[...new Set(group.usable.filter(r=>r.initial).map(r=>r.host))];
+        const occupancy=m=>m.members.filter(v=>plan.nodes.get(v.id).slots[v.index].initial).length;
+        const victim=hosts.map(id=>plan.machines.get(id)).filter(m=>m?.group&&L.metal(m.kind))
+          .sort((x,y)=>occupancy(y)-occupancy(x)||x.id.localeCompare(y.id))[0];
+        if(victim){
+          const h=next.hosts.find(x=>x.id===victim.group);
+          Object.assign(h,{at:next.flow.begin,down:s.hazard.seconds||2,victim:victim.position+1});
+          n.p.fault='off';
+        }
+      }
+    }
+    if(key==='fault')fixed.disturb?.(next);
+    return L.validate(next);
+  }
+  function gates(d){
+    const s=A.specOf(d),nodes=d.nodes;
+    const errors=L.preflight(d);
+    const matched=key=>nodes.filter(n=>n.role===key);
+    if(!matched(s.hazard.key).length)errors.push('故障轮需要「'+s.roles[s.hazard.key].name+'」职责，请先为对应的组件分配职责。');
+    for(const key of s.anchors)if(!matched(key).some(n=>n.id===key))errors.push('需保留题设端点「'+s.roles[key].name+'」。');
+    for(const n of nodes){
+      const r=s.roles[n.role];
+      if(L.isSource(n)&&(!r?.source||n.id!==r.key))errors.push('评审只使用题设输入，移除额外的流量源。');
+      if(n.p.windowMs&&L.tune(n).emit==='count'){
+        const allowed=(s.id==='aggregate'&&n.role==='window')||(s.id==='short'&&n.role==='events');
+        const out=L.graph(d).out,seen=new Set([n.id]);
+        for(const k of seen)for(const e of out.get(k))seen.add(e.to);
+        const wrong=nodes.some(x=>x.id!==n.id&&seen.has(x.id)&&!(s.id==='aggregate'&&x.role==='totals'));
+        const mixed=s.lanes.some(l=>{
+          if(l.key==='src')return false;
+          const path=new Set([l.key]);
+          for(const k of path)for(const e of out.get(k)||[])path.add(e.to);
+          return path.has(n.id);
+        });
+        if(!allowed||wrong||mixed)errors.push(n.name+' 的计数窗口不能代替逐笔结果。仅点击聚合和短链计数允许专用汇总路径。');
+      }
+      if(r?.p.job&&n.p.job!==r.p.job)errors.push(n.name+' 应执行「'+L.jobs[r.p.job][0]+'」，可从本题组件库重新添加。');
+      if(r?.source&&n.type!==r.type)errors.push(n.name+' 的输入协议与题设不符。');
+    }
+    for(const r of Object.values(s.roles))if(matched(r.key).length>1&&!r.multiple)
+      errors.push('「'+r.name+'」只绑定一个逻辑组件。增加实例或为副本分配其他职责。');
+    return [...new Set(errors)];
+  }
+  // Report the common reference workload without changing the learner's
+  // editable design. The separate injected failure is shown on its own round.
+  function calibrationChanges(d,trial){
+    const changes=[];
+    const labels={ms:'本地处理 ms',cv:'耗时波动',writeMs:'写入 ms',rowBytes:'每行字节',
+      cpuPct:'CPU 占比 %',rss:'常驻内存 MiB',hit:'命中率 %'};
+    for(const node of d.nodes){
+      const tested=trial.nodes.find(n=>n.id===node.id);
+      if(!tested)continue;
+      if(L.isSource(node)){
+        if(node.p.rps!==tested.p.rps||node.p.kb!==tested.p.kb||JSON.stringify(node.clock)!==JSON.stringify(tested.clock))
+          changes.push([node.name,'入口负载','画布自定','题设输入']);
+        continue;
+      }
+      const a=L.tune(node),b=L.tune(tested);
+      for(const [k,title] of Object.entries(labels)){
+        const x=node.p[k]??a[k],y=tested.p[k]??b[k];
+        if(Number.isFinite(x)&&Number.isFinite(y)&&x!==y)changes.push([node.name,title,x,y]);
+      }
+    }
+    return changes;
+  }
+  function measure(d,label,report=()=>{}){
+    const errors=gates(d),rounds=[];
+    let normalized=[];
+    if(!errors.length)for(const key of roundList){
+      report({label,round:roundNames[key]});
+      try{
+        const trial=stage(d,key);
+        if(key==='normal')normalized=calibrationChanges(d,trial);
+        rounds.push(L.simulate(trial,{trace:false,quotaArrivals:true,round:key}).review);
+      }catch(e){errors.push(e.message);break;}
+    }
+    const valid=!errors.length&&rounds.length===roundList.length;
+    const pass=valid&&rounds.every(t=>t.pass);
+    const total=rounds.reduce((v,t)=>v+t.fleetCost,0),good=rounds.reduce((v,t)=>v+t.units,0);
+    const basis=d.arch.id==='metrics'?'每千目标分钟':'每千笔';
+    return {label,errors,rounds,valid,pass,basis,normalized,total:valid?total:null,unit:valid&&good?1000*total/good:null};
+  }
+  function score(row,budget,level){
+    const groups=[['contract','交付路径',15],['safety','业务正确性',30],['delivery','按时交付',25],['fault','故障恢复',15]];
+    const detail=groups.map(([key,label,weight])=>{
+      const list=row.rounds.filter(r=>key==='fault'?r.round==='fault':r.round!=='fault')
+        .flatMap(r=>r.checks).filter(c=>key==='fault'||c.group===key);
+      const points=list.length?Math.round(weight*list.filter(c=>c.pass).length/list.length):0;
+      return {key,label,weight,points};
+    });
+    const efficient=!!row.unit&&row.unit<=budget;
+    const efficientUnit=budget/[0,2,1.75,1.5][level];
+    const econ=row.unit?Math.min(1,efficientUnit/row.unit):0;
+    detail.push({key:'cost',label:'资源效率',weight:15,points:row.pass?Math.round(econ*15):0});
+    const passed=row.pass&&(level===1||efficient);
+    const subtotal=detail.reduce((a,c)=>a+c.points,0);
+    const points=passed?subtotal:Math.min(subtotal,79);
+    return {...row,budget,efficient,passed,subtotal,points,detail};
+  }
+  function assess(input,settings={},report=()=>{}){
+    const d=L.validate(input);
+    L.assert(d.arch&&d.arch.id===settings.id&&d.arch.level===settings.level,'案例或难度与当前作答不匹配');
+    const {id,level}=d.arch;
+    const student=settings.reference?null:measure(d,'当前设计',report);
+    const refs=['a','b'].map((v,i)=>measure(A.designFor(id,level,v),i?'参考 B':'参考 A',report));
+    const best=Math.min(...refs.filter(r=>r.pass&&r.unit>0).map(r=>r.unit));
+    L.assert(Number.isFinite(best),'参考方案未通过本轮条件，请检查版本。');
+    const budget=best*[0,2,1.75,1.5][level];
+    const scored=student&&score(student,budget,level);
+    let cut=null;
+    if(student?.pass&&settings.optimize!==false){
+      const candidates=d.nodes.filter(n=>n.p.copies>1&&!L.effective(d,n))
+        .sort((a,b)=>b.p.copies-a.p.copies).slice(0,3);
+      for(const n of candidates){
+        const trial=A.copy(d);
+        trial.nodes.find(x=>x.id===n.id).p.copies--;
+        const probe=measure(trial,'减配复测',report);
+        if(probe.pass&&probe.unit<student.unit&&(!cut||probe.unit<cut.unit))
+          cut={id:n.id,name:n.name,copies:n.p.copies-1,unit:probe.unit,change:100*(1-probe.unit/student.unit)};
+      }
+    }
+    return {id,level,student:scored,refs:refs.map(r=>score(r,budget,level)),cut,best,budget};
+  }
+  // This is a live workload exploration. The workbook separately resets
+  // inputs, injects a failure and evaluates the fixed three-round contract.
+  function capacity(d,settings,report){
+    const {period,budget,loss,repeats=1,slo=0}=settings;
+    const roots=d.nodes.filter(n=>L.isSource(n)&&!n.clock);
+    const load=roots.reduce((sum,n)=>sum+L.sourceRate(n),0);
+    L.assert(load>0,'至少保留一条跟随流量曲线的业务流。');
+    const a=L.analyze(d),record=[],baseSeed=d.flow.seed;
+    const seeds=Array.from({length:repeats},(_,i)=>1+(baseSeed-1+i)%L.ranges.seed[1]);
+    const fixed=Math.max(0,a.base-load);
+    const fanout=1+[...a.links.values()].reduce((sum,e)=>sum+e.ratio,0);
+    // Budget the browser's event volume, never silently clip the offered
+    // rate at a machine limit or pass an incomplete simulated time series.
+    const maxRate=Math.max(1,Math.floor(Math.min(220000,850000/fanout)/period-fixed));
+    const seen=new Map();
+    function probe(rate){
+      if(seen.has(rate))return seen.get(rate);
+      const runs=seeds.map(seed=>{
+        d.flow.seed=seed;
+        const r=L.simulate(d,{loadScale:rate/load,trace:false,light:true,round:'live'});
+        const onTime=per(r.timely,r.sent),backgroundLoss=r.background.loss;
+        const failures=r.review.checks.filter(c=>!c.pass).map(c=>c.title);
+        const pass=r.ok>0&&r.p95!=null&&r.p95<=budget&&r.loss<=loss&&backgroundLoss<=loss&&onTime>=slo&&r.review.pass;
+        const lanes=r.review.lanes.map(l=>({key:l.key,name:l.name,ratio:l.ratio,sent:l.sent,good:l.good,p95:l.p95}));
+        return {seed,sent:r.sent,failed:r.failed,open:r.open,endOpen:r.timeline[period-1].open,p95:r.p95,
+          throughput:r.throughput,loss:r.loss,onTime,backgroundLoss,pass,failures,lanes};
+      });
+      const sum=k=>runs.reduce((s,r)=>s+r[k],0),max=k=>Math.max(...runs.map(r=>r[k]));
+      const row={rate,sent:sum('sent'),failed:sum('failed'),open:sum('open'),endOpen:max('endOpen'),
+        p95:runs.some(r=>r.p95==null)?null:max('p95'),throughput:sum('throughput')/repeats,
+        loss:max('loss'),onTime:Math.min(...runs.map(r=>r.onTime)),backgroundLoss:max('backgroundLoss'),
+        failures:[...new Set(runs.flatMap(r=>r.failures))],pass:runs.every(r=>r.pass),runs};
+      record.push(row);report(row);seen.set(rate,row.pass);
+      return row.pass;
+    }
+    // Very low rates may not contain even one request of a rare class.
+    // Start at the chosen mixture and keep the highest actual passing probe.
+    let high=Math.max(1,Math.min(Math.round(load),maxRate)),low=0;
+    const first=high;
+    const valid=!gates(d).length;
+    if(probe(high)){
+      do{
+        low=high;if(high===maxRate)break;
+        high=Math.min(high*2,maxRate);
+      }while(probe(high));
+    }else if(valid){
+      while(high>1&&record.length<10){
+        const next=Math.floor(high/2);
+        if(probe(next)){low=next;break;}
+        high=next;
+      }
+    }
+    // An undersampled low rate can fail while larger batches are valid.
+    // Do not assume monotonicity when the initial downward pass found none.
+    if(!low&&valid){
+      let trial=first;
+      for(let i=0;i<10&&trial<maxRate;i++){
+        trial=Math.min(maxRate,trial*2);
+        if(probe(trial)){
+          low=high=trial;
+          while(high<maxRate){
+            high=Math.min(maxRate,high*2);
+            if(!probe(high))break;
+            low=high;
+          }
+          break;
+        }
+      }
+    }
+    if(low)for(let n=0;n<9&&high-low>1;n++){
+      const rate=Math.floor((high+low)/2);
+      if(probe(rate))low=rate;else high=rate;
+    }
+    return {records:record,low,high,limited:low===maxRate,maxRate,settings,seeds,load,fixed,architecture:true};
+  }
+  Object.assign(A,{capacity,requirements,review,measure,score,assess,stage,gates,roundNames});
+})();
+
+/* V2.5. One deterministic cell shares a real event calendar, TSDB and
+ * physical servers. Project only additive quantities to a uniform fleet.
+ * The alarm's clock starts at the incident, not at the notification RPC. */
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab,A=L.Arch;
+  A.define('metrics',b=>{
+    b.guidance={
+      absent:'没收到样本可能意味着进程失联。补成零会混淆「请求量为零」和「根本没有上报」。',
+      eval:'每次评估都要读时序库。读得更勤可以减少等待，但读到的可能仍是上次采集的点。',
+      wait:'等待时间长，相关告警有机会到齐。首条告警也会晚到。',
+      group:'通知数影响值班人的注意力和发送队列。按服务合并时，还要能追到故障域。',
+      resolution:'长时间范围可读预聚合点。原始点保留尖峰细节，但查询需要扫更多点。'
+    };
+    b.trials=[
+      ['group','raw','同一个服务同时出现多台异常，逐台通知会多发多少条？'],
+      ['scrape',5,'把采样加密到每 5 秒一次，告警和热数据会怎样变化？'],
+      ['tags',5,'标签组合增加到 5 组后，当前时序分区还放得下吗？']
+    ];
+    b.dependencies={
+      src:['discover collect tsdb_write'],
+      tick:['rule tsdb_read'],
+      alarm:['router channel'],
+      archive:['compact tsdb_read cold_put']
+    };
+    const {pick,plus,pro,alt,choose,num,part,app,queue,flow,line,wire,anchor,test}=b;
+    const targets=pick(100,10000,1000000),metrics=pick(100,500,1000);
+    const tags=num('tags','每项指标的标签组合','组',1,20,1,1,'增加组合同时提高活跃序列、采集字节和写入成本。');
+    const every=num('scrape','采样周期','秒',2,60,pick(15,15,10),pick(15,15,10),'降低频率能省存储，也会错过短暂故障。');
+    const cells=+choose('cells','采集与存储分区',Object.fromEntries(pick([1,2,4],[5,10,20],[500,1000,2000])
+      .map(n=>[String(n),n.toLocaleString('en-US')+' 个等负载分区'])),String(pick(1,10,1000)),String(pick(1,10,1000)),
+      '模拟一个分区，再按分区数合计机器与样本。全局查询对每区各发一份子查询。');
+    const mode=choose('collection','采集模式',{pull:'按发现清单拉取',push:'代理主动上报'},'pull','push',
+      '拉取可区分抓取失败和目标消失。主动上报需要额外心跳和过期规则。');
+    const loss=choose('absent','目标消失后',{probe:'对照目标清单与心跳',zero:'补零',ignore:'仅看已有样本'},'probe','probe');
+    const hold=num('hold','持续异常 for','秒',0,90,10,5,'规则只在评估时刻转换状态。多次评估可能读到同一个旧点，持续命中并不证明实际异常持续了同样长的时间。');
+    const evalSec=num('eval','评估间隔','秒',1,30,5,5);
+    const wait=num('wait','首次分组等待','秒',0,60,3,2);
+    const group=choose('group','路由与降噪',{service:'按服务归并、抑制子告警',zone:'按故障域合并并去重',raw:'逐目标发送',mute:'整组静默'},'service','zone');
+    const range=num('range','仪表盘查询跨度','小时',1,168,6,6,'按 2,000 条序列、每点 0.001 微秒估算扫描 CPU。');
+    const step=choose('resolution','历史查询粒度',{raw:'直接访问原始点',rollup:'优先访问 5 分钟汇总'},plus?'rollup':'raw','raw');
+    const days=num('days','热数据保留','天',1,60,15,7,'时序块按每个样本 2 B 估算，未包含 WAL 和索引。');
+    const local=targets/cells,samples=metrics*tags,series=local*samples;
+    const size=samples*16/1024;
+    b.monitoredTargets=targets;
+    b.cells=cells;b.sampleRate=samples*targets/every;b.seconds=60;b.boost=pick(2,3,4);b.unit='指标批次';
+    b.hazard={key:'collect',kind:pro?'one':'slow',seconds:5,factor:5};
+    b.headline='从服务异常到值班渠道确认，检验采集、查询与告警能否同时工作。';
+    b.scale=targets.toLocaleString('en-US')+' 台 × '+samples.toLocaleString('en-US')+' 条 ÷ '+every+' 秒';
+    b.variants=['拉取与按服务归并'+(plus?'，经日志缓冲、预聚合':'，保留两周以上'),
+      '代理上报，按故障域合并，缩短热保留并直接查原始点'];
+    const qps=pick(2,8,20),interval=step==='rollup'?Math.max(300,every):every;
+    const readMs=2000*range*3600/interval*.001/1000;
+    const batch=flow('src','目标样本',local,800,'discover collect',{
+      type:'event',kb:size,clock:'steady',every,api:300,need:'discover collect tsdb_write',min:{tsdb_write:size},note:'每个信封包含该目标一次采集的全部样本。'});
+    b.roles.src.bind=n=>{n.p.rps=local;n.p.kb=size;n.clock={mode:'steady',every,offset:0};};
+    app('discover','服务发现',.15,'custom',{},'按目标清单记录预期成员。主动模式在这里登记心跳。');
+    app('collect','指标采集器',.25,'convert',{copies:pro?2:1},'拉取或接收上报，校验标签并划到本区。');
+    b.load('discover',mode==='push'?.05:.15,local/1024);
+    b.load('collect',samples*(mode==='push'?.0003:.0006),loss==='probe'?local/64:0);
+    const log=queue('log','采集缓冲','kafka',{early:true,buffer:4000},{retention:2},'使短暂的写入阻塞变为可观测的积压。');
+    log.optional=!plus||alt;
+    const roll=part('roll','流式预聚合','flink',{ms:.6,windowMs:0},{stateMB:64},'保留原始批次，并维护可供历史查询使用的汇总。');
+    roll.optional=!plus||alt;
+    const ts=part('tsdb','时序库','prometheus',{lanes:12},{series,interval:every,samples,days},
+      '写入与查询共用一份内存、磁盘和执行槽。这里的 Prometheus 表示分区内本地 TSDB。');
+    ts.bind=n=>{n.tune={...n.tune,series,interval:every,samples,days};};
+    if(plus&&!alt)line('collect log roll tsdb');else line('collect tsdb');
+    anchor('tsdb');
+    flow('dash','仪表盘',qps,320,'query cache tsdb',{need:'query @cache|tsdb_read',note:'查本区 2,000 条序列。缓存未命中才争用时序库。'});
+    app('query','查询前端',.9,'query');
+    part('cache','结果缓存','redis',{hit:65},{},'仪表盘可复用结果。告警评估直接查询最新数据。');
+    wire('cache','tsdb',{access:'read',kb:.25,label:'时间范围查询'});
+    flow('tick','规则时钟',1,500,'rule tsdb',{type:'event',clock:'pulse',every:evalSec,offset:0,need:'rule tsdb_read'});
+    b.roles.tick.bind=n=>{n.clock={mode:'pulse',every:evalSec,offset:0};};
+    app('rule','规则评估',1,'alarm',{},'读取最新状态。连续超过 for 才触发下方的通知流。');
+    wire('rule','tsdb',{access:'read',kb:.125,label:'最新窗口'});
+    flow('alarm','触发告警',1,2000,'router channel',{type:'event',clock:'pulse',every:60,triggered:true,once:['channel'],
+      note:'只有规则进入 firing 状态并等完分组窗口，才开始一次或多次真实的通知调用。'});
+    b.signals=[['rule','alarm','触发并等待分组']];
+    app('router','告警路由',.6,'custom',{},'按本题的服务或故障域分组，过滤被抑制或静默的目标。');
+    app('channel','值班渠道',9,'notify',{lanes:4},'渠道确认表示通知交付。值班人员是否阅读需要人工验证。');
+    anchor('channel');
+    if(plus){
+      flow('archive','归档时钟',1,2000,'compact tsdb',{type:'event',every:15,clock:'pulse',need:'compact tsdb_read cold_put'});
+      app('compact','降采样归档',4,'convert',{policy:'serial'},'先读热库，再将历史汇总写到对象存储。');
+      part('cold','历史块','s3',{},{action:'put'},'长期留存按 5 分钟聚合点估算。');
+      wire('compact','tsdb',{access:'read',label:'回读热块'});
+      wire('compact','cold',{kb:Math.max(1,series*2/1024/20),label:'汇总块',access:'write'});
+    }
+    if(pro){
+      flow('watch','外部探测',1,500,'watchdog',{type:'event',clock:'pulse',every:10});
+      app('watchdog','独立心跳',.35,'custom',{},'从另一台机器检查监控心跳，避免随被监控系统一同沉默。');
+    }
+    // A range scan and a rule evaluation use the same TSDB service slots,
+    // but ask for different amounts of work. Resolve by incoming role.
+    b.load('tsdb',0,0,0);
+    b.effects.tsdb.read={cache:readMs,rule:.4,compact:series/100000,default:readMs};
+    b.host('tsdb','时序分区',{cores:4,ram:pick(4096,8192,8192),reserve:512,storage:pick(100,320,512),diskMB:250,nic:5000});
+    const incident=4000,limit=pick(45,38,30),affected=pick(4,80,500);
+    // A target sampled just before the incident is observed one period
+    // later. The latest completed ingest and evaluation are both required.
+    b.react=({key,begin,now,emit,journal:j})=>{
+      if(key==='src'&&begin>=incident+every*1000)j.sample??=now;
+      if(key==='tick'&&j.sample!=null&&begin>=j.sample){
+        j.pending??=now;j.firstEvaluation??=begin;
+        if(j.fire==null&&begin>=j.firstEvaluation+hold*1000){
+          j.fire=now;
+          const pages={service:1,zone:2,raw:affected,mute:0}[group];
+          j.requested=pages;
+          if(pages)emit('alarm',now+wait*1000,pages);
+        }
+      }
+      if(key==='alarm')j.received??=now;
+    };
+    b.expect('故障到渠道确认','≤ '+limit+' 秒');
+    b.expect('抖动与通知风暴','1–2 条，规则条件持续命中至少 4 秒');
+    b.expect('样本完整与新鲜','周期 ≤ '+pick(15,15,10)+' 秒，覆盖本区全部序列，写入达到该轮按时目标');
+    if(b.plus)b.expect('服务从发现清单消失','区分无样本与真实的零');
+    if(b.plus)b.expect('历史数据可查','至少 7 天热数据，先读热块再归档');
+    if(b.pro)b.expect('监控本身失联','监控主机失效后仍有独立观测');
+    test(({check,fact,event,result,lanes,laneRows,active,independent,node,tune,f,order})=>{
+      const j=result.journal;
+      const latency=j.received==null?null:(j.received-incident)/1000;
+      const pages=lanes.alarm.counts.channel||0;
+      const actual=lanes.src.delivered*samples*cells/Math.max(1,result.inputSeconds);
+      const estimate=samples*targets/every;
+      fact('采样周期',every,'秒','每台目标的采集间隔。');
+      fact('每批样本',samples,'条','同一目标的全部序列。');
+      fact('目标采集',estimate,'样本/s',b.scale);
+      fact('成功写入',actual,'样本/s','按输入窗口折算，包含排空。');
+      fact('活跃序列',targets*samples,'条','同名指标配上不同标签组合，各自占用时序库资源。');
+      fact('热块估算',estimate*86400*days*2/1073741824,'GiB','每样本 2 B，只计原始数据块。');
+      fact('每区热块',estimate*86400*days*2/1073741824/cells,'GiB','只含原始数据块，还要给 WAL、索引和临时文件留空间。');
+      fact('查询额外 CPU',readMs,'ms/次','本区一次未命中的范围查询。');
+      fact('首次送达',latency,'秒','从第 4 秒服务发生故障算起，含采集相位、评估、分组、排队和发送。');
+      fact('渠道收到',pages,'条',affected+' 个受影响目标，要求收到 1–2 条可行动通知。');
+      const at=t=>t==null?'未发生':f(t/1000,3)+' s';
+      event('4 s','故障开始','同一服务的 '+affected+' 个目标出现异常');
+      event(at(j.sample),'发现异常样本','计入最不利的一次采集相位');
+      event(at(j.pending),'首次命中规则','进入 pending，等待持续 '+hold+' 秒');
+      event(at(j.fire),'规则触发','进入 firing，等待分组 '+wait+' 秒');
+      event(at(j.received),'渠道确认',pages+' 条通知送达');
+      check('故障到渠道确认',latency!=null&&latency<=limit,latency==null?'未收到':f(latency,3)+' 秒',
+        '分开查看采样间隔、规则等待和通知排队。缩短评估间隔会增加时序库读量。','src tick rule channel');
+      check('抖动与通知风暴',pages>=1&&pages<=2&&hold>=4,pages+' 条 · for '+hold+' 秒',
+        '先按服务或故障域分组，再保留足够的持续窗口。全局静默会漏掉根因。','rule router channel');
+      const written=laneRows.find(l=>l.key==='src');
+      check('样本完整与新鲜',every<=pick(15,15,10)&&tune('tsdb').series===series&&written.pass,
+        '周期 '+every+' 秒 · 按时写入 '+f(written.good)+' / '+f(written.sent)+' 批',
+        written.pass?'缩短采集间隔或核对每区序列数。':'检查每区热块和可用磁盘、活跃序列内存与写入积压。增加分区可以减小每区压力。','src collect tsdb');
+      if(plus){
+        const missing=loss==='probe'&&active('discover');
+        check('服务从发现清单消失',missing,missing?'报告目标失联':loss==='zero'?'被记成零':'已消失，未报警','独立维护预期目标和最后心跳。主动推送也要清除过期目标。','discover collect');
+        const saved=order('archive','tsdb_read','cold_put');
+        check('历史数据可查',days>=7&&active('cold')&&saved&&(step==='raw'||active('roll')||active('compact')),
+          days+' 天热数据 · '+(active('cold')?saved?'先读热块再归档':'缺少先读凭据':'无归档'),
+          '归档任务要先读热块，再将摘要送到对象存储。','cold compact tsdb');
+      }
+      if(pro){
+        const safe=active('watchdog')&&independent('watchdog tsdb')&&independent('watchdog collect')&&independent('watchdog rule');
+        check('监控本身失联',safe,safe?'探针位于独立主机':'探针缺失或共用故障域',
+          '把探针放到独立主机。此处验证主机隔离，真实部署还要隔离供电、网络和通知渠道。','watchdog rule tsdb collect');
+      }
+    });
+  });
+})();
+
+/* Business invariants are checked on explicit, small histories in addition
+ * to live service traffic. These are exercises, not settlement protocols. */
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab,A=L.Arch;
+  A.define('charge',b=>{
+    b.guidance={
+      retry:'超时只表示调用方没有收到答复。原请求可能已经扣款，换键会让渠道把重试当作另一笔。',
+      state:'渠道回调可能晚到或乱序。决定怎么验证金额，以及成功后还能否退回处理中。',
+      unique:'同一笔收款可能对应多个回调号。账本要能区分重复上报和合法的另一笔业务。'
+    };
+    b.trials=[
+      ['retry','new','渠道扣款成功后响应丢了。换一个键重试，用户实际被扣几次？'],
+      ['ttl',24,'把去重记录缩短到一天，空间减少多少？挑战档的重试还受保护吗？']
+    ];
+    b.dependencies={
+      src:['accept intent_write rail'],
+      reply:['verify post intent_write ledger_write'],
+      audit:['reconcile intent_read','reconcile ledger_read']
+    };
+    const {choose,app,db,queue,flow,line,wire,anchor,test,pick,plus,pro,alt}=b;
+    b.headline='先持久记录支付意图。渠道已扣款但响应丢失时，既不能再扣，也不能漏记。';
+    b.variants=['先记意图，再用同一业务键重试渠道','对未知结果主动查单，回调排队后入账'];
+    const retry=choose('retry','渠道结果未知',{reuse:'原业务键重试',lookup:'先查单再决定',new:'换键重试',fail:'直接标失败'},'reuse','lookup');
+    const state=choose('state','回调归并',{monotone:'校验金额与状态迁移',latest:'用最后到达的状态'},'monotone');
+    const unique=choose('unique','账本唯一约束',{order:'订单与业务动作',event:'回调事件号',none:'每次都新增'},'order');
+    const days=b.num('ttl','本地去重保留','小时',1,168,48,36,'挑战档在 30 小时后重放结果。这里调整本地去重，渠道键过期后需查单，不能假定仍能安全重试。');
+    const rate=pick(12,48,96);
+    app('accept','支付编排',1.4,'order',{policy:'serial'},'写意图成功后，才允许对渠道产生外部副作用。');
+    db('intent','支付意图',75);
+    app('rail','渠道适配',28,'payment',{lanes:20},'区分明确拒绝和未知结果。等待期间占用一个连接。');
+    flow('src','发起支付',rate,180,'accept intent',{need:'accept intent_write rail',once:['rail']});
+    wire('accept','intent',{access:'write',label:'先写意图'});wire('accept','rail',{label:'再请求渠道'});
+    app('verify','回调验收',1,'auth');app('post','状态归并',1.5,'ledger',{policy:'serial'});
+    db('ledger','实收账本',100);
+    const log=queue('log','回调缓冲','rabbit');log.optional=!alt;
+    flow('reply','渠道回调',rate,350,alt?'verify log post':'verify post',
+      {need:'verify post intent_write ledger_write',once:['ledger'],api:80});
+    wire('post','intent',{access:'write',label:'核对凭据'});wire('post','ledger',{access:'write',label:'确认收入'});
+    if(plus){
+      flow('audit','对账批次',1,600,'reconcile intent',{clock:'pulse',every:3,type:'event',need:'reconcile intent_read ledger_read'});
+      app('reconcile','渠道对账',6,'sync');
+      wire('reconcile','intent',{access:'read'});wire('reconcile','ledger',{access:'read'});
+    }
+    anchor('ledger');b.hazard={key:'rail',kind:pro?'one':'slow',factor:2};
+    const dedupMB=days*rate*3600*80/1048576;
+    b.load('accept',retry==='lookup'?1.9:.25);b.load('intent',0,0,dedupMB);
+    b.load('post',state==='monotone'?.55:0,unique==='order'?24:0);
+    b.expect('先持久化后扣款','成功样本中先写意图，并等待持久化');
+    b.expect('同一意图最多扣一次','恰好一笔且不误报失败');
+    b.expect('乱序回调与账本','只入账一次，已成功状态不回退');
+    test(({check,fact,event,active,order,node,tune})=>{
+      const charged=new Set(),posted=new Set();
+      const submit=k=>charged.add(k);
+      submit('P7');event('1','P7 渠道扣款 80，响应超时','渠道已收 80，本站状态为未知');
+      let status='unknown';
+      if(retry==='new')submit('P8');
+      else if(retry==='reuse')submit('P7');
+      else if(retry==='fail')status='failed';
+      const unresolved=status==='failed';
+      event('2','客户端重试',charged.size+' 笔扣款，当前状态 '+status);
+      const callbacks=[['E1','success',0],['E1','success',1],['E2','success',2],['E3','pending',3]];
+      if(pro)callbacks.push(['E1','success',30]);
+      let count=0;
+      for(const [id,value,hour] of callbacks){
+        if(value==='success'){
+          const key=(unique==='order'?'P7':unique==='event'?id:String(count))+'/'+Math.floor(hour/days);
+          if(!posted.has(key)){posted.add(key);count++;}
+        }
+        if(state==='latest'||status!=='success')status=value;
+      }
+      event('3','成功回调重复，处理中回调晚到','入账 '+count+' 次，最终状态 '+status);
+      fact('意图去重记录',dedupMB,'MiB','按常态支付率、保留小时和每份 80 B 估算，计入意图库每副本磁盘。');
+      fact('实际扣款',charged.size*80,'元');fact('实收入账',count*80,'元');
+      check('先持久化后扣款',order('src','intent','rail')&&tune('intent').flush==='sync'&&node('accept')?.p.policy==='serial',
+        tune('intent').flush!=='sync'?'未等待意图日志持久化':order('src','intent','rail')?'先意图后渠道':'未观察到正确顺序',
+        '支付编排先串行写意图，再调用渠道。核对事务日志确认设置。','accept intent rail');
+      check('同一意图最多扣一次',charged.size===1&&!unresolved,charged.size+' 笔'+(unresolved?'，误报失败':''),'未知时保留原业务键或查单，不能据超时判失败。','rail accept');
+      check('乱序回调与账本',count===1&&status==='success'&&state==='monotone'&&(!plus||active('reconcile')),
+        count+' 次 · '+status,'以业务动作去重并校验迁移，覆盖最迟重放，保留对账通道。','post ledger reconcile');
+    });
+  });
+  A.define('wallet',b=>{
+    b.guidance={
+      reserve:'行锁能串行更新本地余额。冻结可跨步骤保护资金，但要跟踪未完成的预留并处理释放。',
+      post:'借方扣款后、贷方入账前可能中断。两侧的入账状态需要能一起核对或恢复。',
+      key:'一次转账可被不同设备重试。请求标识可能改变，原转账号和动作应能识别同一效果。'
+    };
+    b.trials=[
+      ['reserve','read','两个请求先后读到同一余额，再各自扣款，最低余额会是多少？'],
+      ['post','separate','借贷分两步写，第一步成功后服务中断，余额加总会怎样？']
+    ];
+    b.dependencies={
+      src:['debit funds_write pair books_write'],
+      balance:['view funds_read'],
+      reverse:['refund books_write','refund funds_write'],
+      audit:['auditJob books_read','auditJob funds_read']
+    };
+    const {choose,app,db,flow,wire,anchor,test,pick,plus,pro,alt}=b;
+    b.headline='A 有 100 元，同时向 B 和 C 各转 80 元。处理重复确认、资金冻结和冲正。';
+    b.variants=['按账户顺序加锁，在本地事务中成对过账','先冻结再完成，额外维护可追踪的预留记录'];
+    const style=choose('reserve','并发控制',{lock:'事务锁定账户',hold:'先冻结再完成',read:'先读余额后扣款'},'lock','hold');
+    const pair=choose('post','分录提交',{atomic:'同一提交单元',separate:'借贷分开写'},'atomic');
+    const key=choose('key','唯一键',{transfer:'原转账号与动作',request:'每次请求号'},'transfer');
+    const rate=pick(32,100,200);
+    app('debit','余额准入',1.5,'reserve',{policy:'serial'});
+    app('pair','借贷校验',1.8,'ledger',{policy:'serial'});
+    db('books','复式分录',90,'postgres mysql',{lanes:16,hot:4});
+    db('funds','余额与预留',60,'mysql postgres',{lanes:16,hot:8});
+    flow('src','转账指令',rate,150,'debit funds',{need:'debit funds_write pair books_write',once:['books','funds']});
+    wire('debit','funds',{access:'write',label:'条件扣减'});wire('debit','pair',{label:'准入后提交'});
+    const hold=db('holds','预留日志',100);hold.optional=!alt;
+    if(alt)wire('pair','holds',{access:'write',label:'预留凭据'});
+    wire('pair','books',{access:'write',label:'成对分录'});
+    flow('balance','查可用余额',rate*2,80,'view funds',{need:'view funds_read'});
+    app('view','可用额查询',.75,'query');wire('view','funds',{access:'read'});
+    if(plus){
+      flow('reverse','转账冲正',pick(1,6,16),190,'refund books',{need:'refund books_write funds_write',once:['books','funds']});
+      app('refund','按原单冲正',2,'ledger');
+      wire('refund','books',{access:'write'});wire('refund','funds',{access:'write'});
+    }
+    if(pro){
+      flow('audit','核账时钟',1,600,'auditJob books',{type:'event',clock:'pulse',every:3,need:'auditJob books_read funds_read'});
+      app('auditJob','余额重算',4,'ledger');wire('auditJob','books',{access:'read'});wire('auditJob','funds',{access:'read'});
+    }
+    b.load('debit',style==='hold'?1.1:style==='lock'?.6:0,style==='hold'?40:0);
+    b.load('pair',pair==='atomic'?.6:0,key==='transfer'?32:0);
+    anchor('books');b.hazard={key:'pair',kind:pro?'one':'slow',factor:4};
+    b.expect('并发不可透支','一笔成功，无负余额和悬挂冻结');
+    b.expect('借贷守恒与提交顺序','同币借贷相抵，资金准入后才写账');
+    if(b.plus)b.expect('冲正不增发','冲正一次后恢复到 100 元');
+    test(({check,fact,event,active,tune,order})=>{
+      let available=100,credit=0,debit=0,locked=0;const seen=new Set();
+      const successful=[];
+      for(const id of ['B','C']){
+        if((style==='read'?100:available)>=80){
+          available-=80;successful.push(id);if(style==='hold')locked+=80;
+        }
+      }
+      const low=available;
+      event('1','并发请求各 80','准入 '+successful.join('、')+'，可用 '+available+'，冻结 '+locked);
+      for(const id of successful){
+        debit+=80;if(style==='hold')locked-=80;
+        if(pair==='atomic')credit+=80;
+      }
+      const delta=credit-debit;
+      event('2','借方写完时进程退出','恢复后贷方 − 借方 = '+delta);
+      if(plus)for(const req of ['R1','R2']){
+        const id=key==='transfer'?'B:reverse':req;
+        if(seen.has(id))continue;
+        seen.add(id);available+=80;credit-=80;
+      }
+      if(plus)event('3','B 的冲正请求到达两次','执行 '+seen.size+' 次，可用 '+available);
+      fact('最低可用余额',low,'元');fact('未配平差额',Math.abs(delta),'元');
+      check('并发不可透支',low>=0&&successful.length===1&&locked===0&&(style!=='hold'||active('holds')),
+        '准入 '+successful.length+' 笔 · 最低 '+low,'把余额条件与扣减放在同一操作。冻结方案还需要接好预留日志。','funds debit holds');
+      check('借贷守恒与提交顺序',delta===0&&tune('books').flush==='sync'&&order('src','funds','books'),
+        '差额 '+delta+' · '+(order('src','funds','books')?'先校验资金':'无顺序凭据'),
+        '将借贷作为同一个提交单元。余额投影和分录分库时，还需说明恢复协议。','pair books funds debit');
+      if(plus)check('冲正不增发',available===100&&seen.size===1&&available+credit+locked===100,'付款方 '+available+' 元，接收方合计 '+credit+' 元','冲正键需要关联原单，不能只依赖本次请求号。','refund books');
+    });
+  });
+  A.define('payment',b=>{
+    b.guidance={
+      key:'重投可以沿用消息号，也可能生成新消息号。先确定哪一个标识代表同一次入账。',
+      state:'迟到的处理中回执可能覆盖已支付状态。还要核对回执的金额与原始订单。'
+    };
+    b.trials=[
+      ['key','message','同一笔业务收到两个不同的回执号，只按消息号去重会记多少钱？'],
+      ['state','last','支付完成后又收到一份旧状态，哪种更新策略会让订单回退？']
+    ];
+    b.dependencies={
+      src:['verify inbox_write merge books_write'],
+      query:['view books_read'],
+      retry:['replay inbox_read merge books_write']
+    };
+    const {choose,app,db,queue,flow,wire,anchor,test,alt,plus,pro,pick}=b;
+    b.headline='支付机构重复投递已成功的结果。回调入口要快速确认，并确保收款最终只入账一次。';
+    b.variants=['验收后写收件箱，同步完成归并','持久入队先回复，异步应用结果'];
+    const idem=choose('key','回执去重键',{order:'交易号与动作',message:'消息号',attempt:'请求号'},'order');
+    const compare=choose('state','状态冲突',{check:'对照原单并拒绝回退',last:'最后到达者覆盖'},'check');
+    const rate=pick(24,68,140);
+    app('verify','回执核对',1,'auth',{policy:'serial'});
+    db('inbox','回执收件箱',100);db('books','交易分录',100);
+    const q=queue('buffer','回执队列','rabbit',{early:true});q.optional=!alt;
+    app('merge','入账处理',1.5,'ledger');
+    flow('src','支付回执',rate,250,'verify inbox',{api:60,need:'verify inbox_write merge books_write',once:['books']});
+    wire('verify','inbox',{access:'write'});wire('verify',alt?'buffer':'merge');
+    if(alt)wire('buffer','merge');wire('merge','books',{access:'write'});
+    flow('query','交易查询',rate,80,'view books',{need:'view books_read'});app('view','状态查询',1,'query');
+    wire('view','books',{access:'read'});
+    if(plus){
+      flow('retry','重放时钟',1,400,'replay inbox',{clock:'pulse',every:2,type:'event',need:'replay inbox_read merge books_write'});
+      app('replay','找回未处理回执',3,'sync',{policy:'serial'});
+      wire('replay','inbox',{access:'read'});wire('replay','merge');
+    }
+    b.load('merge',compare==='check'?.8:0,idem==='order'?20:0);
+    anchor('books');b.hazard={key:'merge',kind:pro?'one':'slow',factor:5};
+    b.expect('收件责任','校验、持久记录、确认');
+    b.expect('金额和最终状态','50 元，已支付');
+    test(({check,fact,event,order,tune,lanes})=>{
+      const seen=new Set();let booked=0,status='pending';
+      for(const [attempt,msg,v,amount] of [['a','E1','paid',50],['b','E1','paid',50],['c','E2','paid',50],['d','E3','paid',51],['e','E4','pending',50]]){
+        const id=idem==='order'?'P1:paid':idem==='message'?msg:attempt;
+        if(!(compare==='check'&&(amount!==50||v==='pending'&&status==='paid'))){
+          status=v;
+          if(v==='paid'&&!seen.has(id)){seen.add(id);booked+=amount;}
+        }
+        event(attempt,msg+' · '+v+' · '+amount+' 元','账面 '+booked+' 元 · '+status);
+      }
+      fact('重复投递后实收',booked,'元');
+      const before=lanes.src.delivered>0&&lanes.src.beforeAck.inbox_write===lanes.src.delivered;
+      check('收件责任',before&&tune('inbox').flush==='sync'&&order('src','verify','inbox'),
+        before?'确认前已记录':'没有记录凭据','先落收件箱再返回，不能只放到进程内。','verify inbox');
+      check('金额和最终状态',booked===50&&status==='paid',booked+' 元 · '+status,'同一次业务动作只允许一条分录，丢弃不匹配的金额及倒退状态。','merge books');
+    });
+  });
+})();
+
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab,A=L.Arch;
+  A.define('exchange',b=>{
+    b.guidance={
+      priority:'选择谁先成交会改变订单的剩余数量。这里按价格优先、同价先进先出的题设验收。',
+      replay:'快照只能代表某个序号的状态。恢复时要能识别快照之后的缺口和重复事件。'
+    };
+    b.trials=[
+      ['priority','size','同价的大单后到，优先处理它会改变谁的成交和撤单结果？'],
+      ['snapshot',1,'每秒保留快照，恢复要读的日志与快照开销如何变化？']
+    ];
+    b.dependencies={
+      src:['risk log match trades_write','match ticker'],
+      cancel:['cancelGate log match trades_write','match ticker'],
+      query:['read trades_read'],
+      snap:['checkpoint disk_put']
+    };
+    const {choose,app,queue,part,db,flow,wire,line,anchor,test,pick,plus,pro,alt}=b;
+    b.headline='同一交易对的买、卖、撤单共用一个序列。成交、行情和恢复后的订单簿必须相互核对。';
+    b.variants=plus?['单写者与稀疏快照，恢复时多读日志','更密的快照和独立行情投递，减少回放量']:['撮合后直接推行情，减少一次排队','引入行情队列隔离慢订户'];
+    const priority=choose('priority','同价委托优先级',{fifo:'价格优先，同价先到先得',size:'优先数量大的订单'},'fifo');
+    const recover=choose('replay','快照恢复',{verified:'校验序号，去重后补齐',latest:'只取最近快照',again:'全部重复应用'},'verified');
+    const snap=b.num('snapshot','快照间隔','秒',1,120,5,2,'间隔越长，恢复要补的命令越多。');
+    const rate=pick(40,120,180);
+    app('risk','下单风控',.65,'reserve');
+    const cp=plus?3:1;
+    queue('log','委托日志','kafka',{copies:cp,partitions:1,consumers:1,early:true},
+      {voters:cp,minISR:plus?2:1,acks:'all',retention:12},'每个交易对一个有序分区，写入确认与成交分开计时。');
+    app('match','单对撮合',.42,'match',{lanes:1,copies:1},'一个写者改变订单簿。行情读和历史查询在外部并行。');
+    db('trades','委托与成交变更',95,'postgres mysql',{lanes:16,writeMs:1.3},{},'每笔订单或撤单都保留变更记录。写入次数不等于实际成交笔数。');
+    part('ticker','行情推送','socket',{ms:.3,lanes:24});
+    if(pro)queue('outbox','成交发件箱','rabbit',{ms:.24,early:true,consumers:12},{queueType:'quorum'},
+      '撮合后先持久交接结果，慢查询与行情投递不再占用唯一的委托消费通道。').p.copies=3;
+    const downstream=pro?'outbox':'match';
+    flow('src','限价委托',rate,400,pro?'risk log match outbox trades':'risk log match trades',{type:'event',need:'risk log match trades_write ticker',once:['match','trades'],api:50});
+    wire(downstream,'trades',{access:'write'});
+    const fan=queue('fan','行情缓冲','rabbit',{ms:.25});fan.optional=!alt;
+    if(alt)line(downstream+' fan ticker');else wire(downstream,'ticker');
+    flow('cancel','撤单请求',Math.ceil(rate*.15),400,'cancelGate log',{need:'cancelGate log match trades_write ticker',once:['match','trades'],api:50});
+    app('cancelGate','撤单校验',.5,'auth');
+    flow('query','成交查询',rate,120,'read trades',{need:'read trades_read'});
+    app('read','成交检索',.9,'query');wire('read','trades',{access:'read'});
+    if(plus){
+      flow('snap','快照时钟',1,400,'checkpoint disk',{type:'event',clock:'pulse',every:snap,need:'checkpoint disk_put',min:{disk_put:384}});
+      wire('checkpoint','disk',{access:'write'});
+      b.roles.snap.bind=n=>{n.clock={mode:'pulse',every:snap,offset:0};};
+      app('checkpoint','簿与序号快照',3,'sync',{kb:384});
+      part('disk','快照存储','s3',{},{action:'put'});
+      b.load('checkpoint',3/snap,64);
+    }
+    b.load('match',priority==='fifo'?.025:.055,pro?256:32);
+    b.load('risk',recover==='verified'?.1:0);
+    b.seconds=15;b.hazard={key:'log',kind:pro?'one':'slow',factor:2};
+    b.signals=plus?[['match','checkpoint','一致序号快照']]:[];
+    anchor('trades','ticker');
+    b.expect('价格、时间和数量守恒','A 成交 4，B 成交 2，撤掉 3，X 剩 2');
+    if(b.plus)b.expect('快照与可恢复日志','恢复后逐单余额、成交和撤销与中断前一致，日志分布到 3 台，重放估算 ≤ 2 秒');
+    test(({check,fact,event,node,tune,stat,active,order,a})=>{
+      // Deliberately insert an earlier, more expensive ask. Price takes
+      // precedence over time. Two asks at the best price test the tie break.
+      const asks=[{id:'X',price:101,left:2},{id:'A',price:100,left:4},{id:'B',price:100,left:5}];
+      const restoreBook=()=>asks.map(x=>({...x})).sort((x,y)=>x.price-y.price||(priority==='size'?y.left-x.left:0));
+      const book=restoreBook();
+      let incoming=6;const fills=[];
+      for(const ask of book){
+        if(!incoming||ask.price>100)break;
+        const n=Math.min(incoming,ask.left);ask.left-=n;incoming-=n;
+        fills.push(ask.id+'×'+n);
+      }
+      const target=book.find(n=>n.id==='B'),cancelled=target.left;target.left=0;
+      event('seq 1–3','X 卖 2@101，A 卖 4@100，B 卖 5@100','A 和 B 同价，A 先到');
+      event('seq 4','买 6@100',fills.join('、'));event('seq 5','撤销 B','撤掉 '+cancelled+'，余量 '+book.reduce((s,x)=>s+x.left,0));
+      const log=node('log'),config=tune('log'),match=node('match');
+      const ordered=log?.type==='kafka'&&log.p.partitions===1&&log.p.consumers===1&&match?.p.lanes===1&&
+        a.plan.nodes.get(match.id).max===1;
+      const count=book.reduce((v,x)=>v+x.left,0);
+      fact('固定委托成交',fills.join(' + '),'','相同价格优先成交更早到达的卖单。');
+      fact('撤销量',cancelled,'份');fact('余单',count,'份','按订单簿剩余量核对。');
+      check('价格、时间和数量守恒',fills.join(',')==='A×4,B×2'&&cancelled===3&&count===2&&ordered,
+        fills.join(' + ')+' · '+(ordered?'单序列':'顺序未保障'),
+        priority==='size'?'同价委托按接收顺序撮合，不能因为后到委托数量更大就让它插队。':'同一交易对保留一个日志分区和单写者，横向扩展其他交易对或行情查询。','log match');
+      if(plus){
+        const replay=restoreBook(),applied=new Set();
+        let executed=0,removed=0;
+        for(const seq of recover==='latest'?[]:[4,4,5]){
+          if(recover==='verified'&&applied.has(seq))continue;
+          applied.add(seq);
+          if(seq===5){
+            const b=replay.find(x=>x.id==='B');removed+=b.left;b.left=0;
+          }else{
+            let size=6;
+            for(const x of replay.filter(a=>a.price<=100)){
+              const take=Math.min(size,x.left);executed+=take;x.left-=take;size-=take;
+            }
+          }
+        }
+        const restored=replay.reduce((s,x)=>s+x.left,0);
+        const commands=Math.ceil(rate*1.15*snap),cost=commands*(match?.p.ms||0)/1000;
+        const durable=config.acks==='all'&&config.minISR>=2&&config.voters>=3&&
+          new Set(a.plan.nodes.get(log?.id)?.usable.map(r=>r.host)).size>=3;
+        fact('待重放上界',commands,'条','常态命令率 × 快照间隔，假设故障刚好发生在下次快照之前。');
+        fact('串行重放时间',cost,'秒','单写者基准处理成本，不含下载和重新选主。');
+        event('恢复','快照后重放 4、4、5','剩余 '+restored+' · 成交 '+executed+' · 撤销 '+removed);
+        check('快照与可恢复日志',durable&&order('snap','checkpoint','disk_put')&&replay.every((x,i)=>x.id===book[i].id&&x.left===book[i].left)&&
+          restored===count&&executed===6-incoming&&removed===cancelled&&cost<=2,
+          '恢复后剩 '+restored+' · 成交 '+executed+' · 撤销 '+removed+' · '+(durable?'跨机日志':'日志不足')+' · '+cost.toFixed(2)+' 秒','保留三份故障隔离的日志并等待至少两份确认，校验序号，必要时提高快照频率。','log checkpoint disk match');
+      }
+    });
+  });
+  A.define('hotel',b=>{
+    b.guidance={
+      guard:'搜索页可能已经过时。写入时锁住对应日期或比较库存版本，冲突时需要等待或重读。',
+      range:'连续入住需要每一晚都有房。逐晚提交要处理前几晚已扣、最后一晚失败的情况。',
+      late:'预留到期后同一间房可能再次售出。渠道收款成功时还要确认能否履约或发起补偿。'
+    };
+    b.trials=[
+      ['range','each','第二晚已经售罄，按晚分别提交会把第一晚留给谁？'],
+      ['minutes',20,'把预留延长到 20 分钟，峰值占用和迟到款处理会怎样变化？']
+    ];
+    b.dependencies={
+      src:['book stock_write orders_write'],
+      pay:['confirm orders_write stock_write'],
+      release:['reaper orders_read stock_write']
+    };
+    const {choose,app,db,part,flow,wire,test,anchor,pick,plus,pro,alt}=b;
+    b.headline='搜索显示可订后，另一位客人抢走了第二晚。预留、支付和释放必须能对上每晚的库存。';
+    b.variants=['按日期加锁，一次提交整个住宿区间','按版本条件提交，遇到冲突重新读取'];
+    const strategy=choose('guard','扣减条件',{locked:'按日期顺序锁定',version:'条件写入与版本校验',blind:'按搜索快照扣减'},'locked','version');
+    const span=choose('range','多晚提交',{all:'整段成功才提交',each:'逐晚单独提交'},'all');
+    const late=choose('late','过期后收到付款',{refund:'登记待退款',confirm:'直接确认预订',drop:'忽略迟到回执'},'refund');
+    const minutes=b.num('minutes','预留有效期','分钟',1,60,10,8,'题设要求至少留出五分钟支付，并在十五分钟内释放未支付库存。');
+    const rate=pick(12,42,70);
+    app('book','预订编排',1.5,'reserve',{policy:'serial'});
+    db('stock','逐晚库存',60,alt?'mysql':'postgres',{hot:12,lanes:16});
+    db('orders','订单与保留',100);
+    flow('src','预订两晚',rate,160,'book stock',{need:'book stock_write orders_write',once:['orders']});
+    wire('book','stock',{access:'write',label:'校验全程'});wire('book','orders',{access:'write',label:'预留编号'});
+    flow('browse','搜索可售',rate*5,110,'search cache stock',{need:'search @cache|stock_read'});
+    app('search','房型查询',1,'query');part('cache','可售快照','redis',{hit:80});
+    wire('cache','stock',{access:'read'});
+    app('confirm','支付确认',1,'payment',{policy:'serial'});
+    flow('pay','支付回调',rate,230,'confirm orders',{type:'event',need:'confirm orders_write stock_write'});
+    wire('confirm','orders',{access:'write'});wire('confirm','stock',{access:'write'});
+    if(plus){
+      flow('release','过期扫描',1,500,'reaper orders',{clock:'pulse',every:3,type:'event',need:'reaper orders_read stock_write'});
+      app('reaper','释放过期保留',4,'sync',{policy:'serial'});
+      wire('reaper','orders',{access:'read'});wire('reaper','stock',{access:'write'});
+    }
+    b.load('book',strategy==='locked'?1.8:strategy==='version'?.9:0,span==='all'?16:0);
+    b.load('orders',late==='refund'?.25:0,0,rate*minutes*60*512/1048576);
+    anchor('stock','orders');b.hazard={key:'book',kind:pro?'one':'slow'};
+    b.expect('逐晚原子性','整段失败不扣任一晚，抢订后不为负');
+    if(b.plus)b.expect('保留与迟到款','保留 5–15 分钟，释放后迟到款进入补偿');
+    test(({check,fact,event,active,order})=>{
+      const first=[1,0];
+      if(span==='each'||first.every(i=>i>0))for(let i=0;i<first.length;i++)if(first[i])first[i]--;
+      let available=1,held=0,sold=0,refund=0;
+      for(const id of ['A','B'])if((strategy==='blind'?1:available)>0){available--;held++;}
+      const negative=available;
+      event('第 1 组','仅第一晚有余房，提交两晚','失败后库存 ['+first+']');
+      event('第 2 组','两人同时读到最后一间','保留 '+held+' 间，可售 '+available);
+      if(plus&&active('reaper')){available+=held;held=0;}
+      if(plus){
+        if(late==='refund')refund++;else if(late==='confirm')sold++;
+        event('过期后','库存释放后支付才到达','可售 '+available+'，已订 '+sold+'，待退款 '+refund);
+      }
+      fact('峰值保留规模',rate*minutes*60,'单','按常态到达和全部等到过期估算占用上界。');
+      check('逐晚原子性',first[0]===1&&negative===0&&order('src','stock','orders'),
+        '首晚剩 '+first[0]+' · 抢订后可售 '+negative,
+        '搜索快照只供展示。用排序加锁或条件更新检查所有入住日，成功后才登记订单。','stock book orders');
+      if(plus)check('保留与迟到款',refund===1&&available+held+sold===1&&held===0&&minutes>=5&&minutes<=15,
+        '保留 '+minutes+' 分钟 · 已售 '+sold+' · 待退 '+refund+' · 占用 '+held,
+        minutes<5||minutes>15?'把设计取舍中的保留时长调到 5–15 分钟，重新观察峰值占用量。':'让到期扫描释放房量，支付回调对照保留状态。已释放时记录补偿责任。','confirm orders reaper');
+    });
+  });
+  A.define('board',b=>{
+    b.guidance={
+      update:'赛果可能向下修正。最高分和最新业务版本对应不同的问题，收到顺序也可能与提交顺序相反。',
+      tie:'同分仍需稳定次序，否则跨榜合并与重复翻页可能返回不同的名字。'
+    };
+    b.trials=[
+      ['take',5,'如果全局前十都在同一个分榜，每榜只取 5 名够吗？'],
+      ['update','max','玩家成绩被向下修正。只保留最高分时，榜单最终是多少分？']
+    ];
+    b.dependencies={
+      src:['check history_write rank_write'],
+      top:['combine rank_read'],
+      player:['position rank_read'],
+      rebuild:['restore history_read rank_write']
+    };
+    const {choose,app,db,part,flow,wire,anchor,test,plus,pro,pick,alt}=b;
+    b.headline='比赛结果会重复、晚到和冲正。玩家查询前十与自己的名次时必须使用一致的排序口径。';
+    b.variants=['单榜读写，并以版本拒绝旧分数','分榜并行读，再按统一顺序合并候选'];
+    const update=choose('update','成绩更新',{version:'按业务版本覆盖',max:'只接受更高分',arrival:'最后到达者覆盖'},'version');
+    const limit=b.num('take','每个分榜候选','人',1,100,10,15,'全局前十最坏情况下全在一个分榜。');
+    const order=choose('tie','同分顺序',{reverse:'成员标识降序',arrival:'按到达先后'},'reverse');
+    const shards=alt?2:1,rate=pick(50,160,320);
+    app('check','赛果校验',.9,'dedup',{policy:'serial'});
+    db('history','权威赛果',90);
+    part('rank','分数索引','zset',{copies:shards},{members:pick(50000,500000,2000000),command:'add',returned:limit},'一份有序集合代表一个独立分榜。');
+    flow('src','赛果上报',rate,100,'check history',{type:'event',need:'check history_write rank_write'});
+    wire('check','history',{access:'write'});wire('check','rank',{access:'write'});
+    flow('top','全服前十',rate,100,'combine rank',{need:'combine rank_read'});
+    app('combine','合并与截断',.6,'rank');
+    wire('combine','rank',{calls:shards,access:'read',label:'分榜候选'});
+    if(plus){
+      flow('player','个人名次',rate,110,'position rank',{need:'position rank_read'});
+      app('position','跨榜计数',.6,'rank');wire('position','rank',{calls:shards,access:'read'});
+    }
+    if(pro){
+      flow('rebuild','纠偏批次',1,400,'restore history',{clock:'pulse',every:3,type:'event',need:'restore history_read rank_write'});
+      app('restore','重建榜单',5,'sync',{policy:'serial'});wire('restore','history',{access:'read'});wire('restore','rank',{access:'write'});
+    }
+    b.load('check',update==='version'?.25:0);b.load('combine',limit*.018);
+    anchor('rank');b.hazard={key:'check',kind:pro?'one':'slow'};
+    b.expect('迟到与冲正','版本 3，分数 70');
+    b.expect('跨榜完整性',({node})=>'读取全部 '+(node('rank')?.p.copies||1)+' 榜，前十不缺，同分 J 在 A 前');
+    test(({check,fact,event,node,d,lanes,tune})=>{
+      let score=0,ver=0;
+      for(const [seq,v] of [[1,90],[3,70],[3,70],[2,100]]){
+        if(update==='arrival'||(update==='version'?seq>ver:v>score)){score=v;ver=seq;}
+        event('v'+seq,'A 的分数更新为 '+v,'榜上 '+score+' 分');
+      }
+      const counts=node('rank')?.p.copies||1;
+      const calls=k=>d.edges.find(e=>e.from===node(k)?.id&&e.to===node('rank')?.id)?.calls||0;
+      const reached=counts<=calls('combine')&&(!plus||counts<=calls('position'));
+      const available=Math.min(limit,tune('rank').returned||0,tune('rank').members||0);
+      const entries=Array.from({length:10},(_,i)=>({id:String.fromCharCode(65+i),v:i?70:score})).slice(0,available);
+      entries.sort((x,y)=>y.v-x.v||(order==='reverse'?y.id.localeCompare(x.id):0));
+      fact('合并候选上界',available*counts,'人','受单榜成员、实际读取名次数和合并上限共同限制。');fact('每次查榜索引调用',calls('combine'),'次');
+      check('迟到与冲正',score===70&&ver===3,'v'+ver+' · '+score,'允许降分，拒绝晚到的旧版本。','check history rank');
+      check('跨榜完整性',entries.length===10&&entries[0].id==='J'&&reached,entries.length+' 位 · 第一名 '+(entries[0]?.id||'—')+' · 读 '+calls('combine')+' 榜','分榜数量改变时调整扇出。每个分榜至少保留和读取十名，合并后按统一规则截断。','rank combine position');
+    });
+  });
+})();
+
+(() => {
+  'use strict';
+  const {Arch:A,spatialChecks}=globalThis.DesignLab;
+  A.define('places',b=>{
+    b.guidance={
+      distance:'外接矩形可缩小查找范围，矩形角落却可能在目标半径之外。精查会再消耗计算。',
+      fresh:'门店停业后，历史索引仍可能返回它。可以在查询时多读一次，也可以主动传播版本更新。',
+      take:'每页多取一些，可能减少继续翻页的需要。这里按配置的页数发起查询，逐页增加处理量。'
+    };
+    b.trials=[
+      ['pages',1,'最多只读一页时，过滤停业门店和圆外候选后还能凑足结果吗？'],
+      ['distance','box','只按外接矩形判断，哪些圆外门店会混入候选？']
+    ];
+    b.dependencies={
+      src:['find geo filter shops_read'],
+      editReq:['edit shops_write geo'],
+      refresh:['sync shops_read geo']
+    };
+    const {app,part,db,flow,wire,choose,anchor,test,pick,plus,pro,alt}=b;
+    b.headline='在半径内返回最近的两家营业门店。更新后的停业状态与坐标必须能被查询看到。';
+    b.variants=['查询时核对营业版本和距离','先维护候选投影，读取时小批补查'];
+    const exact=choose('distance','空间复核',{circle:'按圆形距离精查',box:'只检查方框'},'circle');
+    const fresh=choose('fresh','停业变更',{verify:'读取最新营业状态',index:'按版本失效后再查',skip:'只等旧条目到期'},'verify','index');
+    const take=b.num('take','每页候选','家',1,40,6,3);
+    const pages=b.num('pages','最多取页','页',1,8,2,4,'利用分页补足被过滤掉的候选。');
+    const rate=pick(60,180,330);
+    app('find','附近搜索',.75,'query',{policy:'serial'});
+    part('geo','空间索引','postgis',{copies:pro?2:1},{density:pick(45,220,800),radius:1});
+    app('filter','距离与营业核验',.4,'location');
+    db('shops','门店资料',10);
+    flow('src','附近门店',rate,100,'find geo',{need:'find geo filter shops_read'});
+    wire('find','filter',{label:'核对候选'});wire('filter','shops',{access:'read',label:'批量营业状态'});
+    app('edit','门店变更',1,'sync',{policy:'serial'});
+    flow('editReq','更新门店',pick(3,12,28),200,'edit shops',{need:'edit shops_write geo'});
+    wire('edit','shops',{access:'write'});wire('edit','geo',{label:'更新空间投影'});
+    if(plus){
+      flow('refresh','索引核对',1,400,'sync shops',{type:'event',clock:'pulse',every:4,need:'sync shops_read geo'});
+      app('sync','修复过期坐标',2,'sync',{policy:'serial'});wire('sync','shops',{access:'read'});wire('sync','geo');
+    }
+    const fetched=Math.min(pages,Math.ceil(6/take));
+    wire('find','geo',{calls:fetched,label:'按页取候选'});
+    b.lanes[0].need[1]='geo:'+fetched;
+    b.load('filter',Math.min(6,take*pages)*.1+(fresh==='verify'?.65:.15));
+    b.load('edit',fresh==='index'?1.1:.2,0,0);anchor('geo','shops');
+    b.hazard={key:'geo',kind:pro?'one':'slow',factor:2};
+    b.expect('完整且无误报','在 1 km 内依次返回 B、C，排除圆外记录');
+    b.expect('变更可见性','正式记录提交后再更新投影，停业 A 不出现');
+    test(({tune,check,event,fact,order})=>{
+      const t=tune('geo'),radius=t.radius||1;
+      // Fixed local tangent-plane test in kilometres. Production distance
+      // functions also need to account for the chosen coordinate system.
+      const all=[['X',.8,.8],['Y',.9,.9],['A',.1,.1],['B',.4,0],['B',.4,0],['C',0,.7]];
+      const seen=new Map();
+      for(const [id,x,y] of all.slice(0,take*pages)){
+        if(id==='A'&&fresh!=='skip')continue;
+        if(Math.max(x,y)>radius||exact==='circle'&&Math.hypot(x,y)>radius)continue;
+        seen.set(id,Math.hypot(x,y));
+      }
+      const top=Array.from(seen).sort((a,b)=>a[1]-b[1]).slice(0,2).map(x=>x[0]).join('、');
+      event('T0','方框返回 X、Y、A、B、B、C','X 和 Y 在圆外，A 刚停业，B 重复');
+      event('T1','按门店去重并补足候选','返回 '+(top||'空集'));
+      fact('精查规模',t.points?spatialChecks(t):0,'条/次','由索引方式、密度和半径估算，和下方六条固定反例分开计算。');
+      fact('反例检查候选',Math.min(6,take*pages),'家');
+      fact('最多可取候选',take*pages,'家','本轮每次搜索按固定的六条候选取 '+fetched+' 页，页数上限再高也不会多取。');
+      check('完整且无误报',top==='B、C'&&radius===1&&exact==='circle'&&take*pages>=6,
+        top+' · 半径 '+radius+' km · 圆外候选仍有 '+[...seen.values()].filter(r=>r>radius).length+' 家','按真实距离过滤并补取下一页。不要在营业过滤前截断。','geo filter');
+      check('变更可见性',fresh!=='skip'&&order('editReq','shops','geo'),fresh==='skip'?'仍可读到旧状态':'核对更新顺序','串行维护版本，或读取时重查权威门店状态。','edit shops geo');
+    });
+  });
+  A.define('nearby',b=>{
+    b.guidance={
+      acl:'入队时允许不代表发送时仍被授权。推送前重查增加读取，版本过滤依赖及时传播撤销。',
+      version:'设备重启会复用本地序号。用设备代次区分不同会话，再处理会话内的乱序。'
+    };
+    b.trials=[
+      ['acl','start','好友在位置更新排队期间撤回授权，出队后谁还会收到位置？'],
+      ['version','arrival','一次旧定位最后才到。按到达顺序更新，地图上会展示哪个位置？']
+    ];
+    b.dependencies={
+      src:['check last_write geo privacy grant_read push'],
+      revoke:['acl grant_write'],
+      online:['resume last_read privacy grant_read push']
+    };
+    const {app,part,db,flow,wire,choose,anchor,test,pick,plus,pro,alt}=b;
+    b.headline='位置写入、好友订阅和重连补取同时进行。撤回共享后，积压里的旧位置也不得发出。';
+    b.variants=['推送出队时重查授权','先作废旧订阅，再按授权版本过滤'];
+    const visibility=choose('acl','授权核验',{send:'实际推送前重查',token:'校验订阅版本',start:'仅在订阅时检查'},'send','token');
+    const newer=choose('version','设备时序',{epoch:'设备代次和采样序',seq:'只看设备内序号',arrival:'以到达为准'},'epoch');
+    const ttl=b.num('ttl','位置有效期','秒',1,3600,60,45,'允许 30 秒内的断线恢复，超过 90 秒的位置不得展示。');
+    const degree=pick(2,4,8);
+    const rate=pick(24,84,140);
+    app('check','位置准入',.6,'location',{policy:'serial'});
+    db('last','最近位置',80);part('geo','邻近候选','postgis',{},{points:500000,density:60});
+    app('privacy','授权过滤',.4,'location',{policy:'serial'});
+    db('grant','共享关系',5,'mysql postgres',{lanes:18});
+    part('push','在线推送','socket',{lanes:32,ms:.2,copies:pro?2:1},{idle:pick(100,1000,8000)});
+    flow('src','设备位置',rate,180,'check last',{type:'event',
+      need:'check last_write geo privacy grant_read push:'+degree});
+    wire('check','last',{access:'write'});wire('check','geo');wire('check','privacy');
+    wire('privacy','grant',{access:'read'});wire('privacy','push',{calls:degree,label:'已授权好友'});
+    app('acl','撤销订阅',1,'auth');
+    flow('revoke','关闭共享',pick(1,4,12),100,'acl grant',{need:'acl grant_write'});wire('acl','grant',{access:'write'});
+    if(plus){
+      app('resume','恢复订阅',1,'sync',{policy:'serial'});
+      flow('online','重新上线',pick(2,10,25),180,'resume last',{need:'resume last_read privacy grant_read push'});
+      wire('resume','last',{access:'read'});wire('resume','privacy');
+    }
+    b.load('privacy',visibility==='send'?.2*degree:.12,visibility==='token'?64:4);
+    b.load('check',newer==='epoch'?.2:0,rate*ttl/1024);
+    b.scale='每次位置更新通知 '+degree+' 位好友';anchor('push','last');
+    b.hazard={key:'push',kind:pro?'one':'slow',factor:5};
+    b.expect('撤权即时生效','只给乙，发送在核验之后');
+    b.expect('位置不回退','版本 2/9，有效期 30–90 秒');
+    test(({event,check,fact,order,lanes})=>{
+      let current=[2,8];
+      for(const [gen,seq] of [[2,9],[1,250],[2,7]]){
+        if(newer==='arrival'||(newer==='seq'?seq>current[1]:gen>current[0]||gen===current[0]&&seq>current[1]))current=[gen,seq];
+        event('位置',gen+' 代 · 序 '+seq,'可见版本 '+current.join('/'));
+      }
+      const leaked=[{user:'甲',v:1},{user:'乙',v:2}].filter(job=>visibility==='start'||job.v===2);
+      event('撤销','甲的消息已排队，授权从 1 更新到 2','投递给 '+leaked.map(x=>x.user).join('、'));
+      fact('每次更新推送',lanes.src.sent?(lanes.src.counts.push||0)/lanes.src.sent:0,'次');
+      check('撤权即时生效',leaked.length===1&&order('src','grant','push')&&(!plus||order('online','grant','push')),leaked.length+' 人收到',
+        '推送和授权读取要有先后关系。排队消息出队时重查或校验授权代次。','privacy grant push');
+      check('位置不回退',current.join('/')==='2/9'&&ttl>=30&&ttl<=90,current.join('/')+' · '+ttl+' 秒',
+        '跨设备先看代次再看序号，并给断线补取设置时效。','last check resume');
+    });
+  });
+  A.define('maps',b=>{
+    b.guidance={
+      assign:'单个司机到某位乘客最快，不一定让所有乘客的等待总和最小。成组比较需要更多候选时间。',
+      closure:'旧路线仍能命中缓存。封路时可切换路网版本，也可在出发前再查一次路况。',
+      off:'过于敏感会被定位噪声触发额外请求，反应太慢则让用户长时间沿着过期路线行驶。'
+    };
+    b.trials=[
+      ['closure','stale','路段封闭后继续用旧缓存，路线耗时还能兑现吗？'],
+      ['assign','greedy','优先派出最近司机，两单合计时间会变短吗？'],
+      ['off','each','每次定位都重算，增加多少次行中计算？']
+    ];
+    b.dependencies={
+      src:['geo route'],
+      traffic:['refresh route'],
+      batch:['dispatch table pair route'],
+      gps:['match route']
+    };
+    const {app,part,flow,wire,choose,anchor,test,pick,plus,pro,alt}=b;
+    b.headline='导航既要返回路线、展示地图，也要处理交通更新。批量派单要避免让一个司机的近路拖累整组。';
+    b.variants=['按路网版本失效，偏航后重算','出发前复查封路清单，增加查询侧处理成本'];
+    const assign=choose('assign','配对策略',{pair:'整组比较总耗时',greedy:'逐个选择最近司机'},'pair');
+    const closure=choose('closure','封路处理',{version:'更新路网版本',confirm:'出发前复查封路',stale:'继续使用旧缓存'},'version','confirm');
+    const off=choose('off','重算时机',{deviation:'连续两次偏航',each:'每次定位',never:'不重算'},'deviation','deviation');
+    const rate=pick(15,45,90),side=pick(2,8,16);
+    app('geo','地址与道路匹配',1.1,'location',{policy:'serial'});
+    part('route','路线与 ETA','osrm',{copies:pro?2:1},{origins:1,destinations:1,graphMB:pick(512,1024,2048)});
+    flow('src','路线请求',rate,160,'geo route');
+    part('tiles','地图瓦片缓存','cdn',{hit:92,kb:56});
+    part('origin','地图瓦片源站','s3');
+    flow('view','地图显示',rate*3,180,'tiles origin',{need:'tiles @tiles|origin_get',kb:.3});
+    wire('tiles','origin',{access:'read'});
+    app('refresh','交通权重更新',2,'sync');
+    flow('traffic','交通探针',rate*2,200,'refresh route',{type:'event',clock:'steady',every:1});
+    if(plus){
+      app('dispatch','批量派单',1,'query',{policy:'serial'});
+      part('table','路网时间矩阵','osrm',{lanes:8},{origins:side,destinations:side,graphMB:1024});
+      app('pair','司机乘客配对',.8,'rank');
+      flow('batch','派单批次',pick(2,10,24),240,'dispatch table',{need:'dispatch table pair route'});
+      wire('dispatch','pair');wire('pair','route');
+      b.load('pair',assign==='pair'?side**3*.0009:side*.005);
+    }
+    if(pro){
+      flow('gps','行中定位',off==='each'?rate*10:rate,160,'match route',{type:'event',need:'match route'});
+      b.roles.gps.bind=n=>{n.p.rps=off==='each'?rate*10:rate;};
+      app('match','偏航复核',.65,'location');
+    }
+    b.load('geo',closure==='confirm'?1.7:.4);b.load('refresh',closure==='version'?1:.1);
+    anchor('route','origin');b.hazard={key:'route',kind:pro?'one':'slow',factor:3};
+    b.scale=plus?side+' × '+side+' 路网时间矩阵，另有定位和地图请求':'一条路线、地图浏览和交通更新';
+    b.expect('路况变化可见',pro?'避开封闭路段，偏航后能重算':'路况变更后不返回已封闭路段');
+    if(b.plus)b.expect('矩阵覆盖与派单','至少 '+side+' × '+side+'，固定两单最短 135 秒，封路后改为 320 秒');
+    test(({event,check,fact,tune,order,active,lanes})=>{
+      fact('路线请求',lanes.src.sent,'次','单独统计目的地请求，不含交通更新或派单。');
+      fact('瓦片回源',lanes.view.counts.origin_get||0,'次','命中边缘缓存时不回源。');
+      if(pro)fact('行中重算',lanes.gps.counts.route||0,'次','每次定位重算的开销要和偏航触发比较。');
+      const costs=[[60,65],[70,260]];
+      const cost=(m,i)=>m[0][i]===null||m[1][1-i]===null?Infinity:m[0][i]+m[1][1-i];
+      const solve=m=>assign==='pair'?Math.min(cost(m,0),cost(m,1)):cost(m,(m[0][0]??Infinity)<=(m[0][1]??Infinity)?0:1);
+      const eta=solve(costs);costs[0][1]=null;
+      event('R1','道路 A→B 已封闭',closure==='stale'?'仍返回旧路线':'检查新路网后绕行');
+      check('路况变化可见',active('refresh')&&closure!=='stale'&&(!pro||off!=='never'),closure==='stale'?'旧路线':pro&&off==='never'?'偏航后不重算':'重新选路','失效旧路网版本或复查封路。定位噪声可能放大频繁重算。','refresh route geo match');
+      if(plus){
+        const t=tune('table'),pairs=(t.origins||0)*(t.destinations||0);
+        fact('矩阵结果数',pairs,'对/批','每个结果按 8 B 暂存。');fact('两单合计',eta,'秒');
+        event('R2','时间矩阵 [[60,65],[70,260]]','两单合计 '+eta+' 秒');
+        event('R3','原本 65 秒的路线改为不可达','重排后 '+(Number.isFinite(solve(costs))?solve(costs)+' 秒':'无解'));
+        check('矩阵覆盖与派单',eta===135&&solve(costs)===320&&t.origins>=side&&t.destinations>=side&&order('batch','table','pair'),
+          pairs+' 对 · '+eta+' 秒',
+          '先取矩阵再配对。不可达不能填 0，也要检查逐单贪心的整体代价。','table pair dispatch');
+      }
+    });
+  });
+})();
+
+/* Event-time and business-key histories intentionally differ from the
+ * event engine's processing-time windows. Surface both numbers. */
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab,A=L.Arch;
+  A.define('mq',b=>{
+    b.guidance={
+      ack:'确认后消费者可能立刻崩溃。提前确认有丢工作的风险，延后确认要能处理重新投递。',
+      key:'把业务号作为唯一键可以复用已有写入。另写去重行需要额外磁盘操作，还要和业务效果一起提交。'
+    };
+    b.trials=[
+      ['ack','before','刚确认就崩溃，恢复后少做了哪些工作？'],
+      ['retention',10,'只保留最近 10 分钟的去重信息，迟到的重试会留下几个业务结果？']
+    ];
+    b.dependencies={
+      src:['producer journal worker sink_write offset_write'],
+      query:['check sink_read'],
+      resume:['recovery offset_read']
+    };
+    const {app,part,db,queue,flow,wire,anchor,choose,test,pick,plus,pro,alt}=b;
+    b.headline='发布确认只解决接收责任。消费进程在落库后、提交进度前崩溃，再投递不得重复产生业务效果。';
+    b.variants=['分区日志与消费位点，保留可重放历史','仲裁队列和手动确认，完成记录单独留存'];
+    const ack=choose('ack','提交进度',{after:'业务成功后确认',before:'收到消息即确认'},'after');
+    const dedup=choose('key','消费端去重',{store:'直接用业务号作为结果键',transaction:'同一事务另记去重行',local:'进程内集合'},'store','transaction');
+    const retain=b.num('retention','业务去重保留','分钟',1,600,60,35,'本题最迟重投在第 30 分钟。队列日志保留和业务去重需要分别计算。');
+    const rate=pick(70,190,380);
+    app('producer','接收发布',.5,'custom');
+    const q=queue('journal','消息代理',alt?'rabbit':'kafka',
+      {copies:3,consumers:12,...(alt?{prefetch:4}:{partitions:12})},
+      alt?{queueType:'quorum'}:{acks:'all',voters:3,minISR:2,retention:12});
+    app('worker','业务消费',1.3,'dedup',{policy:'serial',lanes:12});
+    db('sink','业务结果',100,'postgres mysql',{lanes:16});
+    flow('src','发布事件',rate,550,'producer journal worker sink',
+      {type:'event',need:'producer journal worker sink_write',once:['sink'],api:80});
+    wire('worker','sink',{access:'write'});
+    flow('query','结果核对',pick(6,20,60),90,'check sink',{need:'check sink_read'});
+    app('check','回执查询',.65,'query');wire('check','sink',{access:'read'});
+    if(plus){
+      db('offset','处理进度',90);
+      wire('worker','offset',{access:'write',label:'确认记录'});
+      b.lanes[0].need.push('offset_write');
+      flow('resume','进度检查',1,250,'recovery offset',{type:'event',clock:'pulse',every:3,need:'recovery offset_read'});
+      app('recovery','接管消费',2,'sync');wire('recovery','offset',{access:'read'});
+    }
+    const perKey=dedup==='local'?0:dedup==='transaction'?96:64;
+    const dedupMB=retain*60*rate*perKey/1048576;
+    b.load('worker',dedup==='local'?.05:.6);
+    b.load('sink',0,0,dedupMB);
+    if(dedup==='transaction')b.io('sink','write',1,96);
+    b.hazard={key:pro?'worker':'journal',kind:pro?'one':'slow',factor:3};
+    anchor('sink');
+    b.expect('业务效果一次','K1 与 K2 各写一次，先写结果后提交进度');
+    b.expect('跨机发布确认','三台主机上有可容一台离线的发布确认');
+    test(({check,fact,event,tune,node,a,stat,order})=>{
+      const broker=node('journal'),t=tune('journal');
+      const durable=broker?.type==='rabbit'?t.queueType==='quorum':
+        broker?.type==='kafka'?t.voters>=3&&t.acks==='all'&&t.minISR>=2&&t.minISR<t.voters:false;
+      const domains=new Set(a.plan.nodes.get(broker?.id)?.usable.map(r=>r.host)).size;
+      const seen=new Set();let writes=0;
+      for(const [msg,minute] of [['K1',0],['K1',30],['K2',31]]){
+        if(msg==='K2'&&ack==='before'){event('31 min','K2 确认后、写入前宕机','代理不再投递');continue;}
+        const already=seen.has(msg)&&minute<retain;
+        if(!already)writes++;seen.add(msg);
+        event(minute+' min',msg+' 到达'+(minute===0?'，写完即宕机':''),already?'按业务键忽略':'产生业务效果');
+        if(minute===0&&dedup==='local')seen.clear();
+      }
+      fact('去重记录估算',dedupMB,'MiB','按常态事件率和保留时长估算每个业务副本。结果键 64 B，另存去重行按 96 B 并为每次结果写入增加一次 I/O。');
+      fact('最迟重放余量',retain-30,'分钟','第 30 分钟重投，保留期到达边界时即过期。');
+      fact('峰值未确认',stat('journal').peakBuffer||0,'条');
+      fact('实际消费通道',broker?L.delivery(broker,t):0,'个','分区、预取和消费者会限制同时处理的消息数。');
+      check('业务效果一次',writes===2&&seen.size===2&&ack==='after'&&(!plus||order('src','sink','offset')),
+        '写 '+writes+' 次，覆盖 '+seen.size+' 个业务号',
+        '用持久标识跨进程去重，保留时间要覆盖最后一次重放。进度不能越过失败的写入。','worker sink offset');
+      check('跨机发布确认',durable&&domains>=3,domains+' 台 · '+(durable?'可容一台离线':'确认不足'),'核对副本因子、最小同步副本或仲裁队列。发布确认和业务完成分别计量。','journal');
+    });
+  });
+  // Three business identities across two publishers. Two deliveries share
+  // a key, two different publishers legitimately reuse the same event ID.
+  const sample=[['a','x',8,9,'A'],['a','x',8,12,'A'],['b','x',12,13,'B'],['a','y',6,24,'A']];
+  A.define('aggregate',b=>{
+    b.guidance={
+      key:'不同上报方可能复用相同序号。需要同时识别同一事件的重投和不同来源的同号事件。',
+      clock:'发生时间决定业务归属，到达时间受传输和重试影响。迟到时两个时间可能落在不同窗口。',
+      late:'窗口结束后仍可能收到有效点击。立即修订要求可替换旧结果，后补需要留存原始事件。'
+    };
+    b.trials=[
+      ['clock','arrival','按处理器收到的时间计费，迟到的点击会被算进哪个窗口？'],
+      ['lateness',20,'放宽到 20 秒后，需要几次修正，又要保留多少窗口状态？']
+    ];
+    b.dependencies={
+      src:['log dedup window totals_write','log raw_put'],
+      read:['view totals_read'],
+      repair:['revise raw_get totals_write']
+    };
+    const {choose,app,queue,part,flow,db,wire,anchor,test,pick,plus,pro,alt}=b;
+    b.headline='点击按广告和发生时间归窗。原始事件可以重放，结算后的每个计费窗口只能有一个正确版本。';
+    b.variants=['短处理窗口，超出容忍范围的事件走修正通道','延长等候时间，减少迟到修正并增加状态驻留'];
+    const key=choose('key','去重范围',{both:'来源与事件号',id:'只看事件号',none:'按投递次数'},'both');
+    const clock=choose('clock','账单时间',{event:'事件发生时间',arrival:'到达处理器的时间'},'event');
+    const delay=b.num('lateness','允许迟到','秒',0,60,3,18,'这只控制业务反例的结算边界。性能模拟另用处理时间微批。');
+    const fix=choose('late','超窗事件',{revise:'修订原窗口',side:'留存后批量补账',skip:'直接忽略'},'revise','side');
+    const rate=pick(60,140,300);
+    queue('log','点击日志','kafka',{partitions:64,consumers:64});
+    app('dedup','事件去重',.65,'dedup');
+    part('window','窗口处理','flink',{keep:100,windowMs:alt?70:35,lanes:12},{emit:'count',checkpoint:4,stateMB:12},
+      '性能实验按处理时间批量写出。计费正确性在下方另按来源、事件时间和广告重放。');
+    db('totals','结算结果',90);
+    flow('src','广告点击',rate,450,'log dedup window totals',
+      {type:'event',api:50,need:'log dedup window totals_write'});
+    wire('window','totals',{access:'write',label:'窗口更新'});
+    flow('read','查看报表',pick(4,20,50),90,'view totals',{need:'view totals_read'});
+    app('view','报表查询',1,'query');wire('view','totals',{access:'read'});
+    if(plus){
+      part('raw','原始归档','s3',{},{action:'put'});
+      wire('log','raw',{label:'保留原始点击',access:'write'});b.lanes[0].need.push('raw_put');
+      flow('repair','重算时钟',1,500,'revise raw',{type:'event',clock:'pulse',every:3,need:'revise raw_get totals_write'});
+      wire('revise','raw',{access:'read'});
+      app('revise','迟到修正',2.5,'ledger',{policy:'serial'});wire('revise','totals',{access:'write'});
+    }
+    b.load('window',.1,rate*(delay+10)*128/1048576);b.load('dedup',key==='both'?.3:0,rate*64/1024);
+    b.hazard={key:'dedup',kind:pro?'one':'slow'};anchor('totals');
+    b.expect('按广告和事件时间计费','A 的第一个窗口 2 次，B 的第二个窗口 1 次');
+    const batching=pro?'汇总过程可恢复':'批次有效合并';
+    b.expect(batching,pro?'有效合并，保留快照和原始记录':'有效合并输入记录');
+    test(({check,event,fact,stat,active,tune,lanes,order})=>{
+      const windows=new Map(),seen=new Set();let corrected=0;
+      for(const [source,id,t,at,ad] of sample){
+        const k=key==='both'?source+'/'+id:key==='id'?id:seen.size;
+        const start=Math.floor((clock==='event'?t:at)/10)*10,bucket=ad+start;
+        const late=at>start+10+delay;
+        let action='增加 1';
+        if(seen.has(k))action='重复，跳过';
+        else if(late&&(fix==='skip'||fix==='side'&&plus&&!active('revise')))action='未入账';
+        else{
+          seen.add(k);windows.set(bucket,(windows.get(bucket)||0)+1);
+          if(late){corrected++;action=fix==='side'?'标记待补账，下次核对时修订':'立即修正原窗口';}
+        }
+        event(at+' s',source+'/'+id+' 发生在 '+t+' 秒，广告 '+ad,bucket+' · '+action);
+      }
+      const total=[...windows.values()].reduce((x,y)=>x+y,0);
+      const w=stat('window');
+      const writes=lanes.src.physical.totals_write||0;
+      fact('结算写入',writes,'次','仅计广告点击触发的实际写入，独立重算另计。');
+      fact('每次窗口输出涵盖',w.summaries?w.included/w.summaries:1,'条','性能模拟，仅记录处理时间批次。');
+      fact('结算修正',corrected,'次','固定事件时间反例，共四次投递。');
+      fact('超窗补账等待上限',fix==='side'&&corrected?3:0,'秒','立即修订或按 3 秒一轮补账，只算等待，不含实际写入耗时。');
+      fact('窗口状态估算',rate*(delay+10)*128/1048576,'MiB','按常态速率、10 秒窗口、允许迟到和每条 128 B 估算。',3);
+      check('按广告和事件时间计费',total===3&&windows.get('A0')===2&&windows.get('B10')===1,
+        Array.from(windows,([k,v])=>k+' = '+v).join('，'),
+        '去重键应包括来源。按发生时间归窗，让过迟的事件有明确修正去处。','dedup window totals revise');
+      const merged=writes>0&&writes===w.summaries&&order('src','window','totals_write');
+      check(batching,merged&&w.included>0&&w.summaries<w.included&&(!pro||tune('window').checkpoint>0&&active('raw')),
+        (w.included||0)+' 条 → '+(w.summaries||0)+' 批 → '+writes+' 次写入',
+        '每个窗口批次只向结算结果写入一次，不能同时绕过窗口逐笔提交。过短的窗口会增加写放大。'+(pro?'挑战档还要保留快照与重放数据。':''),'window raw');
+    });
+  });
+  A.define('clicks',b=>{
+    b.guidance={
+      key:'业务事件和传输尝试是两种身份。前者决定计数，后者用来查重投原因。',
+      archive:'覆盖同名对象能省空间，但会失去早期投递的证据。保留逐批原件还要另做逻辑去重。'
+    };
+    b.trials=[
+      ['key','id','两个来源恰好发来同一个事件号，只按事件号去重会漏掉几笔？'],
+      ['archive','id','同一事件反复覆盖原始归档，回放时还能查到每次投递吗？']
+    ];
+    b.dependencies={
+      src:['log index details_write','log raw_put'],
+      search:['fetch details_read'],
+      redo:['recover raw_get index details_write']
+    };
+    const {choose,queue,app,db,flow,wire,anchor,test,pick,plus,pro,alt}=b;
+    b.headline='归档保留每次合法投递的原始证据，查询索引只展示唯一点击。失败后能从原始数据补建。';
+    b.variants=['先写原始对象再写唯一索引','日志并行派发原始对象与索引，缩短等待'];
+    const identity=choose('key','业务事件身份',{pair:'来源和事件号',id:'只有事件号',transport:'每次投递单独编号'},'pair');
+    const write=choose('archive','原始分区命名',{attempt:'按投递批次隔离',id:'同一事件覆盖'},'attempt');
+    const rate=pick(36,120,250);
+    queue('log','接收日志','kafka',{partitions:32,consumers:32,policy:alt?'parallel':'serial'});
+    b.part('raw','原始记录','s3',{},{action:'put'});app('index','身份与索引',1,'dedup');
+    db('details','点击索引',90,'postgres mysql',{lanes:18});
+    flow('src','点击投递',rate,350,'log raw',{type:'event',need:'log raw_put index details_write',api:60});
+    wire('log','raw',{access:'write'});
+    b.line('log index details',{access:'write'});
+    flow('search','明细查询',pick(4,18,40),110,'fetch details',{need:'fetch details_read'});
+    app('fetch','按事件查询',1,'query');wire('fetch','details',{access:'read'});
+    if(plus){
+      flow('redo','归档追补',1,500,'recover raw',{type:'event',clock:'pulse',every:3,need:'recover raw_get index details_write'});
+      wire('recover','raw',{access:'read'});
+      app('recover','回放归档',3,'sync',{policy:'serial'});wire('recover','index');
+    }
+    b.load('index',identity==='pair'?.35:0);b.load('log',0,0,rate*3600/1024);
+    b.hazard={key:'index',kind:pro?'one':'slow'};anchor('raw','details');
+    b.expect('原始证据保留',plus?'4 条且能追补':'保留 4 条原始投递');
+    b.expect('身份冲突','3 条唯一点击');
+    test(({check,event,fact,active})=>{
+      const unique=new Set(),raw=new Set();
+      for(const [org,id,,at] of sample){
+        raw.add(write==='attempt'?at:org+id);unique.add(identity==='pair'?org+id:identity==='id'?id:at);
+        event(at+' s',org+'/'+id,'归档 '+raw.size+' 条 · 唯一 '+unique.size+' 条');
+      }
+      const truth=new Set(sample.map(([org,id])=>org+'/'+id)).size;
+      fact('重放造成的额外投递',sample.length-truth,'条','投递数减真实来源与事件号的组合数。');
+      fact('归档保留',raw.size,'条');fact('索引偏差',unique.size-truth,'条','负值为漏索引，正值为多计。');
+      check('原始证据保留',raw.size===4&&(!plus||active('recover')),raw.size+' 条',
+        '每批单独落档，保留重放所需的来源与投递标识。','raw recover');
+      check('身份冲突',unique.size===3,unique.size+' 条','来源可以各自生成相同编号。用来源和事件号组合识别逻辑事件。','index details');
+    });
+  });
+})();
+
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab,A=L.Arch;
+  A.define('objects',b=>{
+    b.guidance={
+      publish:'分块物理写入和对象可见是两件事。目录一旦对外承诺可读，客户端会按清单取回完整内容。',
+      gc:'长时间上传的首块可能很旧。要区分正在被租约保护的分块和确实没有引用的孤儿。'
+    };
+    b.trials=[
+      ['publish','first','第一块写完就发布，后续上传中断时读者会看到什么？'],
+      ['gc','age','只按创建时间回收，慢上传正在使用的旧分块会怎样？']
+    ];
+    b.dependencies={
+      src:['put disks_put meta_write'],
+      read:['get meta_read disks_get'],
+      sweep:['collector meta_read disks_get'],
+      repair:['heal disks_put']
+    };
+    const {app,db,part,flow,wire,choose,test,pick,alt,anchor,plus,pro}=b;
+    b.headline='大文件按块写入，只有可恢复的完整对象才能出现在目录里。盘故障与中断上传要分别处理。';
+    b.variants=['16 盘，4 份校验，优先节省磁盘','12 盘，6 份校验，提高读容错并增加写带宽'];
+    const publish=choose('publish','目录发布',{manifest:'核对完整清单后提交',first:'首个分块完成即发布'},'manifest');
+    const gc=choose('gc','回收依据',{lease:'无引用且上传租约过期',age:'只看创建时间'},'lease');
+    const size=pick(96,160,256),rate=pick(8,20,32);
+    part('disks','纠删盘组','minio',{readMB:375},{action:'put',drives:alt?12:16,parity:alt?6:4},
+      '一个盘组包含数据分片和校验分片。读操作不增加保留量。');
+    db('meta','对象目录',35);
+    app('put','分块上传',1.2,'sync',{policy:'serial'});
+    flow('src','写入分块',rate,260,'put disks',{kb:size,need:'put disks_put meta_write',min:{disks_put:size},once:['meta']});
+    wire('put','disks',{access:'write',label:'数据分片'});wire('put','meta',{access:'write',kb:.35,label:'清单版本'});
+    app('get','对象读取',1.4,'query',{policy:'serial'});
+    flow('read','读取对象',rate*2,260,'get meta',{need:'get meta_read disks_get',min:{disks_get:size},kb:.2});
+    wire('get','meta',{access:'read'});wire('get','disks',{access:'read',kb:size,label:'完整块'});
+    if(plus){
+      app('collector','核对孤块',4,'sync',{policy:'serial'});
+      flow('sweep','回收时钟',1,500,'collector meta',{type:'event',clock:'pulse',every:3,need:'collector meta_read disks_get'});
+      wire('collector','meta',{access:'read'});wire('collector','disks',{access:'read',kb:.25});
+    }
+    if(pro){
+      app('heal','分片重建',2,'convert',{kb:size});
+      flow('repair','修复任务',4,500,'heal disks',{type:'event',clock:'steady',need:'heal disks_put'});
+      wire('heal','disks',{access:'write'});
+    }
+    b.load('put',publish==='manifest'?.45:.03);b.load('meta',gc==='lease'?.12:0,24);
+    b.hazard={key:'disks',kind:'slow',factor:3};anchor('meta','disks');
+    b.expect('完整对象才可见','先落块后发布，读取先查清单再取块');
+    b.expect('读写门槛',({tune})=>{
+      const t=tune('disks'),k=t.drives-t.parity;
+      return Number.isFinite(k)?'读至少 '+k+' 块，写至少 '+(k+(t.drives===2*t.parity?1:0))+' 块':'满足数据块和写入门槛';
+    });
+    if(b.plus)b.expect('回收不伤活跃上传','未提交且仍有租约的块保留');
+    test(({event,check,fact,tune,order,active})=>{
+      const t=tune('disks'),k=t.drives-t.parity,write=k+(t.drives===2*t.parity?1:0);
+      const missing=pick(1,2,3),live=t.drives-missing;
+      fact('写入放大',t.drives/k,'倍','数据和校验分片的合计字节除以原始大小。');
+      fact('最少在线盘',k+' 读 / '+write+' 写','块盘','按题设的 MinIO 纠删组计算，未模拟具体对象存储服务内部布局。');
+      const pieces=new Set([1,3]);
+      const visible=publish==='first'?pieces.size>0:[1,2,3].every(x=>pieces.has(x));
+      event('上传中','块 1、3 已落盘，块 2 尚在重试',visible?'目录已暴露残缺对象':'读者看不到新版本');
+      event('故障','掉 '+missing+' 块盘',live+' 块在线，写入门槛 '+write);
+      check('完整对象才可见',!visible&&order('src','disks','meta')&&order('read','meta','disks'),
+        visible?'半件可见':'检查清单和读写顺序',
+        '把上传、读取的两条分支设为串行并检查次序。完成分段请求仍需确认实际结果。','put get meta disks');
+      check('读写门槛',live>=write&&live>=k,live+' 块在线',
+        '校验份数能换取容错，也会提高传输量。增加独立故障域，不能只调并发。','disks');
+      if(plus)check('回收不伤活跃上传',gc==='lease'&&active('collector'),gc==='lease'?'保留有效租约':'按时间删除','验证引用和上传租约，再回收孤块。','collector meta');
+    });
+  });
+  A.define('drive',b=>{
+    b.guidance={
+      conflict:'两台设备都从同一版开始编辑。保留冲突副本占用空间，返回冲突要求客户端参与合并。',
+      cursor:'长期离线可能错过已清理的变更。补一次快照会增加下载，但能恢复当前完整目录。'
+    };
+    b.trials=[
+      ['block',256,'同样传 1 MiB，改用 256 KiB 的块要做几次对象操作？'],
+      ['conflict','last','较旧编辑最后到达，直接覆盖后另一台设备的更改还在吗？']
+    ];
+    b.dependencies={
+      src:['sync upload chunks_put versions_write notify'],
+      down:['pull versions_read download chunks_get'],
+      remove:['deleteJob versions_write'],
+      sweep:['gc versions_read']
+    };
+    const {app,db,part,flow,wire,anchor,choose,test,pick,plus,pro,alt}=b;
+    b.headline='两台离线设备编辑同一版本，删除和编辑乱序到达。任何可见的版本都必须能取回完整文件。';
+    b.variants=['基于原版本条件更新，冲突另存','冲突返回客户端合并，保存更长的删除记录'];
+    const conflict=choose('conflict','旧版本写入',{copy:'保留冲突副本',reject:'拒绝并让客户端合并',last:'按到达覆盖'},'copy','reject');
+    const cursor=choose('cursor','游标失效',{snapshot:'全量快照再接增量',skip:'从最新尾部继续'},'snapshot');
+    const life=b.num('life','删除记录保留','天',1,180,14,30,'离线设备在 7 天后重连。');
+    const size=b.num('block','传输块大小','KiB',32,512,128,64,'固定传输 1 MiB 文件。尾块按整块预留，每次提交等全部分块落盘。');
+    const rate=pick(3,9,18),blocks=Math.ceil(1024/size);
+    b.scale='每次同步 1 MiB · '+blocks+' 块 × '+size+' KiB，尾块补齐';
+    app('sync','版本提交',1.4,'sync',{policy:'serial'});
+    part('chunks','不可变块','s3',{},{action:'put'});db('versions','版本目录',55);
+    app('upload','并行写块',.45,'sync');app('download','并行取块',.4,'sync');
+    flow('src','版本上传',rate,250,'sync upload chunks',{kb:1024,need:'sync upload chunks_put:'+blocks+' versions_write',min:{chunks_put:size},once:['versions_write']});
+    wire('src','sync',{mbps:5000});wire('sync','upload',{mbps:5000});
+    wire('upload','chunks',{access:'write',kb:size,calls:blocks,mbps:5000});wire('sync','versions',{access:'write',kb:.5,label:'预期版本'});
+    app('pull','同步游标',1,'sync',{policy:'serial'});
+    flow('down','跨端拉取',rate*2,250,'pull versions',{need:'pull versions_read download chunks_get:'+blocks,min:{chunks_get:size}});
+    wire('pull','versions',{access:'read'});wire('pull','download');wire('download','chunks',{access:'read',kb:size,calls:blocks,mbps:5000});
+    if(plus){
+      app('deleteJob','写入删除记录',1,'sync');
+      flow('remove','删除请求',pick(1,3,6),130,'deleteJob versions',{need:'deleteJob versions_write'});
+      wire('deleteJob','versions',{access:'write'});
+      part('notify','变更推送','socket',{ms:.5,lanes:16});
+      wire('sync','notify',{kb:.3,label:'版本通知'});b.lanes[0].need.push('notify');
+    }
+    if(pro){
+      flow('sweep','过期核对',1,300,'gc versions',{type:'event',clock:'pulse',every:3,need:'gc versions_read'});
+      app('gc','引用与游标核对',3,'sync');wire('gc','versions',{access:'read'});
+    }
+    anchor('chunks','versions');b.hazard={key:'sync',kind:pro?'one':'slow'};
+    b.load('versions',conflict==='copy'?.5:.2,0,plus?life*pick(1,3,6)*86400*48/1048576:0);
+    b.load('pull',cursor==='snapshot'?.5:0);
+    b.expect('并发版本和发布','写齐所有块再发布'+(plus?'和通知':'')+'，保留 v2，报告一次冲突');
+    if(b.plus)b.expect('删除与游标续接','重连不复活，过期游标重建快照');
+    test(({event,fact,check,order})=>{
+      let file='v1',conflicts=0;
+      for(const [device,base,value] of [['甲','v1','v2'],['乙','v1','v3']]){
+        if(file===base||conflict==='last')file=value;else conflicts++;
+        event(device,'基于 '+base+' 提交 '+value,'当前 '+file+' · 冲突 '+conflicts);
+      }
+      const revived=life<7||conflict==='last';
+      if(plus)fact('删除记录估算',life*pick(1,3,6)*86400*48/1048576,'MiB','按每条删除记录 48 B 与日常删除速率估算。');
+      fact('传输一份 1 MiB 文件',Math.ceil(1024/size),'块','未扣除重复块。减小块能减少局部编辑的重传字节，也增加元数据操作。');
+      check('并发版本和发布',file==='v2'&&conflicts===1&&order('src','chunks_put','versions_write')&&order('down','versions_read','chunks_get')&&(!plus||order('src','versions_write','notify')),
+        file+' · 冲突 '+conflicts,'依据基础版本比较提交，不允许第二个设备静默覆盖。','sync versions chunks pull');
+      if(plus){
+        event('7 天后','另一台旧设备补传已删除文件',revived?'旧文件复活':'保留删除状态');
+        check('删除与游标续接',!revived&&cursor==='snapshot',revived?'旧文件复活':cursor==='snapshot'?'重建同步':'跳过历史','保留删除记录覆盖离线期。先建立新快照再接增量。','versions pull deleteJob');
+      }
+    });
+  });
+  A.define('image',b=>{
+    b.guidance={
+      guard:'并行任务的完成顺序不受上传顺序约束。发布时要知道转换的是哪一个对象版本。',
+      prefix:'派生图也是一次对象写入。输入输出共用通知范围时，结果可能反过来再次触发处理。'
+    };
+    b.trials=[
+      ['guard','finish','第二次上传先完成转码。以完成顺序发布，用户最终看到第几版？'],
+      ['prefix','all','如果缩略图也触发制图事件，任务会在何处停止？']
+    ];
+    b.dependencies={
+      src:['put original_put jobs convert thumb_put'],
+      redo:['retry original_get convert thumb_put']
+    };
+    const {app,queue,part,flow,wire,anchor,choose,test,pick,plus,pro,alt}=b;
+    b.headline='同一张头像被连续上传两次。旧版转码更慢，也不能覆盖用户的新头像。';
+    b.variants=['事件只携带对象位置和版本，任务再读取原图','队列携带完整小图，减少一次源站读取'];
+    const guard=choose('guard','派生文件发布',{version:'按对象版本条件更新',finish:'最后完成者覆盖'},'version');
+    const prefix=choose('prefix','通知范围',{raw:'仅接收原图前缀',all:'所有新对象'},'raw');
+    const rate=pick(4,12,25),size=128;
+    app('put','上传协调',1,'sync',{policy:'serial'});
+    part('original','原图存储','s3',{},{action:'put'});
+    queue('jobs','制图任务','sqs',{consumers:12,prefetch:3});
+    app('convert','缩略图生成',24,'convert',{policy:'serial',lanes:10,kb:16});
+    part('thumb','缩略图存储','s3',{},{action:'put'});
+    flow('src','原图上传',rate,900,'put original',{api:100,kb:size,need:'put original_put jobs convert thumb_put',min:{original_put:size,thumb_put:16},once:['original_put','thumb_put'],evidence:t=>{
+      const whole=t.sizes.jobs>=size&&t.sizes.convert>=size;
+      const fetched=t.sizes.original_get>=size&&t.ready.original_get<=t.dispatch.thumb_put&&t.ready.jobs<=t.dispatch.original_get;
+      return whole||fetched?null:'original_get';
+    }});
+    wire('put','original',{access:'write'});wire('put','jobs',{kb:alt?size:.3,label:alt?'原图数据':'对象指针'});wire('jobs','convert');
+    if(!alt)wire('convert','original',{access:'read',kb:size,label:'读原图'});
+    wire('convert','thumb',{access:'write',label:'写缩略图'});
+    part('cdn','缩略图分发','cdn',{hit:80,kb:16});
+    flow('view','预览头像',rate*4,140,'cdn thumb',{need:'cdn @cdn|thumb_get'});
+    wire('cdn','thumb',{access:'read'});
+    if(plus){
+      flow('redo','漏转复核',1,900,'retry original',{clock:'pulse',every:3,type:'event',need:'retry original_get convert thumb_put',min:{original_get:size,thumb_put:16}});
+      app('retry','补发制图',2,'sync',{policy:'serial'});wire('retry','original',{access:'read',kb:size});wire('retry','convert',{kb:size});
+    }
+    b.load('convert',guard==='version'?1:0);anchor('original','thumb');b.hazard={key:'convert',kind:pro?'one':'slow'};
+    b.expect('图像可取且有版本','先保存原图，最终显示 v2，传指针要能回读');
+    if(b.plus)b.expect('阻断派生通知循环','缩略图写入不触发自身');
+    test(({event,check,fact,node,d,result,order,lanes})=>{
+      let current=0;
+      for(const v of [2,1,2,1]){
+        if(guard==='finish'||v>current)current=v;
+        event('完成 v'+v,'任务回调','展示 v'+current);
+      }
+      const edge=d.edges.find(e=>e.from===node('put')?.id&&e.to===node('jobs')?.id);
+      const kb=edge?result.links[edge.id].bytes/1024/Math.max(1,result.links[edge.id].count):0;
+      fact('每条队列消息',kb,'KiB','只放对象指针时，生成端还要读取原图。');
+      const bad=lanes.src.miss.original_get||0;
+      const sequenced=order('src','original_put','jobs')&&order('src','jobs','convert')&&order('src','convert','thumb_put')&&
+        (!plus||order('redo','original_get','convert')&&order('redo','convert','thumb_put'));
+      check('图像可取且有版本',current===2&&sequenced&&!bad,
+        '当前版本 '+current+'，队列 '+kb.toFixed(1)+' KiB · 缺原图 '+bad+' 次'+(sequenced?'':' · 未满足先取图、再转换、最后保存'),
+        '核对事件载荷和读原图连线，并以版本判断是否还允许发布。','put jobs original convert thumb');
+      if(plus)check('阻断派生通知循环',prefix==='raw',prefix==='raw'?'限定输入目录':'输出再次触发','通知只订阅原图前缀，或分开输入输出容器。','jobs thumb');
+    });
+  });
+})();
+
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab,A=L.Arch;
+  A.define('vod',b=>{
+    b.guidance={
+      gate:'完整档可以独立播放。等待所有清晰度增加首发时间，过早列出尚未写好的片段又会造成缺片。',
+      version:'同一视频会改版，也有不同清晰度。缓存键决定哪些播放请求可以安全地复用分片。'
+    };
+    b.trials=[
+      ['gate','ready','先发已完整的一档，首个可见清单会提前吗？'],
+      ['gate','any','任一分片到达就发布，第一位观众点播时清单中的片段齐了吗？']
+    ];
+    b.pairs={encode:'segments_put'};
+    b.dependencies={
+      src:['accept raw_put jobs publish raw_get fan encode manifest_write','fan segments_put manifest_write'],
+      play:['start manifest_read cdn'],
+      repair:['retry raw_get encode segments_put']
+    };
+    const {app,queue,part,db,flow,wire,anchor,choose,test,pick,plus,pro,alt}=b;
+    b.headline='从原片上传到首片可播。某档清晰度转码失败时，播放清单不得承诺还不存在的分片。';
+    b.variants=['等待所有清晰度就绪后发布','先发布完整档，后台补齐高码率档'];
+    const gate=choose('gate','清单发布',{all:'等所有档完成',ready:'仅列出已完整的档',any:'任一分片到达就发布'},'all','ready');
+    const versions=choose('version','播放器缓存键',{asset:'视频、版本与清晰度',url:'只有视频号'},'asset');
+    const rate=pick(3,7,12),tracks=pick(2,3,4);
+    app('accept','上传编排',1.1,'sync',{policy:'serial'});
+    part('raw','原片存储','s3',{},{action:'put'});
+    queue('jobs','转码调度','sqs',{consumers:12,prefetch:4});
+    app('encode','多档转码',75,'encode',{lanes:8,copies:pick(1,2,3),kb:64});
+    part('segments','可播分片','s3',{readMB:500},{action:'put'});
+    app('publish','清单生成',1,'sync',{policy:'serial'});
+    app('fan','并行转码编排',.4,'custom',{policy:'parallel'},'从存储取回原片，再把同一片段发给多档转码任务。');db('manifest','播放清单',15);
+    flow('src','上传原片段',rate,1600,'accept raw',{kb:180,api:120,
+      need:'accept raw_put jobs publish raw_get fan encode:'+tracks+' segments_put:'+tracks+' manifest_write',
+      min:{raw_put:180,raw_get:180,encode:180,segments_put:64},once:['manifest']});
+    wire('accept','raw',{access:'write'});wire('accept','jobs',{kb:.4,label:'原片位置'});
+    wire('jobs','publish');wire('publish','raw',{access:'read',kb:180,label:'回读原片'});
+    wire('publish','fan',{kb:180});wire('fan','encode',{calls:tracks,kb:180,label:'多档任务'});
+    wire('encode','segments',{access:'write'});wire('publish','manifest',{access:'write',kb:.4,label:'就绪后提交'});
+    app('start','播放器启动',.7,'query',{policy:'serial'});
+    part('cdn','边缘缓存','cdn',{hit:85,kb:64});
+    flow('play','首片播放',rate*10,180,'start manifest',{need:'start manifest_read cdn @cdn|segments_get',min:{segments_get:64}});
+    wire('start','manifest',{access:'read'});wire('start','cdn');wire('cdn','segments',{access:'read'});
+    if(plus){
+      flow('repair','缺片核验',1,800,'retry raw',{type:'event',clock:'pulse',every:3,need:'retry raw_get encode segments_put'});
+      app('retry','补齐缺片',2,'sync',{policy:'serial'});wire('retry','raw',{kb:180,access:'read'});wire('retry','encode',{kb:180});
+    }
+    anchor('manifest','segments');b.scale=tracks+' 档并发转码，同时提供播放流量';
+    b.load('publish',gate==='ready'?2.1:.55,gate==='ready'?48:8);
+    b.hazard={key:'encode',kind:pro?'one':'slow',seconds:2,factor:2};
+    b.expect('清单不引用缺片','所有已列出的档必须完整，先存片再提交清单');
+    if(b.plus)b.expect('不同版本互不混播','相同片号的不同清晰度与版本不能串用');
+    test(({check,event,fact,order,lanes})=>{
+      const release=gate==='all'?900:gate==='ready'?320:80,missing=gate==='any'?2:0;
+      event('80 ms','低码率首片就绪','中间仍缺两片');
+      event('320 ms','低码率齐全','高码率缺第 2 片');
+      event('900 ms','所有分片齐全','所有档均可发布');
+      fact('首个可见清单',release,'ms','固定缺片反例的发布时刻。画布按整组转码完成记后台交付。');
+      fact('平均每笔转码',lanes.src.sent?(lanes.src.counts.encode||0)/lanes.src.sent:0,'档');
+      const unmatched=(lanes.src.unpaired||0)+(lanes.repair?.unpaired||0);
+      fact('无对应转码的写入',unmatched,'次','每个转码分支各自产出一份可播分片，其他档位可以继续执行。');
+      check('清单不引用缺片',!missing&&!unmatched&&order('src','segments_put','manifest_write')&&order('src','raw_put','jobs')&&order('src','raw_get','fan'),
+        '最早发布 '+release+' ms · 缺 '+missing+' 片 · 无对应转码 '+unmatched+' 次',
+        unmatched?'把每档分片写入接到该档转码的下游。每档独立完成后即可存片。':'上传端和清单发布端按顺序等待，至少有一个完整档才开放播放。','accept raw jobs publish encode segments manifest');
+      if(plus)check('不同版本互不混播',versions==='asset',versions==='asset'?'档位和版本独立':'复用了旧分片','给分片路径加入版本和档位，切换清单前保证对应分片可读。','cdn manifest');
+    });
+  });
+  A.define('video',b=>{
+    b.guidance={
+      key:'不同音轨或版本可能都有第 1 片。缓存命中只有在内容也匹配时才能算成功。',
+      adapt:'码率越高，每秒播放需要的字节越多。网络变慢后可暂时降低画质，或用预存的缓冲抵消缺口。'
+    };
+    b.trials=[
+      ['adapt','fixed','带宽下降后坚持最高画质，缓冲还能支撑多久？'],
+      ['buffer',15,'先缓冲 15 秒，画质、卡顿和启动约束各有什么变化？']
+    ];
+    b.dependencies={
+      index:['manifest origin_get'],
+      telemetry:['qoe report_write']
+    };
+    const {app,part,flow,wire,anchor,choose,test,pick,alt,plus,pro}=b;
+    b.headline='边缘命中率很高时，慢速客户端仍然会卡顿。把分片下载时间、播放器缓冲与源站负载分开看。';
+    b.variants=['单层边缘缓存，较短启动缓冲','增加区域缓存与缓冲，换取冷启动期间的稳定性'];
+    const token=choose('key','分片键',{track:'影片、版本、清晰度、音轨和片号',number:'只有片号'},'track');
+    const adapt=choose('adapt','带宽下降',{lower:'降低一档码率',fixed:'固定最高码率'},'lower','fixed');
+    const buffer=b.num('buffer','初始缓冲','秒',1,30,5,12,'八段视频，每段播放四秒，高码率每段下载五秒。低码率下载三秒。');
+    const rate=pick(18,42,90);
+    part('edge','边缘分发','cdn',{hit:85,kb:256});
+    part('region','区域缓存','cdn',{hit:70,kb:256}).optional=!alt;
+    part('origin','分片源站','s3',{readMB:500});
+    flow('src','分片下载',rate,220,alt?'edge region origin':'edge origin',
+      {kb:.25,need:'edge @edge|@region|origin_get',min:{origin_get:256}});
+    wire(alt?'region':'edge','origin',{access:'read',label:'回源分片'});
+    app('manifest','清单解析',1.1,'query');
+    flow('index','清单读取',pick(2,6,16),200,'manifest origin',{need:'manifest origin_get'});
+    wire('manifest','origin',{access:'read',kb:3});
+    if(plus){
+      app('qoe','卡顿分析',1.4,'convert');b.db('report','播放体验',100);
+      flow('telemetry','播放心跳',pick(2,8,18),300,'qoe report',{type:'event',clock:'steady',need:'qoe report_write'});
+    }
+    b.load('manifest',adapt==='lower'?.4:0);b.hazard={key:'origin',kind:'slow',factor:4};
+    anchor('origin');
+    b.expect('可连续播放','零卡顿，初始缓冲 ≤ 12 秒');
+    if(b.plus)b.expect('音轨隔离','同片号可有不同音轨和版本');
+    test(({event,check,fact,lanes})=>{
+      let left=buffer,stalls=0,lower=0;
+      for(let i=1;i<=8;i++){
+        const low=adapt==='lower'&&left<=5;
+        const seconds=low?3:5;if(low)lower++;
+        stalls+=Math.max(0,seconds-left);left=Math.max(0,left-seconds)+4;
+        if([1,4,8].includes(i))event('第 '+i+' 片','下载 '+seconds+' 秒 · 可播放 4 秒','缓冲 '+left+' 秒 · 累计卡顿 '+stalls+' 秒');
+      }
+      fact('固定回放卡顿',stalls,'秒');fact('低码率片数',lower,'片');
+      fact('分片回源率',100*(lanes.src.counts.origin||0)/Math.max(1,lanes.src.sent),'%','仅分片下载，不含清单读取。');
+      check('可连续播放',stalls===0&&buffer<=12,'卡顿 '+stalls+' 秒，启动缓冲 '+buffer+' 秒',
+        '缓存只能改善服务端取片。再检查用户吞吐与码率，适时降档或增加有限的启动缓冲。','manifest edge');
+      if(plus)check('音轨隔离',token==='track',token==='track'?'分开缓存':'同片号串音轨',
+        '把会改变内容的维度放入缓存键，同时避免无关字段降低复用。','edge region');
+    });
+  });
+  A.define('mail',b=>{
+    b.guidance={
+      retry:'同一封邮件的多个收件人可分别成功、暂时失败或永久失败。决定重发哪些目的地址。',
+      unknown:'正文可能已被远端接收，最后的确认却没到达。强行判定成功或失败都可能造成错误。',
+      cursor:'邮箱重建后旧 UID 可能重新分配。同步进度要与当前邮箱的有效代次对应。'
+    };
+    b.trials=[
+      ['retry','all','三名收件人的结果不同，重新发送整封邮件会额外触达谁？'],
+      ['unknown','ok','提交正文后连接中断，直接标记成功会掩盖什么？']
+    ];
+    b.dependencies={
+      src:['jobs dispatch relay status_write'],
+      in:['incoming body_put mailbox_write'],
+      client:['sync mailbox_read body_get'],
+      retry:['redrive status_read relay']
+    };
+    const {app,part,db,queue,flow,wire,anchor,choose,test,pick,alt,plus,pro}=b;
+    b.headline='同一封邮件有多个收件人。区分下一跳接收、临时拒绝、永久拒绝，以及邮箱真正可见。';
+    b.variants=['按收件人记录结果，异步处理临时失败','分区队列与更高的每域发送并发'];
+    const retry=choose('retry','重试粒度',{recipient:'逐收件人状态',all:'重新发送整封',none:'一律不重试'},'recipient');
+    const unknown=choose('unknown','正文提交后断线',{track:'标记结果未知并追查',ok:'假定成功',fail:'当成永久失败'},'track');
+    const cursor=choose('cursor','邮箱游标',{epoch:'邮箱代次与 UID',uid:'只保存 UID'},'epoch');
+    const rate=pick(12,36,80);
+    queue('jobs','发件队列',alt?'kafka':'rabbit',alt?{partitions:32,consumers:32}:{consumers:12,prefetch:4});
+    app('dispatch','按域投递',1,'custom',{policy:'serial'});
+    part('relay','SMTP 中继','smtp',{lanes:32,copies:pro?2:1},{domains:3,perDomain:alt?12:8});
+    db('status','收件人状态',100);
+    flow('src','发送邮件',rate,700,'jobs dispatch relay',{type:'event',api:80,need:'jobs dispatch relay status_write',kb:6});
+    wire('dispatch','status',{access:'write',kb:.4});
+    app('incoming','收件处理',1.5,'sync',{policy:'serial'});
+    part('body','正文与附件','s3',{},{action:'put'});db('mailbox','邮箱索引',60);
+    flow('in','入站邮件',rate,180,'incoming body',{kb:12,need:'incoming body_put mailbox_write'});
+    wire('incoming','body',{access:'write'});wire('incoming','mailbox',{kb:.5,access:'write'});
+    if(plus){
+      app('sync','邮箱同步',1,'sync',{policy:'serial'});
+      flow('client','同步邮件',rate,150,'sync mailbox',{need:'sync mailbox_read body_get'});
+      wire('sync','mailbox',{access:'read'});wire('sync','body',{kb:12,access:'read'});
+    }
+    if(pro){
+      flow('retry','重试扫描',1,350,'redrive status',{type:'event',clock:'pulse',every:3,need:'redrive status_read relay'});
+      app('redrive','暂拒重试',2,'sync',{policy:'serial'});wire('redrive','status',{access:'read'});wire('redrive','relay');
+    }
+    anchor('relay','mailbox');b.hazard={key:'relay',kind:pro?'one':'slow',factor:2};
+    b.load('dispatch',retry==='recipient'?.65:0,unknown==='track'?8:0);
+    b.expect('按收件人结算','只重试 451，断线结果另行追查');
+    b.expect('入站可见性',plus?'先存正文再发布索引，代次变化后重建游标':'先存正文再发布索引');
+    test(({check,fact,event,order})=>{
+      const codes=[250,451,550],again=codes.filter(c=>retry==='all'||retry==='recipient'&&c===451);
+      for(const code of codes)event('RCPT '+code,code===250?'收件地址已接受':code===451?'临时拒绝':'永久拒绝',again.includes(code)?'将重试':'不重试');
+      event('DATA','正文发完，最终回复丢失',unknown==='track'?'保留未知状态':'错误推断了终态');
+      fact('需重试的地址',again.length,'个');
+      check('按收件人结算',again.length===1&&again[0]===451&&unknown==='track',again.join('、')||'无重试','记录每个收件人的状态。下一跳接收不等于收件人已读。','relay status dispatch');
+      const saved=order('in','body_put','mailbox_write');
+      check('入站可见性',saved&&(!plus||cursor==='epoch'),
+        (saved?'先存正文再发布索引':'缺少先存正文的凭据')+(plus?(cursor==='epoch'?' · 同步含邮箱代次':' · 旧游标可能漏信'):''),
+        '写入顺序需要可验证的完成凭据。'+(plus?'邮箱重建后旧 UID 不能独立标识新邮件。':''),'body mailbox sync incoming');
+    });
+  });
+})();
+
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab,A=L.Arch;
+  A.define('chat',b=>{
+    b.guidance={
+      cursor:'最大序号不代表之前的消息都到了。跟踪缺口能精确补发，但必须保存额外状态。',
+      scope:'手机已读不表示电脑已经持有那条消息。账号的阅读状态和设备的接收进度用途不同。'
+    };
+    b.trials=[
+      ['cursor','max','83 比 82 先到，设备按最大序号开始续传，会漏掉哪条消息？'],
+      ['cursor','gap','用缺口集合替代连续游标，收到 83 时还要额外记录什么？']
+    ];
+    b.dependencies={
+      src:['socket history_write bus push'],
+      join:['reconnect history_read push'],
+      receipt:['ack state_write']
+    };
+    const {part,app,queue,db,flow,wire,choose,test,anchor,pick,plus,alt,pro}=b;
+    b.headline='群消息先存历史，再向在线设备广播。设备掉线重连时要补齐缺口，同时避免重复展示。';
+    b.variants=['每台设备维护连续游标，队列异步广播','按缺口集合补发，日志分区承接广播峰值'];
+    const cursor=choose('cursor','同步位置',{prefix:'连续收到的最大序号',gap:'记录最大序号与缺口',max:'仅最大序号'},'prefix','gap');
+    const scope=choose('scope','阅读与接收',{device:'设备接收进度独立',account:'全账号共享一个接收游标'},'device');
+    const targets=pick(2,4,8),rate=pick(15,45,80);
+    part('socket','连接接入','socket',{policy:'serial',ms:.5,copies:pro?2:1},{idle:pick(300,2000,10000)});
+    db('history','会话历史',80,'mysql postgres',{lanes:16});
+    queue('bus','在线广播',alt?'kafka':'rabbit',{consumers:16,...(alt?{partitions:16}:{prefetch:8})});
+    app('push','设备推送',1,'notify',{lanes:24,copies:pro?2:1});
+    flow('src','群聊消息',rate,400,'socket history',{type:'event',api:75,need:'socket history_write bus push:'+targets,once:['history']});
+    wire('socket','history',{access:'write'});wire('socket','bus',{label:'已存消息'});
+    wire('bus','push',{calls:targets,label:'在线设备'});
+    app('reconnect','缺口补齐',1,'sync',{policy:'serial'});
+    flow('join','设备重连',pick(4,12,32),180,'reconnect history',{need:'reconnect history_read push'});
+    wire('reconnect','history',{access:'read'});wire('reconnect','push');
+    if(plus){
+      app('ack','合并回执',.55,'dedup');db('state','设备游标',100);
+      flow('receipt','设备确认',rate*targets,150,'ack state',{type:'event',need:'ack state_write'});
+    }
+    b.scale='每条新消息 → '+targets+' 个在线设备';
+    b.load('reconnect',cursor==='gap'?.2:.65,cursor==='gap'?48:4);
+    b.load('push',scope==='device'?.1:0);
+    b.hazard={key:'push',kind:pro?'one':'slow'};anchor('history','push');
+    b.expect('补齐与去重','本设备新增 82、83 各一次');
+    b.expect('先持久再广播','历史同步刷盘后广播，重连先读缺口再推送');
+    test(({fact,check,event,order,lanes,tune})=>{
+      const messages=new Set([81]);let head=scope==='device'?81:83;
+      for(const id of [83,83,82]){
+        if(id>head)messages.add(id);
+        if(cursor==='max')head=Math.max(head,id);else while(messages.has(head+1))head++;
+        let contiguous=81;while(messages.has(contiguous+1))contiguous++;
+        event('收到 '+id,'另一设备已经读到 83',(cursor==='gap'?'记录最大序号 '+Math.max(head,...messages):'记录游标 '+head)+' · 连续进度 '+contiguous+
+          (cursor==='gap'&&messages.has(83)&&!messages.has(82)?' · 缺 82':'')+' · 已有 '+[...messages].sort().join('、'));
+      }
+      fact('每笔实际推送',(lanes.src.counts.push||0)/Math.max(1,lanes.src.sent),'次','调用次数由引擎记录，设备身份另由乱序样本检验。');
+      check('补齐与去重',messages.size===3&&head===83,messages.size-1+' 条新消息 · 游标 '+head,'不能让另一台设备的已读位置覆盖本机缺口。先推进连续游标，或另存缺口。','ack state reconnect push');
+      const durable=tune('history').flush==='sync',ordered=order('src','history_write','bus'),resumed=order('join','history_read','push');
+      check('先持久再广播',durable&&ordered&&resumed,
+        !durable?'未等待历史刷盘':!ordered?'广播可能先发生':!resumed?'补齐前就发送':'先存后发，先读后推',
+        '串行安排持久化和派发，设备确认和服务端接受分开记录。','socket history bus reconnect');
+    });
+  });
+  A.define('notify',b=>{
+    b.guidance={
+      retry:'供应商收到请求并不保证调用者收到确认。可以复用稳定键，也可以先查回执，前提是对方支持。',
+      consent:'排队中的通知可能在用户退订后才发出。发送前复核需要额外的状态读取。'
+    };
+    b.trials=[
+      ['consent','enroll','用户在排队后退订，只在提交时检查会多发几次？'],
+      ['retry','blind','供应商确认丢失，直接重发后供应商会接受几次？']
+    ];
+    b.dependencies={
+      src:['compose work dispatch preferences_read push','preferences_read mail'],
+      out:['update preferences_write'],
+      status:['settle receipt_write']
+    };
+    const {part,app,db,queue,flow,wire,anchor,choose,test,pick,alt,plus,pro}=b;
+    b.headline='一笔通知发往多个渠道。退订、过期和供应商接受后断线时，哪些应该送，哪些必须停？';
+    b.variants=['按渠道持久化发送身份，短重试后转人工','分区日志缓冲，供应商状态查询后再决定重试'];
+    const retry=choose('retry','供应商结果未知',{stable:'稳定发送键与去重',lookup:'按回执查询',blind:'直接重新发送'},'stable','lookup');
+    const preferences=choose('consent','偏好检查',{send:'发送时检查',enroll:'提交时检查'},'send');
+    const ttl=b.num('ttl','消息寿命','秒',1,600,30,45,'训练样本在第 8 秒送达，第 60 秒已经失去价值。');
+    const rate=pick(22,70,120);
+    app('compose','生成通知',.8,'custom');
+    queue('work','待发任务',alt?'kafka':'rabbit',{consumers:24,...(alt?{partitions:24}:{prefetch:4})});
+    app('dispatch','偏好与路由',.85,'auth',{policy:'serial'});
+    db('preferences','订阅偏好',10);
+    app('push','推送渠道',4,'notify',{lanes:14});
+    flow('src','通知请求',rate,550,'compose work dispatch preferences',{type:'event',api:50,
+      need:'compose work dispatch preferences_read push'+(plus?' mail':''),once:['push','mail']});
+    wire('dispatch','preferences',{access:'read'});wire('dispatch','push',{label:'应用推送'});
+    flow('out','用户退订',pick(1,4,10),100,'update preferences',{need:'update preferences_write'});
+    app('update','更新偏好',.7,'auth');wire('update','preferences',{access:'write'});
+    if(plus){
+      part('mail','邮件渠道','smtp',{lanes:30},{domains:4});
+      wire('dispatch','mail',{label:'邮件副本'});
+      db('receipt','回执与死信',100);app('settle','状态归并',.8,'dedup');
+      flow('status','渠道回执',rate*2,140,'settle receipt',{type:'event',need:'settle receipt_write'});
+    }
+    b.hazard={key:'push',kind:pro?'one':'slow',factor:4};anchor('push');
+    b.load('dispatch',retry==='lookup'?1.2:.45,preferences==='send'?4:0);
+    b.load('work',0,0,rate*ttl/1024);
+    b.expect('时效与退订','只给甲，发送前检查偏好，消息寿命在 9–60 秒之间');
+    b.expect('未知回执不重复触达','只产生一次业务效果');
+    test(({event,fact,check,order})=>{
+      let sent=0,wrong=0;
+      for(const [id,t,revoked] of [['甲',8,false],['乙',7,true],['丙',60,false]]){
+        const allow=t<ttl&&(!revoked||preferences==='enroll');
+        const times=allow?(retry==='blind'?2:1):0;
+        sent+=times;if(id!=='甲')wrong+=times;
+        event(t+' s',id+(revoked?' 已退订':t===60?' 已过业务期限':' 供应商收下，答复丢失'),'供应商接受 '+times+' 次');
+      }
+      fact('错误触达',wrong,'次');
+      check('时效与退订',!wrong&&ttl>8&&ttl<=60&&order('src','preferences_read','push')&&(!plus||order('src','preferences_read','mail')),
+        wrong+' 次误发 · 寿命 '+ttl+' 秒',
+        '出队时校验订阅版本和时效，避免已退订、已过期的通知继续发送。','preferences dispatch work');
+      check('未知回执不重复触达',sent===1&&retry!=='blind',sent+' 次',
+        '供应商支持时使用稳定发送键，或查询已接受状态。独立保留不能确定结果的记录。','dispatch push receipt');
+    });
+  });
+  A.define('feed',b=>{
+    b.guidance={
+      plan:'写扩散把工作放在发布时，拉取把工作留给每次刷新。热门作者会把写入量放大很多倍。',
+      gate:'内容可能在写入收件箱后被撤回。刷新时要处理权限变化和翻页期间的新帖。'
+    };
+    b.trials=[
+      ['plan','pull','每次刷新都拉取作者列表，发布和刷新两条流的压力各往哪边走？'],
+      ['plan','push','热门作者也提前扩散，单帖要增加多少写入？']
+    ];
+    b.dependencies={
+      publish:['write posts_write events fan inbox_write'],
+      src:['read inbox_read posts_read rank'],
+      remove:['revoke posts_write']
+    };
+    const {app,queue,db,flow,wire,anchor,choose,pick,alt,plus,pro,test}=b;
+    b.headline='普通作者和热门作者都能发帖。比较提前写入收件箱与读时合并，撤回的内容不能在翻页后重新出现。';
+    b.variants=['普通作者写扩散，热门作者读时合并','每帖只存一个作者指针，刷新时拉取多位作者再排序'];
+    const distribution=choose('plan','扩散策略',{hybrid:'热点读合并，其他写扩散',pull:'全部读时拉取',push:'全部提前写入'},'hybrid','pull');
+    const visibility=choose('gate','可见性与分页',{verify:'读取时过滤并按稳定游标翻页',snapshot:'按写入时快照与页码'},'verify');
+    const followers=pick(3,6,10),hot=pick(1000,100000,1000000),rate=pick(8,20,40);
+    app('write','发帖编排',.85,'custom',{policy:'serial'});
+    db('posts','作者时间线',25,'postgres mysql',{lanes:20});
+    queue('events','分发日志','kafka',{consumers:16,partitions:16});
+    app('fan','分发处理',1,'convert');
+    db('inbox','读者收件箱',80,'mysql postgres',{lanes:24,writeMs:1.5});
+    flow('publish','作者发帖',rate,500,'write posts',{api:90,need:'write posts_write events fan inbox_write:'+(distribution==='pull'?1:followers)});
+    wire('write','posts',{access:'write'});wire('write','events');wire('events','fan');
+    wire('fan','inbox',{access:'write',calls:distribution==='pull'?1:followers,label:distribution==='pull'?'作者索引指针':'候选帖子'});
+    app('read','候选合并',1.1,'query',{policy:'serial'});
+    app('rank','过滤与排序',3.2,'rank',{lanes:16});
+    flow('src','首页刷新',rate*6,180,'read inbox',{need:'read inbox_read posts_read:'+(distribution==='pull'?3:1)+' rank'});
+    wire('read','inbox',{access:'read'});wire('read','posts',{access:'read',calls:distribution==='pull'?3:1});wire('read','rank');
+    if(plus){
+      app('revoke','撤回内容',1,'auth');
+      flow('remove','撤回请求',pick(1,4,8),120,'revoke posts',{need:'revoke posts_write'});
+      wire('revoke','posts',{access:'write'});
+    }
+    b.primary='src';b.hazard= {key:'rank',kind:pro?'one':'slow'};
+    b.load('fan',distribution==='push'?hot*.002:.08);
+    b.load('rank',distribution==='pull'?3.2:visibility==='verify'?.9:.2);
+    anchor('posts','rank');
+    b.expect('撤回与稳定分页','次页 5、4，读取候选后过滤和排序');
+    b.expect('热门作者写放大','热门作者单帖写入不超过 100 份');
+    test(({check,event,fact,lanes,order})=>{
+      const written=distribution==='push'?hot:1;
+      const collected=[8,7],next=[10,8,7,6,5,4];
+      const page=visibility==='verify'?next.filter(id=>id<7&&id!==6).slice(0,2):next.slice(2,4);
+      const unique=new Set([...collected,...page]);
+      event('首屏','读取 8、7，随后新增 10、撤回 6','旧游标停在 7');
+      event('翻页','下一页返回 '+page.join('、'),unique.size+' 条不同记录');
+      fact('热门作者单帖写入',written,'份','固定热门作者反例。普通作者扇出和拉取调用另由画布计算。');
+      fact('每次刷新读取作者表',(lanes.src.counts.posts||0)/Math.max(1,lanes.src.sent),'次');
+      check('撤回与稳定分页',page.join(',')==='5,4'&&order('src','posts_read','rank'),
+        '次页 '+page.join('、'),'用稳定排序键续页，合并后检查撤回与权限并补足候选。','read rank posts');
+      check('热门作者写放大',written<=100,'每帖 '+written+' 份',
+        '把高扇出作者放到读路径合并，比较刷新时增加的查询开销。','fan read inbox');
+    });
+  });
+})();
+
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab,A=L.Arch;
+  A.define('short',b=>{
+    b.guidance={
+      alias:'两个客户端可能同时查到别名为空。最终由写入端决定是否允许创建，失败方还要收到明确结果。',
+      revoke:'依赖过期时间能省掉逐次检查，也会延长撤销后的错误跳转窗口。'
+    };
+    b.trials=[
+      ['ttl',60,'把目标缓存 60 秒，撤销后最久还可能错跳多久？'],
+      ['alias','blind','两个用户同时申请同一短码，先查后写会让几人收到成功？']
+    ];
+    b.dependencies={
+      src:['entry cache','entry events'],
+      newLink:['create ids map_write'],
+      remove:['expire map_write']
+    };
+    const {part,app,db,choose,anchor,wire,flow,test,pick,pro,alt,plus}=b;
+    b.headline='短链创建成功后要稳定跳转。两个用户同时申请同一别名，以及撤销后缓存失效丢失，都不能把人送错地方。';
+    b.variants=['唯一索引配合短期缓存，限制最坏错跳时间','条件创建，跳转前核对版本，允许更长缓存'];
+    const write=choose('alias','别名冲突',{unique:'唯一约束',cas:'条件创建',blind:'先查后覆盖'},'unique','cas');
+    const revoke=choose('revoke','撤销校验',{ttl:'到期后重新查库',version:'逐次核对失效版本'},'ttl','version');
+    const ttl=b.num('ttl','目标缓存时间','秒',1,3600,5,60,'服务端撤销须在 5 秒内生效。核验版本假设每次都能读到最新值。浏览器缓存另作面试讨论。');
+    const rate=pick(85,260,500);
+    part('entry','跳转入口','gateway',{copies:pro?2:1});
+    part('cache','短码缓存',alt?'memcached':'redis',{hit:80});
+    db('map','短码映射',10,'mysql postgres',{lanes:16});
+    flow('src','短码跳转',rate,90,'entry cache map',{need:'entry cache @cache|map_read'});
+    wire('cache','map',{access:'read'});
+    app('create','别名分配',.9,'order',{policy:'serial'});
+    part('ids','唯一编号','snowflake');
+    flow('newLink','创建短链',Math.ceil(rate/12),110,'create ids',{need:'create ids map_write'});
+    wire('create','map',{access:'write',label:'条件创建'});
+    if(plus){
+      app('expire','撤销与失效',.75,'sync');
+      flow('remove','撤销短链',pick(1,4,12),130,'expire map',{need:'expire map_write'});
+      wire('expire','map',{access:'write'});
+      part('events','跳转计数','flink',{ms:.4,keep:100,windowMs:30},{emit:'count'});
+      b.queue('bus','点击日志','kafka',{partitions:100,consumers:100});
+      b.line('entry bus events');b.lanes[0].need.push('events');
+    }
+    b.load('entry',revoke==='version'?.55:.02);b.load('cache',.1,ttl*rate*48/1048576);
+    b.load('create',write==='blind'?0:.35);
+    b.hazard={key:'entry',kind:pro?'one':'slow'};anchor('map');
+    b.expect('别名唯一','同名并发申请只成功一笔');
+    b.expect('撤销时限','失效丢失时错误跳转 ≤ 5 秒');
+    test(({event,check,fact,order,lanes})=>{
+      let owner='',accepted=0;
+      for(const user of ['甲','乙']){
+        if(!owner||write==='blind'){accepted++;owner=user;}
+        event(user,'同时申请 /u','已确认 '+accepted+' 人，目标为'+owner);
+      }
+      const wrong=revoke==='ttl'?ttl:0;
+      const collision=write==='unique'?'第二次插入被唯一约束拒绝':write==='cas'?'条件不成立，第二次创建未生效':'两个用户都收到成功';
+      event('争用同一键','第二位申请者看到的结果',collision);
+      fact('别名冲突',write==='unique'?'唯一性冲突':write==='cas'?'条件未满足':'错误覆盖','','两种原子方式都能阻止重复确认。选择取决于数据库是否支持条件创建。');
+      event('撤销','失效事件未到达边缘','最坏仍可错跳 '+wrong+' 秒');
+      fact('最坏错跳时间',wrong,'秒');fact('回源查询',lanes.src.counts.map_read||0,'次');
+      check('别名唯一',accepted===1&&order('newLink','ids','map_write'),accepted+' 人收到创建成功',
+        '把唯一性放到存储提交条件内，发号器本身不保护自定义别名。','create ids map');
+      check('撤销时限',wrong<=5,wrong+' 秒',
+        '缩短缓存时间或在跳转前查验版本。比较验证成本和缓存占用。','entry cache expire');
+    });
+  });
+  A.define('suggest',b=>{
+    b.guidance={
+      ban:'热前缀会被很多查询复用。下架后可以逐次核查，也可主动使相关版本失效。',
+      rank:'自动补全要求候选确实匹配输入前缀，并考虑语言与热度。字典序和包含匹配回答的是其他问题。'
+    };
+    b.trials=[
+      ['rank','alpha','候选改为字典排序，排在前两位的还符合用户意图吗？'],
+      ['take',2,'只取两个候选，过滤掉已下架内容后能补足前两位吗？']
+    ];
+    b.dependencies={
+      src:['search hot rank'],
+      words:['log build index'],
+      block:['remove deny_write index']
+    };
+    const {part,app,db,choose,anchor,wire,flow,test,pick,pro,alt,plus}=b;
+    b.headline='前缀查询要低延迟。热度更新和敏感词下架时，旧索引与命中缓存都不能绕过过滤。';
+    b.variants=['查询时即时过滤并补足候选','维护已过滤的热前缀版本，读时校验版本'];
+    const rule=choose('ban','下架传播',{live:'响应前复核',version:'逐版本失效',later:'等待缓存到期'},'live','version');
+    const mode=choose('rank','排序信号',{score:'语言、前缀和热度',alpha:'只看字典序',infix:'允许中间匹配'},'score');
+    const take=b.num('take','候选池','个',1,100,6,10,'前两名中可能包含被屏蔽的词，需要多取再过滤。');
+    const rate=pick(80,220,400);
+    app('search','前缀查询',.6,'query',{policy:'serial'});
+    part('hot','热词缓存',alt?'memcached':'redis',{hit:78});
+    part('index','词条索引','elastic',{ms:4,lanes:18,copies:pro?2:1},{heap:512});
+    app('rank','安全过滤排序',.8,'rank');
+    flow('src','键入前缀',rate,100,'search hot index',{need:'search hot @hot|index rank'});
+    wire('search','rank',{label:'复核候选'});
+    b.queue('log','词频日志','kafka',{partitions:16,consumers:16});
+    app('build','热词构建',2,'convert');
+    flow('words','词频变化',Math.ceil(rate/5),350,'log build index',{type:'event',api:90});
+    if(plus){
+      app('remove','词条下架',1,'auth',{policy:'serial'});db('deny','屏蔽版本',100);
+      flow('block','下架请求',pick(1,4,12),150,'remove deny',{need:'remove deny_write index'});
+      wire('remove','index');
+    }
+    b.load('rank',take*.05+(rule==='live'?.6:.1));b.load('build',rule==='version'?1.1:.2);
+    b.hazard={key:'index',kind:pro?'one':'slow'};anchor('index');
+    b.expect('前缀相关性','cave 后接 cat');
+    b.expect('缓存不绕过下架','缓存命中也不显示 car');
+    test(({event,check,fact})=>{
+      const list=[['car',100],['scar',96],['cave',90],['cat',80],['cab',50],['cake',45]];
+      const result=list.filter(([str])=>mode==='infix'?str.includes('ca'):str.startsWith('ca'))
+        .slice(0,take).filter(([s])=>s!=='car'||rule==='later')
+        .sort((a,b)=>mode==='alpha'?a[0].localeCompare(b[0]):b[1]-a[1]).slice(0,2).map(row=>row[0]);
+      const correct=result.filter(w=>['cat','cave'].includes(w)).length;
+      event('0','查询 ca，car 刚被下架','scar 只在中间包含前缀');
+      event('1','热度由高到低返回两个词',result.join('、')||'无候选');
+      fact('Precision@2',correct/2*100,'%','前两个位置里有几项相关，空位按无关算。排序另行校验。');
+      check('前缀相关性',result.join(',')==='cave,cat',result.join('、')||'无',
+        '确保真正的前缀匹配，按热度排序，过滤后不足两项时补足候选。','rank search index');
+      check('缓存不绕过下架',!result.includes('car')&&rule!=='later',rule==='later'?'旧版本可见':'已隔离旧版本','在结果返回前校验屏蔽条件或按版本失效。','hot rank remove');
+    });
+  });
+  A.define('crawler',b=>{
+    b.guidance={
+      policy:'首次取不到来源访问规则时没有可沿用的缓存。这里考察题设要求的暂停行为。',
+      dedup:'访问前可按规范化地址避免重复抓取。不同地址仍可能返回相同正文，入库时要再判断。'
+    };
+    b.trials=[
+      ['dedup','url','同一篇文章有两个地址，只按地址去重会保存几份正文？'],
+      ['gap',100,'缩短到 100 毫秒，同一来源的访问间隔还符合题设吗？']
+    ];
+    b.dependencies={
+      src:['schedule frontier fetch parse pages_put','parse seen_write'],
+      links:['discover seen_read'],
+      refresh:['rules seen_write']
+    };
+    const {app,queue,part,db,flow,wire,choose,anchor,test,pick,pro,alt,plus}=b;
+    b.headline='在许可范围内离线演练抓取。队列有循环链接、重复正文和暂时无法取得规则的来源，仍要保证其他来源前进。';
+    b.variants=['按来源维护就绪时间，正文另行去重','独立来源队列与更长访问间隔，减少同源压力'];
+    const policy=choose('policy','首次规则不可达',{deny:'暂停该来源',allow:'先抓再补规则'},'deny');
+    const key=choose('dedup','去重依据',{both:'访问地址与正文独立去重',url:'只看地址',none:'不去重'},'both');
+    const gap=b.num('gap','同源最小间隔','ms',1,5000,500,800,'教学站点要求相邻访问至少间隔 500 ms，固定样本要在两秒内访问两个可用来源的三个地址。间隔只作用于这组反例。');
+    const rate=pick(5,16,32);
+    app('schedule','按来源调度',.8,'dedup');
+    queue('frontier','待抓地址',alt?'kafka':'rabbit',{consumers:10,...(alt?{partitions:10}:{prefetch:4})});
+    app('fetch','许可与抓取',20,'fetch',{kb:32,lanes:12});
+    app('parse','提取链接',2.5,'convert');
+    part('pages','页面归档','s3',{},{action:'put'});
+    flow('src','许可地址',rate,800,'schedule frontier fetch parse pages',{type:'event',api:60,need:'schedule frontier fetch parse pages_put'});
+    db('seen','地址与内容指纹',80);wire('parse','seen',{access:'write',kb:.4});b.lanes[0].need.push('seen_write');
+    app('discover','新链接归并',1,'dedup');
+    flow('links','下一轮地址',rate*2,120,'discover seen',{type:'event',need:'discover seen_read'});
+    wire('discover','seen',{access:'read'});
+    if(plus){
+      flow('refresh','规则更新',1,500,'rules seen',{type:'event',clock:'pulse',every:3,need:'rules seen_write'});
+      app('rules','来源许可检查',3,'auth');wire('rules','seen',{access:'write'});
+    }
+    b.signals=[['parse','links','下一轮，去环后入队']];
+    b.load('schedule',gap/10000,16);b.load('parse',key==='both'?2:.2,key==='both'?48:0);
+    b.hazard={key:'fetch',kind:pro?'one':'slow'};anchor('pages','seen');
+    b.expect('许可与公平性','C 不可达时暂停，B 不等待 A，A 相邻两次间隔 500–2,000 ms');
+    b.expect('循环与镜像','访问 3 个地址，保留 2 份正文');
+    test(({check,fact,event})=>{
+      const visited=new Set(),stored=new Set(),times={},work=[['A','/1','x'],['A','/2','x'],['B','/1','y'],['A','/1','x'],['C','/1','z']];
+      let forbidden=0,total=0;
+      const audit=[];
+      for(const [host,path,body] of work){
+        const url=host+path;
+        if(host==='C'&&policy==='deny')continue;
+        if(host==='C')forbidden++;
+        if(key!=='none'&&visited.has(url))continue;
+        const when=times[host]||0;times[host]=when+gap;total++;
+        visited.add(url);stored.add(key==='both'?body:url);
+        audit.push([when,url,body]);
+      }
+      for(const [t,url,body] of audit.sort((a,b)=>a[0]-b[0]))event(t+' ms',url,'正文 '+body);
+      fact('访问与保留',total+' 次访问 / '+stored.size+' 份正文');
+      check('许可与公平性',!forbidden&&gap>=500&&gap<=2000&&visited.has('B/1'),
+        forbidden+' 次越界 · '+gap+' ms 间隔',
+        '按来源建立独立就绪时间。首次无法取得规则时暂停该来源。','schedule fetch rules');
+      check('循环与镜像',total===3&&stored.size===2,total+' 次访问 · '+stored.size+' 份归档',
+        '分别记录已访问地址和已存正文。循环链接不能无限回到队列。','parse discover seen pages');
+    });
+  });
+})();
+
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab,A=L.Arch;
+  A.define('scale',b=>{
+    b.guidance={
+      session:'请求可能被路由到另一台实例。共享状态依赖额外存储，可验证凭据还需考虑撤销和过期。',
+      miss:'同一热键失效时，可合并同键请求或限制回源并发。等待成本和数据库压力会随之改变。'
+    };
+    b.trials=[
+      ['miss','each','热键失效后所有请求各自回源，后端将承受多少并发？'],
+      ['pool',20,'把每个实例的连接池增到 20，扩容后总连接还在预算内吗？']
+    ];
+    b.dependencies={
+      src:['lb api cache','api sessions_read'],
+      edit:['write profile_write'],
+      auth:['login sessions_write']
+    };
+    const {part,app,db,flow,wire,anchor,choose,test,pick,plus,pro,alt}=b;
+    b.headline='首页既有大量读取，也有资料变更和登录。摘掉一台应用主机时，缓存同时变冷，仍应保持会话。';
+    b.variants=['共享会话表，合并相同键的回源','可跨实例校验的会话凭据，限制并行回源'];
+    const session=choose('session','会话位置',{shared:'共享会话记录',stateless:'无状态校验',local:'实例内存'},'shared','stateless');
+    const cold=choose('miss','并发未命中',{join:'同键合并',bound:'回源并发限额',each:'逐个回源'},'join','bound');
+    const limit=b.num('pool','每实例连接预算','条',1,100,12,16,'本题资料库给在线服务的连接总预算为 64 条。');
+    const rate=pick(80,260,500);
+    part('lb','请求入口','lb',{policy:'split'},{balance:'least'});
+    app('api','首页组装',1.35,'query',{copies:pro?3:2,lanes:12,hold:true});
+    b.roles.api.bind=n=>{if(n.type==='service')n.tune={...n.tune,pool:limit};};
+    part('cache','资料缓存',alt?'memcached':'redis',{hit:84});
+    db('profile','资料库',12,'mysql postgres',{lanes:16});
+    flow('src','首页访问',rate,140,'lb api cache profile',{need:'lb api cache @cache|profile_read'});
+    wire('cache','profile',{access:'read'});
+    app('write','更新资料',1,'sync');
+    flow('edit','资料更新',Math.ceil(rate/20),130,'write profile',{need:'write profile_write'});
+    wire('write','profile',{access:'write'});
+    app('login','建立会话',1.5,'auth');db('sessions','会话记录',30);
+    flow('auth','用户登录',Math.ceil(rate/12),150,'login sessions',{need:'login sessions_write'});
+    wire('login','sessions',{access:'write'});
+    if(!alt)wire('api','sessions',{access:'read'});
+    if(session==='shared')b.lanes[0].need.push('sessions_read');
+    if(plus){
+      part('cdn','静态内容','cdn',{hit:92,kb:24});part('static','静态源站','s3');
+      flow('assets','静态资源',rate,180,'cdn static',{need:'cdn @cdn|static_get'});
+      wire('cdn','static',{access:'read'});
+    }
+    b.cold=15;b.hazard={key:'api',kind:'one',seconds:3};anchor('profile');
+    b.load('api',session==='stateless'?.7:.05,cold==='join'?12:1);
+    b.expect('摘机后登录连续','至少两个独立放置的实例，乙能识别会话');
+    b.expect('回源与连接预算','单实例同键并发 ≤ 20，全部首页实例连接合计 ≤ 64');
+    test(({check,fact,event,a,node,paths,stat})=>{
+      const api=node('api'),cfg=a.plan.nodes.get(api?.id);
+      const safe=session==='stateless'||session==='shared'&&paths('api','sessions');
+      const domains=new Set(cfg?.usable.map(r=>r.host)).size;
+      const pressure=cold==='join'?1:cold==='bound'?limit:100;
+      const clients=(cfg?.max||0)*limit;
+      event('T0','应用甲登录成功，随后甲下线',safe&&domains>1?'乙可识别会话':'会话无法接续');
+      event('T1','同一应用实例的 100 个请求访问同键并未命中','并发回源 '+pressure+' 次');
+      fact('回源并发反例',pressure,'次','固定一台应用实例上的同一热门键。实际缓存未命中由模拟器独立采样。');
+      fact('连接预算总和',clients,'条');fact('本轮资料库访问',stat('profile').arrived||0,'次');
+      check('摘机后登录连续',safe&&domains>1,domains+' 台 · '+(safe?'跨实例会话':'本地会话失效'),'共享会话需要连到可读状态，或由每个实例独立校验。','api sessions');
+      check('回源与连接预算',pressure<=20&&clients<=64,pressure+' 次 · '+clients+' 条','合并同键查询或限制回源并发。增加实例时重新分配连接预算。','api cache profile');
+    });
+  });
+  A.define('product',b=>{
+    b.guidance={
+      failure:'读不到最新库存时，要决定还能展示什么、是否允许下单，以及是否值得多做一次核对。',
+      source:'商品描述和库存的更新频率不同。缓存里的旧数量能否作为购买依据，取决于缺货时的业务承诺。'
+    };
+    b.trials=[
+      ['failure','old','库存服务超时就展示旧值，会把售罄的商品误显示为有货吗？'],
+      ['source','cache','把库存也交给商品缓存，最后一件卖出后会展示什么？']
+    ];
+    b.dependencies={
+      src:['combine stock_read','combine cache'],
+      sale:['change stock_write'],
+      edit:['publish catalog_write']
+    };
+    const {part,app,db,flow,wire,anchor,choose,test,pick,alt,plus,pro}=b;
+    b.headline='商品详情可以短时陈旧，库存不能把未知当成有货。验证并发聚合是否仍能给出可靠的购买提示。';
+    b.variants=['并行读商品与库存，保留相对独立的故障边界','先核实库存再取资料，串行等候并检查版本'];
+    const unknown=choose('failure','库存读取超时',{wait:'标示未知，禁用购买',check:'再做一次版本核对',old:'继续展示旧库存'},'wait','check');
+    const read=choose('source','库存依据',{authoritative:'读取权威版本',cache:'沿用商品缓存'},'authoritative');
+    const rate=pick(60,200,350);
+    app('combine','商品聚合',1.1,'query',{policy:alt?'serial':'parallel',copies:pro?2:1});
+    part('cache','资料缓存',alt?'memcached':'redis',{hit:78});
+    db('catalog','商品资料',5,'mysql postgres',{lanes:16});db('stock','实时库存',20,'postgres mysql',{lanes:18});
+    flow('src','商品详情',rate,130,'combine stock',{need:'combine stock_read cache @cache|catalog_read'});
+    wire('combine','stock',{access:'read',label:'现有库存'});b.line('combine cache catalog',{access:'read'});
+    app('change','库存扣减',1,'reserve');
+    flow('sale','售出商品',Math.ceil(rate/8),130,'change stock',{need:'change stock_write'});
+    wire('change','stock',{access:'write'});
+    if(plus){
+      flow('edit','更新资料',pick(2,8,16),120,'publish catalog',{need:'publish catalog_write'});
+      app('publish','资料发布',1,'sync');wire('publish','catalog',{access:'write'});
+    }
+    anchor('stock','catalog');b.load('combine',unknown==='check'?1.1:0);
+    b.hazard={key:'combine',kind:pro?'one':'slow'};
+    b.expect('不显示虚假库存','商品可命中缓存，库存仍读到 0 件');
+    b.expect('未查到和已售罄分开','未验证时不得继续承诺有货');
+    test(({check,fact,event,lanes,nodes})=>{
+      const display=read==='cache'?1:0,timeout=unknown==='old'?'有货':unknown==='wait'?'未知':'核对为零';
+      event('库存 v1','旧商品页面缓存 1 件','最后一件被售出');
+      event('库存 v2','已提交 0 件','读取显示 '+display+' 件');
+      event('超时','另一次查询没有得到新库存',timeout);
+      fact('聚合等待方式',nodes('combine')[0]?.p.policy==='parallel'?'等待最慢分支':'按次序等待');
+      fact('库存查询覆盖',100*(lanes.src.counts.stock_read||0)/Math.max(1,lanes.src.sent),'%');
+      check('不显示虚假库存',display===0&&lanes.src.counts.stock_read>=lanes.src.delivered,display+' 件','把实时库存放在独立分支，确保缓存命中不会跳过库存读取。','combine cache stock');
+      check('未查到和已售罄分开',timeout!=='有货',timeout,'明确超时语义并限制重复核对的成本。','combine stock');
+    });
+  });
+  A.define('throttle',b=>{
+    b.guidance={
+      scope:'入口各自维护完整额度会放大全局上限。切分额度则可能出现一边用完、另一边仍有余额。',
+      outage:'额度服务失联时，拒绝可以保护后端。继续服务需要能说明还有多少不会重复使用的额度。'
+    };
+    b.trials=[
+      ['scope','each','每个入口各自拿一份完整额度，全局持续速率是多少？'],
+      ['outage','open','协调服务断开时直接放行，后端还受到什么保护？']
+    ];
+    b.dependencies={
+      src:['entry limit api'],
+      config:['change policy_write'],
+      inspect:['audit policy_read']
+    };
+    const {app,part,db,flow,wire,choose,test,anchor,pick,plus,pro,alt}=b;
+    b.headline='同一租户在两个网关突发。正常流量要放行，超过限额则在昂贵操作前明确拒绝。';
+    b.variants=['协调一个全局令牌桶','分给两个入口独立份额，协调中断使用剩余额度'];
+    const scope=choose('scope','跨网关额度',{global:'集中协调',split:'预分两份',each:'各自完整额度'},'global','split');
+    const outage=choose('outage','额度服务失联',{closed:'暂停放行',reserve:'只用已预留额度',open:'直接放行'},'closed','reserve');
+    const rate=pick(80,180,300),quota=Math.floor(rate*1.25),burst=Math.ceil(quota*.2);
+    b.boost=3;
+    part('entry','租户入口','gateway',{copies:2});
+    part('limit','配额执行','limiter',{limit:quota,lanes:8},{algorithm:'bucket',burst},'画布按整组共享额度。跨网关分配另用同租户边界事件验证。');
+    app('api','受保护查询',2,'query',{lanes:16,copies:pro?2:1});
+    flow('src','租户访问',rate,100,'entry limit api',{refusal:'limit',protect:'api',once:['api']});
+    app('change','配额控制',1,'sync');db('policy','租户配置',100);
+    flow('config','额度变更',1,180,'change policy',{type:'event',clock:'pulse',every:3,need:'change policy_write'});
+    if(plus){
+      app('audit','用量对账',1,'ledger');
+      flow('inspect','用量核验',2,160,'audit policy',{type:'event',clock:'steady',need:'audit policy_read'});
+      wire('audit','policy',{access:'read'});
+    }
+    b.load('limit',scope==='global'?.75:.12,scope==='split'?8:2);
+    b.scale='租户 '+quota+' 次/秒，瞬时额度 '+burst+'，两个入口共用';
+    anchor('api');b.hazard={key:'entry',kind:pro?'one':'slow'};
+    b.expect('先限流再调用','拒绝的请求不调用受保护服务，放行的请求先取得额度');
+    b.expect('跨窗口与跨网关限额','边界 20 ms 内 ≤ '+(burst+Math.floor(quota*.02))+'，持续速率 '+quota+'，额度服务失联时不无限放行');
+    b.expect('保留有效流量','常态至少 95%，高峰和故障至少 60% 仍可服务');
+    test(({check,fact,event,lanes,node,tune,round,order})=>{
+      const l=node('limit'),t=tune('limit'),q=l?.p.limit||0;
+      const partitions=scope==='global'?1:2;
+      const buckets=Array.from({length:partitions},(_,i)=>({
+        cap:scope==='split'?Math.floor(((t.burst||0)+i)/2):t.burst||0,
+        rate:scope==='split'?Math.floor((q+i)/2):q,tokens:0}));
+      let allowed=0;
+      for(const ms of [990,1010]){
+        let count=0;
+        for(const state of buckets){
+          state.tokens=t.algorithm==='fixed'?state.rate:ms===990?state.cap:Math.min(state.cap,state.tokens+.02*state.rate);
+          const accepted=Math.min(q,Math.floor(state.tokens));state.tokens-=accepted;count+=accepted;
+        }
+        allowed+=count;event(ms+' ms','两个入口同时突发','允许 '+count+' 次');
+      }
+      const row=lanes.src,share=100*row.delivered/Math.max(1,row.sent);
+      const maximum=burst+Math.floor(quota*.02);
+      // A separate outage fixture holds the starting token balance fixed.
+      const held=Math.floor(burst/2),waiting=burst+1;
+      const served=outage==='closed'?0:outage==='reserve'?held:waiting;
+      event('协调中断','本地还剩 '+held+' 份已预留额度，同时到达 '+waiting+' 笔',
+        '继续服务 '+served+' 笔 · 拒绝 '+(waiting-served)+' 笔');
+      fact('失联时放行',served,'笔','固定反例，已预留 '+held+' 份。停发能守住全局上限，但部分正常请求也会被拒绝。');
+      fact('提前拒绝',row.protected||0,'次','只有配额执行点的明确拒绝可计为正确保护。');
+      fact('实际放行占比',share,'%');
+      const ordered=order('src','limit','api');
+      check('先限流再调用',ordered&&!row.leaked,
+        (ordered?'已核验先后':'缺少限流先行凭据')+' · 越过拒绝 '+(row.leaked||0)+' 次',
+        '把受保护的调用接在额度检查之后。并行发出请求会让被拒绝的流量仍占用下游。','entry limit api');
+      const refill=buckets.reduce((v,x)=>v+x.rate,0),totalBurst=buckets.reduce((v,x)=>v+x.cap,0);
+      fact('跨入口持续速率',refill,'次/秒','各可独立使用的桶的速率之和。令牌桶不保证任意滑动一秒都不超过持续速率。');
+      check('跨窗口与跨网关限额',allowed<=maximum&&refill===quota&&totalBurst<=burst&&served<=held,allowed+' 次 · 每秒 '+refill+(outage==='open'?' · 失联时无限放行':''),'核对桶容量与补充速率。多个本地桶不能各自重复分配整份额度。','entry limit');
+      check('保留有效流量',share>=(round==='normal'?95:60)&&row.delivered>0&&row.accepted===row.delivered,
+        share.toFixed(1)+'% 到达查询',
+        '全拒绝不能保护正常用户。先检查令牌额度和桶深，再看下游故障。','limit api');
+    });
+  });
+})();
+
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab,A=L.Arch;
+  A.define('partition',b=>{
+    b.guidance={
+      move:'复制快照时仍会有新写入。追增量要保留变更历史，同步双写会增加前台写入工作。',
+      guard:'路由切换后，旧客户端仍会向原节点发请求。拒绝旧任期或转发到新拥有者都要验证版本。'
+    };
+    b.trials=[
+      ['move','dual','迁移时同时写入两处，前台同步和后台追赶各增加多少工作？'],
+      ['move','snapshot','拷贝期间继续写入，只迁移最初快照会丢掉哪个版本？']
+    ];
+    b.dependencies={
+      update:['controller epoch_write'],
+      transfer:['copy one_read newShard_write']
+    };
+    const {part,app,db,flow,wire,anchor,choose,test,pick,plus,pro,alt}=b;
+    b.headline='增加一个分片时，同时计算改归属的键、热点压力和追赶写入。旧路由不能覆盖已经确认的新值。';
+    b.variants=['对照路由版本，拒绝旧任期写入','更多虚拟节点，旧请求转发给新所有者'];
+    const change=choose('move','迁移写入',{delta:'拷贝后追增量',dual:'带版本双写',snapshot:'只拷贝初始快照'},'delta','dual');
+    const guard=choose('guard','旧任期请求',{fence:'拒绝旧任期',forward:'带版本转发',accept:'在原分片照常确认'},'fence','forward');
+    const rate=pick(70,210,390);
+    part('route','分片路由','ring',{policy:'split',copies:pro?2:1},{tokens:alt?192:64,skew:pick(0,8,15)});
+    const pieces=plus?['one','two','three']:['one','two'];
+    for(const [i,key] of pieces.entries())db(key,'数据分片 '+(i+1),20,'mysql postgres',{lanes:12});
+    flow('src','按键访问',rate,120,'route',{need:'route '+pieces.join('|')});
+    for(const key of pieces)wire('route',key,{weight:1});
+    app('controller','路由切换',1.2,'sync');db('epoch','分区表版本',100);
+    flow('update','路由变更',1,220,'controller epoch',{clock:'pulse',every:3,type:'event',need:'controller epoch_write'});
+    if(plus){
+      app('copy','拷贝与追赶',1.2,'sync',{policy:'serial'});
+      db('newShard','候选分片',100);
+      flow('transfer','迁移批次',pick(2,12,32),300,'copy one',{clock:'steady',type:'event',need:'copy one_read newShard_write'});
+      wire('copy','one',{access:'read',kb:32});wire('copy','newShard',{access:'write',kb:32});
+    }
+    b.load('controller',change==='snapshot'?.1:1.2);b.load('route',guard==='forward'?.12:.03);
+    b.hazard={key:'route',kind:pro?'one':'slow'};anchor('epoch');
+    b.expect('搬迁范围与热点','移动比例不超过均分值加 12 个百分点，最热不超过均值加 24 个百分点');
+    b.expect('任期切换不丢确认','新任期仍可读到 v6');
+    test(({check,fact,event,node,tune,d,active,order})=>{
+      const n=node('route'),t=tune('route');
+      const edges=d.edges.filter(e=>e.from===n?.id&&e.weight>0);
+      const ids=new Set(d.nodes.filter(x=>pieces.includes(x.role)).map(x=>x.id));
+      const valid=n?.p.policy==='split'&&edges.length>=pieces.length&&edges.every(e=>ids.has(e.to));
+      const shift=valid?L.expansion(edges,t):null;
+      const moved=shift?100*shift.moved/shift.keys:100;
+      const hot=shift?Math.max(...shift.shares.values())*100:100;
+      fact('改归属键占比',moved,'%','固定 4,096 个合成键，在当前路由上新增一个等权目标。');
+      fact('最热分片',hot,'%','包含配置的额外单键热点。虚拟节点不能把一个键拆开。');
+      const writes=Math.round(10000*.2*moved/100);
+      fact('迁移期额外同步写',change==='dual'?writes:0,'次','另取 10,000 次均匀访问、20% 写入，按改归属键比例估算。增量日志把复制留给后台。');
+      fact('迁移期后台追写',change==='delta'?writes:0,'次','同一批假设访问，只计复制后新增的写操作，不含初始拷贝。');
+      event('切换前',change==='dual'?'同步给新旧分片':change==='delta'?'消费增量日志':'只复制一次',
+        change==='dual'?'写入要等两侧确认':change==='delta'?'待追赶清零再切换':'快照以后有丢失风险');
+      event('任期 1','新分片复制 v5，旧分片随后确认 v6',change==='snapshot'?'新分片停在 v5':'新分片追到 v6');
+      let version=change==='snapshot'?5:6;
+      if(guard==='accept')version=4;
+      event('任期 2','旧路由携带 v4 重试','最终版本 v'+version);
+      check('搬迁范围与热点',valid&&moved<=100/(pieces.length+1)+12&&hot<=100/pieces.length+24,
+        '迁移 '+moved.toFixed(1)+'% · 最热 '+hot.toFixed(1)+'%',
+        '连接多个独立分片，比较按数量取余和虚拟节点环。检查热键是否过于集中。','route '+pieces.join(' '));
+      check('任期切换不丢确认',version===6&&(!plus||active('copy')&&order('transfer','one_read','newShard_write')),
+        '读回 v'+version,'复制快照后继续同步增量。切换后拒绝过期版本，或由新主核验转发。','controller epoch copy newShard');
+    });
+  });
+  A.define('kv',b=>{
+    b.guidance={
+      repair:'副本重新上线时可能缺少一段记录。先修复会延长不可用时间，直接参与读可能返回旧值。'
+    };
+    b.trials=[
+      ['tombstone',24,'只保留一天删除记录，长时间离线的副本回来后旧值会复活吗？'],
+      ['repair','direct','立即让刚上线的旧副本参与读，会引入什么风险？']
+    ];
+    b.dependencies={
+      src:['put replicas_write'],
+      getReq:['get replicas_read'],
+      rejoin:['sync replicas_write']
+    };
+    const {app,db,flow,wire,choose,test,anchor,pick,plus,pro,alt}=b;
+    b.headline='同一组副本同时承担读写。写入刚确认就掉一台时，读取要覆盖新版本，还要防止旧副本带回已删除的数据。';
+    b.variants=['三个副本，读写各等两个','五个副本，读写各等三个，多占资源换更高的容错余量'];
+    const repair=choose('repair','副本恢复',{catchup:'核对缺失版本后恢复',range:'按键范围修复后恢复',direct:'恢复后立刻读旧盘'},'catchup','range');
+    const life=b.num('tombstone','删除标记保留','小时',1,720,48,36,'故障副本离线 24 小时，修复还需 2 小时。');
+    const rf=alt?5:3,rate=pick(35,100,180);
+    app('put','版本写入',.85,'sync');
+    db('replicas','键值副本组',40,'cassandra',{copies:rf,lanes:16},
+      {voters:rf,readCL:'majority',writeCL:'majority'});
+    flow('src','写入键值',rate,150,'put replicas',{need:'put replicas_write',once:['replicas']});
+    wire('put','replicas',{access:'write'});
+    app('get','版本读取',.65,'query');
+    flow('getReq','写后读取',rate*2,130,'get replicas',{need:'get replicas_read'});
+    wire('get','replicas',{access:'read'});
+    if(plus){
+      app('sync','补齐版本',1.5,'sync');
+      flow('rejoin','副本追赶',pick(2,12,28),220,'sync replicas',{type:'event',clock:'steady',need:'sync replicas_write'});
+      wire('sync','replicas',{access:'write',kb:4});
+    }
+    b.hazard={key:'replicas',kind:'one',seconds:3};anchor('replicas');
+    b.load('replicas',repair==='range'?.2:.05,0,life*rate*3600*24/1048576);
+    b.expect('读写相交与可用性','副本集相交，副本分散，掉一台后仍能读写');
+    b.expect('删除不复活','删除标记严格超过 26 小时，先修复再恢复服务');
+    test(({check,event,fact,tune,node,a,active})=>{
+      const n=node('replicas'),t=tune('replicas'),copies=t.voters||0;
+      const r=n?L.required(n,t,'read'):0,w=n?L.required(n,t,'write'):0;
+      const intersection=Math.max(0,r+w-copies);
+      const distinct=new Set(a.plan.nodes.get(n?.id)?.usable.map(r=>r.host)).size;
+      const available=Math.min(copies,distinct)-1;
+      fact('最少重合副本',intersection,'份','仅限同一静态副本集和给定的单写历史。不能据此证明线性一致。');
+      fact('可容离线副本',copies-Math.max(r,w),'份');
+      event('写 v2','前 '+w+' 份确认','随后故障一台');
+      event('立即读','选择尽量不相交的 '+r+' 份',intersection>0?'至少碰到一份新版本':'可能只读到 v1');
+      event('26 小时后','旧副本恢复，检查删除标记',repair==='direct'||life<=26?'存在复活路径':'修复完成后才参与读取');
+      check('读写相交与可用性',intersection>0&&Math.max(r,w)<=available&&copies>=3&&distinct>=copies,
+        'R='+r+'，W='+w+'，RF='+copies+' · '+distinct+' 台',
+        'ONE 降低等待，ALL 更容易停服。结合副本因子、主机数和故障后可用数选确认级别。','put get replicas');
+      check('删除不复活',life>26&&repair!=='direct'&&(!plus||active('sync')),
+        '保留 '+life+' 小时 · '+(repair==='direct'?'直接读旧盘':'先追赶'),
+        '保留删除标记直到落后副本已修复，隔离未同步的节点。','sync replicas');
+    });
+  });
+  A.define('ids',b=>{
+    b.guidance={
+      clock:'机器时间可能倒退。等待和拒绝会影响交付，继续使用倒退的时间可能重复使用已分配的编号。',
+      lease:'旧实例可能只是暂停，稍后仍会继续发号。机器号复用需要能排除两个进程同时持有它。'
+    };
+    b.trials=[
+      ['clock','ignore','让回拨后的时钟继续发号，有机会重复使用哪一段编号？'],
+      ['lease','reuse','新机器立即复用旧编号，暂停的旧进程恢复后还会发生什么？']
+    ];
+    b.dependencies={
+      src:['api generator'],
+      renew:['lease registry_write'],
+      watch:['watcher registry_read']
+    };
+    const {app,db,part,flow,wire,anchor,choose,test,pick,plus,pro,alt}=b;
+    b.headline='每台机器按毫秒和本地序列生成一批编号。时钟倒退、租约转移及旧进程恢复都不能复用编号。';
+    b.variants=['暂停到下一毫秒，靠租约阻止旧进程继续发号','回拨期间拒绝请求并换用新机器号，保留更大的序列空间'];
+    const rollback=choose('clock','时钟回拨',{wait:'等到上一次时间之后',stop:'拒绝本批',ignore:'继续用旧时钟'},'wait','stop');
+    const fence=choose('lease','机器号回收',{epoch:'核验租约代次',new:'新进程领取新编号',reuse:'马上重用编号'},'epoch','new');
+    const rate=pick(80,250,500),batch=pick(16,128,512);
+    app('api','发号请求',.35,'custom');
+    part('generator','本地发号器','snowflake',{copies:2},{bits:alt?14:12,batch});
+    flow('src','申请一批 ID',rate,55,'api generator',{once:['generator']});
+    app('lease','租约协调',1.2,'auth');db('registry','机器号登记',100);
+    flow('renew','租约续期',2,160,'lease registry',{clock:'pulse',every:3,type:'event',need:'lease registry_write'});
+    if(plus){
+      flow('watch','时钟采样',1,130,'watcher registry',{type:'event',clock:'pulse',every:2,need:'watcher registry_read'});
+      app('watcher','回拨检测',.5,'custom');wire('watcher','registry',{access:'read'});
+    }
+    b.scale='每个请求领取 '+batch+' 个 ID';b.hazard={key:'generator',kind:'one',seconds:3};
+    b.load('generator',rollback==='wait'?.04:0);b.load('lease',fence==='epoch'?.45:.15);
+    anchor('generator','registry');
+    b.expect('唯一性与机器号隔离','无重复，机器编号足够');
+    b.expect('批次与序列边界','一批至少 '+batch+'，不超过 2 的序列位数次方');
+    test(({event,fact,tune,node,check,lanes})=>{
+      const t=tune('generator'),bits=t.bits||12;
+      const machine=2**(22-bits),capacity=2**bits;
+      const seen=new Set();let emitted=0,pause=0,rejected=0;
+      const issue=(ms,m,seq)=>{
+        const value=ms*2**22+m*capacity+seq;
+        emitted++;event(ms+' ms','机器 '+m+' · 序号 '+seq,String(value)+(seen.has(value)?' 重复':''));seen.add(value);
+      };
+      issue(100,1,0);issue(101,1,0);
+      if(rollback==='stop'){rejected++;event('100 ms','本地时钟回拨','拒绝本次申请');}
+      else {pause=rollback==='wait'?2:0;issue(100+pause,1,0);}
+      issue(103,1,0);
+      if(fence==='epoch')event('103 ms','旧进程提交过期租约','拒绝继续发号');
+      else issue(103,fence==='new'?2:1,0);
+      fact('交付批次所含编号',lanes.src.delivered*(t.batch||0),'个');fact('回拨等待',pause,'ms');fact('主动拒绝',rejected,'批');
+      check('唯一性与机器号隔离',seen.size===emitted&&node('generator')?.p.copies<=machine,
+        '生成 '+emitted+' 个 · 唯一 '+seen.size,'时钟退回到历史刻度时等待或暂停。机器号转移要隔离旧进程。','generator lease');
+      check('批次与序列边界',t.batch>=batch&&t.batch<=capacity, (t.batch||0)+' / '+capacity,'增加序列位可提高单毫秒能力，同时压缩机器号空间。','generator');
+    });
+  });
 })();

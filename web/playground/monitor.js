@@ -33,6 +33,7 @@ function renderMetrics() {
       <span>${label}${note?icon('warning'):key==='capacity'?icon('gauge'):''}</span>${dimension(text,seconds?'s':micros?'µs':v==null?'':unit)}
       ${baseline?`<div class="delta">${delta(key,v,base)}</div>`:''}</button>`;
   }).join('');
+  if(result.review)renderOutcomeMetrics();
   const baseButton=$('#baseline');
   baseButton.innerHTML=icon('compare')+'<span>'+(baseline?'对比基线':'设为基线')+'</span>';
   baseButton.classList.toggle('comparing',!!baseline);baseButton.title=baseline?'查看与基线的差异':'保留本次设计与结果';
@@ -155,9 +156,9 @@ function cancelRun() {
   clearTimeout(simTimer);
   if(simulation) {simulation.terminate();simulation=null;}
 }
-function runJob(op,settings,done,error,progress) {
+function runJob(op,settings,done,error,progress,input=design) {
   cancelRun();
-  const designCopy=clone(design);
+  const designCopy=clone(input);
   const isFile=location.protocol==='file:';
   if(typeof Worker==='function'&&!isFile) {
     try {
@@ -232,7 +233,7 @@ function comparisonFacts(r,a,d){
 }
 function captureBaseline() {
   if(!result)return;
-  baseline={design:clone(design),values:measures(result,analysis),timeline:clone(result.timeline),note:L.noteMetric(design,result,exercise),
+  baseline={design:clone(design),review:result.review&&clone(result.review),values:measures(result,analysis),timeline:clone(result.timeline),note:L.noteMetric(design,result,exercise),
     sent:result.sent,failed:result.failed,open:result.open,ok:result.ok,p99:result.p99,background:clone(result.background),facts:comparisonFacts(result,analysis,design)};
   renderMetrics();renderChart();updateExercise();
   refreshSurface();

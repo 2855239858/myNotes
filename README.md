@@ -69,7 +69,11 @@
 
 [两卷案例导读](https://notes.yunchuan.dev/system-design-cases.html)按《System Design Interview》的 29 章整理。25 个设计案例、百万用户扩容和 5 道配套题都有可运行示例。以酒店为例，可以[先看预订流程](https://notes.yunchuan.dev/system-design-lab.html?example=study-hotel)，也可以[只拿输入和交付点开始作答](https://notes.yunchuan.dev/system-design-lab.html?interview=hotel)。
 
-[面试题库](https://notes.yunchuan.dev/system-design-lab.html?interview=library)提供 31 道练习。先在[短链跳转](https://notes.yunchuan.dev/system-design-lab.html?interview=short)中问清范围、估算流量，再添加中间组件、连接端点。提交后核对日常、高峰和故障或负载变化时的业务交付，再看每千次合格交付要用多少资源。每题有两种可试改的参考方案，复盘里另列需要口述和验证的业务约束。题目进度保存在当前浏览器，和自由画布分开。
+[面试题库](https://notes.yunchuan.dev/system-design-lab.html?interview=library)的 31 题各有入门、进阶、挑战三档。每档有两张可试改的参考图，作答、估算和复盘分别保存在当前浏览器。[原单链路题库](https://notes.yunchuan.dev/system-design-lab.html?interview=library&tier=0)仍能读取旧进度。自由画布和示例图各自独立。
+
+第一次可以从[监控告警的进阶示例](https://notes.yunchuan.dev/system-design-lab.html?example=study-metrics&tier=2)开始。用「聚焦业务流」分开追踪采集、查询、评估、通知与归档。在「设计取舍」选择一个问题，预测结果，再比较两次模拟。展开目标样本，检查入口确认后还要等多久才能读到写入结果。点「A / B」比较不同部署在三轮测试中的首次通知、热数据和资源开销。
+
+[独立练习](https://notes.yunchuan.dev/system-design-lab.html?interview=hotel&tier=3)先问需求、估算流量，再从交付端点或未连线的组件开始。评审会复测常态、高峰和故障，分别核对按时交付、先后关系、业务反例、故障恢复与资源效率。两种参考方案用于比较。评分规则、成本单位、模拟边界和可重复实验见[架构评审方法](https://notes.yunchuan.dev/system-design-research.html#architecture-model)。
 
 [组件笔记](https://notes.yunchuan.dev/system-design-components.html)按六条阅读路线和九个技术类别整理了 38 篇文章。第一次接触这些技术，可以[从一次下单开始](https://notes.yunchuan.dev/system-design-components.html#path-request)，看看[手机怎么提交订单](https://notes.yunchuan.dev/design-http.html)、[两个人抢同一张票会发生什么](https://notes.yunchuan.dev/design-mysql.html)。每篇先走通一次完整流程，再改条件、算资源、追故障。面试前可以直接试答 [Kafka 两轮追问](https://notes.yunchuan.dev/design-kafka.html#interview)，或[预测一次缓存命中率下降的影响](https://notes.yunchuan.dev/design-redis.html#practice)，再打开画布核对。
 
@@ -115,13 +119,14 @@ python3 -B tests/deployment_browser.py
 python3 -B tests/hints_browser.py
 python3 -B tests/interview_browser.py
 python3 -B tests/study_browser.py
+python3 -B tests/architecture_browser.py
 python3 -B tests/examples.py
 ~~~
 
 实验室模型测试使用 Node.js 20+，无需安装 npm 包。可分别运行 Node.js 和 SQLite 实测脚本。它们只在内存中处理合成数据，结果写到标准输出。组件、校准与验证方法见[实验室维护记录](editorial/system-design-lab.md)。
 
 ~~~sh
-node --test tests/playground.test.cjs tests/deployment.test.cjs tests/diagnostics.test.cjs tests/interview.test.cjs tests/study.test.cjs
+node --test tests/playground.test.cjs tests/deployment.test.cjs tests/diagnostics.test.cjs tests/interview.test.cjs tests/study.test.cjs tests/architecture.test.cjs
 node tests/measure_service.cjs
 python3 -B tests/measure_sqlite.py
 ~~~

@@ -12,18 +12,21 @@ const taskNumber=q=>String(q.number).padStart(2,'0');
 const isAnchor=id=>!!interview?.anchors.includes(id);
 const readString=(s,limit=2000)=>typeof s==='string'?s.slice(0,limit):'';
 const blankDrill=id=>({id,asked:[],answers:{},notes:{},self:[],draft:null,attempts:0,passed:false,best:null,checked:false});
-function readDrill(id,fresh=false){
-  const old=workbook.get(id);
-  if(old&&(!fresh||interview?.book===old||old.memory))return old;
+let libraryTier=linkedTier??2;
+const drillStoreId=(id,tier)=>id+(tier?'.tier'+tier:'');
+function readDrill(id,fresh=false,tier=0){
+  const workbookKey=drillStoreId(id,tier);
+  const old=workbook.get(workbookKey);
+  if(old&&(!fresh||interview?.book===old||interview?.own?.book===old||old.memory))return old;
   const row=blankDrill(id);
   try{
-    const raw=localStorage.getItem(interviewKey+id);
+    const raw=localStorage.getItem(interviewKey+workbookKey);
     storedVersions.set(row,raw);
     if(raw){
       const v=JSON.parse(raw);
       if(v.draft){
         row.draft=L.validate(v.draft);
-        if(!L.interviewDesign(id).nodes.every(n=>row.draft.nodes.some(m=>m.id===n.id&&L.familyOf(m)===L.familyOf(n))))throw Error();
+        if(tier?!matchesTier(row.draft,id,tier):row.draft.arch||!L.interviewDesign(id).nodes.every(n=>row.draft.nodes.some(m=>m.id===n.id&&L.familyOf(m)===L.familyOf(n))))throw Error();
       }
       if(v.best?.unit>0&&Number.isFinite(v.best.unit))row.best={unit:v.best.unit,design:L.validate(v.best.design)};
       for(const key of ['avg','peak','band','sizing'])row.answers[key]=readString(v.answers?.[key],32);
@@ -34,19 +37,21 @@ function readDrill(id,fresh=false){
       if(Number.isSafeInteger(v.attempts))row.attempts=Math.max(0,v.attempts);
     }
   }catch{Object.assign(row,blankDrill(id),{memory:true});}
-  workbook.set(id,row);
+  workbook.set(workbookKey,row);
   return row;
 }
 function storageLabel(){
   const b=interview.book;
+  if(interview.template&&interview.tier)return '副本的设计、估算和笔记只在本次查看时保留';
   if(b.conflict)return '另一标签页已更新。本页保留独立副本，请导出设计和复盘。';
   if(b.memory)return '仅本页保留，请导出设计和复盘';
   return interview.template?'副本不覆盖设计，估算与笔记共用':'自动保存到此浏览器';
 }
 function storeDrill(){
+  if(interview.template&&interview.tier)return;
   const row=interview.book;
   if(!row.memory)try{
-    const key=interviewKey+row.id;
+    const key=interviewKey+drillStoreId(row.id,interview.tier);
     if(localStorage.getItem(key)!==storedVersions.get(row)){
       row.memory=true;row.conflict=true;
       toast(storageLabel(),true);
@@ -70,6 +75,12 @@ function saveInterview(label,persist){
 function allowsInterviewChange(next){
   const q=task();
   if(!q)return true;
+  if(interview.tier){
+    if(matchesTier(next,interview.id,interview.tier))return true;
+    toast('请保留本题和本档的输入、技术类别与交付职责。跨题导入请先退出练习。',true);
+    return false;
+  }
+  if(next.arch){toast('请先切到相同的架构练习档位。',true);return false;}
   const anchors=L.interviewDesign(q.id).nodes;
   const ok=anchors.every(a=>next.nodes.some(n=>n.id===a.id&&L.familyOf(n)===L.familyOf(a)&&(!L.isSource(a)||n.type===a.type)));
   if(!ok){toast('需保留本题输入和交付端点。请导入这道题导出的设计，或先退出面试。',true);return false;}
@@ -78,11 +89,13 @@ function allowsInterviewChange(next){
 function snapshotBoard(){
   return {design,selected,tab,exercise,preview,baseline,undo:undo.slice(),redo:redo.slice(),
     surface,lens,camera:{...camera},autoFit,filter:$('#filter').value,chartMode,href:location.href,
-    small:monitor.classList.contains('minimized'),popped:monitor.classList.contains('popped')};
+    flowKey,small:monitor.classList.contains('minimized'),popped:monitor.classList.contains('popped')};
 }
 function restoreBoard(v){
   cancelRun();stopPlay();lastEdit=null;
-  design=v.design;selected=v.selected;tab=v.tab;exercise=v.exercise;preview=v.preview;baseline=v.baseline;
+  design=L.validate(v.design);
+  sceneKey=design.arch&&v.flowKey!=null?design.arch.id+design.arch.level:'';
+  flowKey=v.flowKey||'';selected=v.selected;tab=v.tab;exercise=v.exercise;preview=v.preview;baseline=v.baseline;
   undo.splice(0,undo.length,...v.undo);redo.splice(0,redo.length,...v.redo);
   chartMode=v.chartMode;lens=v.lens;
   $('#filter').value=v.filter;drawPalette();
@@ -102,21 +115,24 @@ function cleanBoard(d,selection='src'){
 }
 function drillUrl(id){
   const url=new URL(location.href);
-  for(const key of ['example','experiment','case','compare','trial','view','lens','interview'])url.searchParams.delete(key);
-  if(id)url.searchParams.set('interview',id);
+  for(const key of ['example','experiment','case','compare','trial','view','lens','interview','tier','plan'])url.searchParams.delete(key);
+  if(id){url.searchParams.set('interview',id);url.searchParams.set('tier',interview?.tier||0);}
   url.hash='';
   return url;
 }
 function setDrillUrl(url){try{history.replaceState(null,'',url);}catch{/* file previews */}}
-function enterInterview(id){
+function enterInterview(id,tier=libraryTier){
   if(!L.own(L.interviews,id))return;
-  if(interview?.id===id){interviewScreen('brief');return;}
+  if(interview?.id===id&&interview.tier===tier){interviewScreen('brief');return;}
+  stopInterviewReview();libraryTier=tier;
   if(!interview){
     suspended=snapshotBoard();
-    const previous=new URL(suspended.href);previous.searchParams.delete('interview');suspended.href=previous.href;
+    const previous=new URL(suspended.href);
+    if(previous.searchParams.has('interview')){previous.searchParams.delete('interview');previous.searchParams.delete('tier');}
+    suspended.href=previous.href;
   }
-  const book=readDrill(id,true),start=L.interviewDesign(id);
-  interview={id,book,anchors:start.nodes.map(n=>n.id),template:false,own:null,report:null,last:null,stage:1};
+  const book=readDrill(id,true,tier),start=tier?Arch.designFor(id,tier,'start'):L.interviewDesign(id);
+  interview={id,tier,book,anchors:start.nodes.map(n=>n.id),template:false,own:null,report:null,last:null,stage:1};
   setDrillUrl(drillUrl(id));
   restoreBoard(cleanBoard(book.draft||start));
   interviewScreen('brief');
@@ -133,16 +149,17 @@ function leaveInterview(){
 }
 function openTemplate(){
   if(!interview)return;
-  if(!interview.template)interview.own={...snapshotBoard(),report:interview.report,last:interview.last,stage:interview.stage};
+  if(!interview.template)interview.own={...snapshotBoard(),report:interview.report,last:interview.last,stage:interview.stage,book:interview.book};
+  if(interview.tier)interview.book=clone(interview.own.book);
   interview.template=true;interview.report=null;interview.last=null;
   interview.copyOption=!!interview.option;
-  restoreBoard(cleanBoard(referenceDesign(interview.copyOption)));
+  restoreBoard(cleanBoard(interview.tier?Arch.designFor(interview.id,interview.tier,interview.copyOption?'b':'a'):referenceDesign(interview.copyOption)));
   toast('参考方案在独立副本中运行。点「返回作答」可恢复你的设计。');
 }
 function resumeAnswer(){
   if(!interview?.template)return;
   interview.template=false;
-  const {report,last,stage}=interview.own;Object.assign(interview,{report,last,stage});
+  const {report,last,stage,book}=interview.own;Object.assign(interview,{report,last,stage,book});
   restoreBoard(interview.own);interview.own=null;
 }
 function stopInterviewReview(){
@@ -163,7 +180,8 @@ function paintInterviewBar(){
   bar.classList.toggle('copy-mode',template);
   bar.innerHTML=`<button class="plain ib-topic" data-drill="brief" title="查看题目与要求">
       <b>${template?'参考副本':'第 '+taskNumber(q)+' 题'}</b><span>${q.title}</span>${icon('chevron')}</button>
-    <span class="ib-goal">高峰 ${pretty(q.peak)} RPS · P95 ≤ ${q.ms} ms${q.delivery?' · 交付 ≤ '+q.delivery+' ms':''}</span>
+    <span class="ib-goal">${interview.tier?tierTitles[interview.tier]+' · '+currentSpec().lanes.length+' 条业务流 · '+(currentSpec().scale||'逐流交付与故障验收'):
+        '高峰 '+pretty(q.peak)+' RPS · P95 ≤ '+q.ms+' ms'+(q.delivery?' · 交付 ≤ '+q.delivery+' ms':'')}</span>
     <div class="ib-actions">
       ${template?'<button data-drill="resume">'+icon('undo')+'返回作答</button>':
         '<button class="plain ib-brief" data-drill="build">要求</button><button class="plain ib-ref" data-drill="reference">参考解</button>'}
@@ -181,29 +199,30 @@ function methodSources(){
 }
 function interviewLibrary(focus=false){
   stopInterviewReview();
-  const count=tasks.filter(q=>readDrill(q.id,true).passed).length;
+  const count=tasks.filter(q=>readDrill(q.id,true,libraryTier).passed).length;
   const pool=volumeFilter===3?syllabus.filter(s=>s.extra).map(s=>L.interviews[s.extra]):
     volumeFilter?courseKeys(volumeFilter).map(id=>L.interviews[id]):tasks;
-  const visible=pool.filter(q=>!drillFilter||q.level===drillFilter);
+  const visible=pool.filter(q=>libraryTier||!drillFilter||q.level===drillFilter);
   const body=`<div class="drill studio-books">
     <div class="drill-hero">
       <div><small>系统设计 · 面试训练</small><h3>从需求澄清到方案评审</h3>
-      <p>先问清业务边界，再估算流量、搭建系统。提交后对照同负载下的参考方案。</p></div>
+      <p>31 道题，每题三档。选择难度，分别保存作答、估算和复盘。</p></div>
       <div class="book-progress"><strong>${count}<small> / ${tasks.length}</small></strong><span>通过验收</span>
         <progress value="${count}" max="${tasks.length}" aria-label="通过验收的题目"></progress></div>
     </div>
+    <div class="arch-level-choice">${sceneTiers(libraryTier,'book-tier',true)}<small>${tierNotes[libraryTier]} · 本档通过 ${count} 题</small></div>
     <div class="study-chooser"><label>题目范围<select id="course-volume">${chooser([0,1,2,3].map(i=>[String(i),courseLabel(i)]),String(volumeFilter))}</select></label>
       <label>查找题目<input id="course-search" type="search" placeholder="题目、组件或考点…" value="${esc(bookTerm)}"></label>
       ${sourceLink('两卷导读','system-design-cases.html')}</div>
-    <div class="book-levels" role="group" aria-label="筛选难度">${levels.map((v,i)=>`<button class="plain" data-level="${i}" aria-pressed="${i===drillFilter}">${v}</button>`).join('')}
+    <div class="book-levels" ${libraryTier?'hidden':''} role="group" aria-label="筛选难度">${levels.map((v,i)=>`<button class="plain" data-level="${i}" aria-pressed="${i===drillFilter}">${v}</button>`).join('')}
     ${interview?'<button class="plain book-resume" data-drill="brief">当前题目 '+icon('arrow')+'</button>':''}</div>
     <div class="book-list">${visible.map(q=>{
-      const row=readDrill(q.id);
+      const row=readDrill(q.id,false,libraryTier);
       const state=row.passed?'已通过':row.attempts?'待改进':row.draft||row.asked.length||Object.values(row.notes).some(Boolean)||Object.values(row.answers).some(Boolean)?'继续':'';
       const color=['','teal','blue','violet'][q.level];
       return `<button class="book-card plain" data-task="${q.id}">
         <span class="emblem ${color}">${taskIcons[q.number-1]?icon(taskIcons[q.number-1]):emblemIcon(topicOf(q.id).parts[0])}</span>
-        <span class="book-meta"><b>${q.title}</b><small>${levels[q.level]} · ${q.topic}</small><small>${courseName(topicOf(q.id),q.id)} · ${topicOf(q.id).title}</small></span>
+        <span class="book-meta"><b>${q.title}</b><small>${libraryTier?tierTitles[libraryTier]:levels[q.level]} · ${q.topic}</small><small>${courseName(topicOf(q.id),q.id)} · ${topicOf(q.id).title}</small></span>
         ${state?'<span class="book-state">'+(row.passed?icon('check'):'')+state+'</span>':'<span class="book-index">'+taskNumber(q)+'</span>'}
         ${icon('next')}</button>`;
     }).join('')}</div>
@@ -251,7 +270,7 @@ function drillFrame(step,body){
     <span id="drill-storage">${storageLabel()}</span>
     <button class="plain" data-drill="canvas">${interview.template?'查看副本':'回到画布'}${icon('next')}</button></div>`;
   drillSheet((interview.template?'参考副本 · ':taskNumber(q)+'  /  ')+q.title,
-    `<div class="drill">${shelf}${body}${footer}</div>`);
+    `<div class="drill">${shelf}${step==='brief'?archTierChooser():''}${body}${footer}</div>`);
 }
 function trafficText(q){
   const population=q.actors?pretty(q.users)+' 个'+q.actors+'，每个':'日活 '+pretty(q.users)+' 人，每人';
@@ -387,6 +406,7 @@ function exportDrillNotes(){
 function interviewScreen(step){
   if(!interview)return interviewLibrary();
   stopInterviewReview();
+  if(interview.tier)return architecturePractice(step);
   if(step==='review'||step==='reference')return reviewScreen(step);
   const renderer={brief:briefView,estimate:estimateView,build:buildView,debrief:debriefView}[step];
   if(renderer)drillFrame(step,renderer(task(),interview.book,prompts[interview.id]));
@@ -397,8 +417,11 @@ function drillClick(e){
   const x=b.dataset,key=x.drill;
   if(key==='library')return interviewLibrary();
   if(x.task)return enterInterview(x.task);
+  if(x.bookTier!=null){libraryTier=+x.bookTier;interviewLibrary();sheet.querySelector('[data-book-tier="'+libraryTier+'"]').focus({preventScroll:true});return;}
   if(x.level!=null&&b.closest('.book-levels')){drillFilter=Number(x.level);return interviewLibrary(true);}
   if(!interview)return;
+  if(x.drillTier!=null)return enterInterview(interview.id,+x.drillTier);
+  if(interview.tier&&practiceClick(x))return;
   const book=interview.book;
   if(x.ask){
     const k=x.ask,shown=b.getAttribute('aria-expanded')!=='true';
@@ -452,7 +475,7 @@ function drillClick(e){
       return;
     case 'reset':
       if(interview.template)return;
-      if(change(L.interviewDesign(interview.id),{selection:'src',pane:'node',fit:true})){
+      if(change(interview.tier?Arch.designFor(interview.id,interview.tier,'start'):L.interviewDesign(interview.id),{selection:'src',pane:'node',fit:true})){
         changeSurface('map');toast('已恢复输入和交付点，可点撤销返回。估算与笔记已保留。');
       }
       return;

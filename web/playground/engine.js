@@ -69,7 +69,13 @@
     assert(!issues.length,issues[0]);
     const g=L.graph(d), f=d.flow, a=L.analyze(d,options.payloadFloor);
     const base=options.rate??a.base;
-    const inputCount=a.offered.reduce((v,r)=>v+r,0)*(base/a.base);
+    // A case capacity probe scales only foreground origins. Sampling,
+    // reconciliation and evaluation timers keep their physical cadence.
+    const scale=options.loadScale??1;
+    assert(Number.isFinite(scale)&&scale>0,'无效的入口放大倍数。');
+    const arrivalRate=(n,i)=>L.sourceAt(n,f,i,a.base)*(n.clock?1:scale)*base/a.base;
+    const inputCount=scale===1?a.offered.reduce((v,r)=>v+r,0)*(base/a.base):
+      a.offered.reduce((v,_,i)=>v+g.roots.reduce((u,n)=>u+arrivalRate(n,i),0),0);
     const tooLarge='单轮最多模拟 '+limits.arrivals.toLocaleString('en-US')+' 个入口请求，请缩短输入时长或降低速率。';
     assert(inputCount<=limits.arrivals,tooLarge);
     const timeline=[],latencies=[],current=[],cal=new Calendar();
@@ -83,6 +89,7 @@
       pending:0,peak:0,last:0,totalDelay:0,worstDelay:0,loss:0};
     // Interview runs preserve a single receipt per input even if the queue
     // retries. The contract allows exactly one early handoff per request.
+    const observer=d.arch?L.Arch.observe(d):null;
     const contract=options.receipts;
     const delivery=options.deliveryMs||contract?{complete:0,onTime:0,useful:0,withinInput:0,duplicate:0,missing:0}:null;
     const endTimes=[];
@@ -195,6 +202,7 @@
         assert(++liveCalls+background.pending<=limits.pending,'同时等待结果的调用过多，请减少并发输入、调用倍数或队列长度。');
         const e=w.e,target=states.get(e.to);
         const size=Math.max(options.payloadFloor?.get(e.id)||0,e.kb||(isSource(s.n)?kb:s.p.kb||kb));
+        observer?.dispatch(trace,target.n.role,now);
         const frame=hw.transmit(s,target,w,size,replica);
         const {wire,preferred}=frame;
         frame.sent=now;
@@ -228,7 +236,7 @@
           if(frame.lost)return;
           hw.closeFrame(frame);w.frames.delete(frame);
           observeLink(w,frame,now);
-          receive(target,size,settle,trace,span,preferred,w);
+          receive(target,size,settle,trace,span,preferred,w,frame.sent);
         });
       }
       if(targets.length===1&&targets[0].e.calls===1) return send(targets[0],done);
@@ -284,11 +292,13 @@
     }
     // A publish confirmation releases only this path's caller. The delivery
     // retains a separate completion and remains visible through the drain.
-    function trackDelivery(span,ticket) {
+    function trackDelivery(span,ticket,trace) {
+      const settle=observer?.asyncWork(trace);
       const start=now,b=background;
       b.published++;b.pending++;b.peak=Math.max(b.peak,b.pending);
       if(span)span.early=true;
       return success=>{
+        settle?.(success,now);
         b.last=now;b.pending--;
         if(span){span.confirmed=now;span.delivered=success;}
         if(success){
@@ -318,7 +328,7 @@
           if(item.span){item.span.release=now;item.span.action='汇总 '+kept.length+' 条';}
         }
         const trace=kept.find(([item])=>item.trace?.spans)?.[0].trace;
-        const group=contract?{...trace,ticket:kept.map(([item])=>item.trace?.ticket)}:trace;
+        const group=observer?observer.batch(trace,kept):contract?{...trace,ticket:kept.map(([item])=>item.trace?.ticket)}:trace;
         route(s,size,success=>{for(const [,settle] of kept)settle(success);},group,null,job.replica);
       });
     }
@@ -328,7 +338,7 @@
         if(s.depth>=p.buffer) {hw.releaseDisk(s,job,false);return fail(s,'overflow',done,job.span);}
         const retained=hw.retain(s,job);
         if(retained.error){hw.releaseDisk(s,job,false);return fail(s,retained.error,done,job.span);}
-        s.ready.push({kb:job.kb,done:p.early?trackDelivery(job.span,job.trace?.ticket):done,attempt:0,trace:job.trace,span:job.span,
+        s.ready.push({kb:job.kb,done:p.early?trackDelivery(job.span,job.trace?.ticket,job.trace):done,attempt:0,trace:job.trace,span:job.span,
           release:retained.release,replica:job.replica});
         s.depth++;s.published++;second.published++;
         s.peakBuffer=Math.max(s.peakBuffer,s.depth);
@@ -338,7 +348,7 @@
       if (s.kind==='cache') {
         const hit=s.mix()*100<L.hitRate(n,s.t,job.kb);
         if(job.span)job.span.action=hit?'缓存命中':'未命中';
-        if(hit){s.hits++;recordOutput(job.trace?.ticket,contract?.cached);return done(true);}
+        if(hit){if(n.role)observer?.record(job.trace,'@'+n.role,now);s.hits++;recordOutput(job.trace?.ticket,contract?.cached);return done(true);}
       }
       if (s.kind==='stream'&&s.mix()*100>=p.keep) {
         if(job.span)job.span.action='已过滤';
@@ -368,12 +378,12 @@
         // Anchor scans and writes at opposite ends. Changing one share only
         // exchanges work with point reads. Hot-key draws never shift this mix.
         const x=s.mix()*100;
-        if(x<p.scan) {
+        if(job.access==='scan'||!job.access&&x<p.scan) {
           s.scans++;job.op='scan';
           if(job.span)job.span.action='全表扫描';
           if(p.scanMs) work=p.scanMs;
           else io=scanIO(p);
-        } else if (x>=100-p.write) {
+        } else if (job.access==='write'||!job.access&&x>=100-p.write) {
           work=p.writeMs;s.writes++;job.op='write';
           locked=p.hot>0&&s.hotDraw()*100<p.hot;
           if(job.span)job.span.action=locked?'热点写入':'写入';
@@ -381,11 +391,26 @@
           s.reads++;work=pointMs(p);
           if(job.span)job.span.action='点查';
         }
-      } else if(s.kind==='store')io=job.kb*L.storageRatio(n,s.t)*1000/(1024*p.readMB);
+      } else if(s.kind==='store'){
+        const action=job.access==='read'?'get':job.access==='write'?'put':s.t.action;
+        job.op=action;
+        io=job.kb*L.storageRatio(n,{...s.t,action})*1000/(1024*p.readMB);
+      }
       else if(n.type==='click')io=scanIO(p);
       else if(n.type==='gateway')work+=s.t.authMs;
       else if(p.units)work*=p.units;
-      work+=L.extraWork(n,s.t);
+      if(n.type==='zset'&&job.access){
+        const command=job.access==='read'?'range':'add';job.op=job.access;
+        work+=L.extraWork(n,{...s.t,command});
+      }else if(n.extraLoad?.read&&job.access==='read'){
+        const read=n.extraLoad.read;
+        work+=(read[job.from]??read.default)+n.extraLoad.cpu;
+        job.op='read';
+      }else{
+        if(n.type==='prometheus')job.op=job.access||'write';
+        if(n.type==='zset')job.op=s.t.command==='range'?'read':'write';
+        work+=L.extraWork(n,s.t);
+      }
       const extra=L.costExtra(n,s.t,job.op);
       job.hot=locked;job.spill=extra.spill;job.extra=extra.wait*factor;
       job.io=(io+extra.io)*factor;job.work=work*s.vary()*factor;
@@ -479,6 +504,12 @@
         s.served++;s.serviceTime+=now-begin;
         if(s.p.error&&s.errors()*100<s.p.error)return abort(s,job,'error');
         recordOutput(job.trace?.ticket,s.n.id);
+        if(observer&&s.n.role){
+          observer.record(job.trace,s.n.role,now,job.kb);
+          if(s.kind==='db'||s.kind==='store'||['prometheus','zset'].includes(s.n.type))
+            observer.record(job.trace,s.n.role+'_'+job.op,now,job.kb,job.sentAt);
+          job.trace=observer.descend(job.trace,s.n.role);
+        }
         if(!isBroker(s.n))hw.releaseDisk(s,job,true);
         if(s.hold)forward(s,job,result=>{
           if(job.cancelled)return;
@@ -501,7 +532,7 @@
       while(s.waiting.size&&s.active.size<s.online*s.lanes)start(s,s.waiting.take());
       s.pumping=false;
     }
-    function receive(s,kb,done,trace,span,preferred,wire) {
+    function receive(s,kb,done,trace,span,preferred,wire,sentAt) {
       assert(++visits<=limits.visits,'处理次数达到浏览器保护上限，请减少输入。');
       countIn(s);
       if(!canReceive(s))return fail(s,'down',done,span);
@@ -511,15 +542,16 @@
       if(s.p.limit>0&&s.t.algorithm==='bucket'){
         const credit=Math.min(s.t.burst,(s.credit??s.t.burst)+(now-(s.refilled??now))*s.p.limit/1000);
         s.refilled=now;s.credit=credit;
-        if(credit<1-1e-10)return fail(s,'limit',done,span);
+        if(credit<1-1e-10){observer?.refuse(trace,s.n.role);return fail(s,'limit',done,span);}
         s.credit=Math.max(0,credit-1);
       }else if(s.p.limit>0){
         const sec=Math.floor(now/1000);
         if(s.rateWindow!==sec){s.rateWindow=sec;s.accepted=0;}
-        if(s.accepted>=s.p.limit)return fail(s,'limit',done,span);
+        if(s.accepted>=s.p.limit){observer?.refuse(trace,s.n.role);return fail(s,'limit',done,span);}
         s.accepted++;
       }
-      const job={kb,done,arrival:now,cancelled:false,trace,span,preferred};
+      const job={kb,done,arrival:now,cancelled:false,trace,span,preferred,sentAt,access:wire?.e.access,
+        from:wire?states.get(wire.e.from)?.n.role:null};
       if(s.active.size<s.online*s.lanes)start(s,job);
       else if(s.waiting.size>=s.p.queue&&!(s.cfg.type==='lambda'&&s.waiting.size<s.desired-s.online))return fail(s,'full',done,span);
       else{
@@ -581,9 +613,11 @@
         samples[Math.floor(now/1000)].push(trace);
       }
       if(delivery)(trace??={}).ticket={begin,outputs:{}};
+      if(observer)observer.launch(trace??={},s.n,begin);
       const lead=L.inputDelay(s.n,s.t);
       const send=()=>route(s,L.inputKB(s.n,s.t),success=>{
         if(trace){trace.end=now;trace.result=success;}
+        if(observer)observer.accept(trace,success,now);
         if(success&&trace?.ticket){trace.ticket.accepted=now;reconcileReceipt(trace.ticket);}
         lastSeen=now;
         if(success) {
@@ -592,18 +626,32 @@
       },trace);
       if(lead)at(now+lead,send);else send();
     }
+    // A rule transition can start a new, independently accounted workflow.
+    observer?.listen((role,when,count=1)=>{
+      const origin=g.roots.find(n=>n.role===role&&observer.triggered(n));
+      if(!origin||when>=f.seconds*1000)return;
+      assert(Number.isInteger(count)&&count>=1&&count<=10000,'派生事件的单批数量超限');
+      at(when,()=>{for(let j=0;j<count;j++)launch(states.get(origin.id));});
+    });
     // Arrival streams are independent of all service-time and routing draws.
     // Round each global trace bucket once. Give spare arrivals to the sources
     // with the largest cumulative deficit so tiny rates do not vanish.
     let carry=0;
     const deficit=g.roots.map(()=>0);
-    const quotas=a.offered.map(value=>{
+    const clocks=(scale!==1||g.roots.some(n=>n.clock))&&f.mode!=='trace';
+    const quotas=a.offered.map((value,i)=>{
+      if(clocks)return g.roots.map((n,j)=>{
+        const exact=arrivalRate(n,i)+deficit[j];
+        const count=Math.floor(exact+1e-9);
+        deficit[j]=exact-count;
+        return count;
+      });
       const exact=value*base/a.base+carry;
       const count=Math.floor(exact+1e-9);
       carry=exact-count;
       let spare=count;
       const assigned=g.roots.map((n,i)=>{
-        const share=count*n.p.rps/a.base,whole=Math.floor(share);
+        const share=count*L.sourceRate(n)/a.base,whole=Math.floor(share);
         deficit[i]+=share-whole;spare-=whole;
         return whole;
       });
@@ -612,18 +660,21 @@
       return assigned;
     });
     for (const [sourceIndex,n] of g.roots.entries()) {
+      if(observer?.triggered(n))continue;
       const s=states.get(n.id),rng=random(f.seed,'arrive'+n.id);
-      const share=n.p.rps/a.base;
+      const share=L.sourceRate(n)/a.base;
       for (let i=0;i<f.seconds;i++) {
-        const r=a.offered[i]*share*base/a.base;
+        const r=clocks?arrivalRate(n,i):a.offered[i]*share*base/a.base;
         if(!r) continue;
         const count=quotas[i][sourceIndex];
         at(i*1000,()=>{
-          if(options.quotaArrivals){
+          if(n.clock?.mode==='pulse'&&clocks){
+            for(let j=0;j<count;j++)launch(s);
+          }else if(options.quotaArrivals){
             // For comparable interview trials keep each second's exact
             // volume, with random arrival times inside the second.
             for(let j=0;j<count;j++)at((i+rng())*1000,()=>launch(s));
-          } else if(f.arrival==='fixed') {
+          } else if(f.arrival==='fixed'||n.clock?.mode==='steady') {
             // Stream events instead of filling the calendar a second in advance.
             let index=0;
             const tick=()=>{launch(s);if(++index<count)at(i*1000+(index+.5)*1000/count,tick);};
@@ -683,11 +734,17 @@
     const deadline=(d.goals||L.goalDefaults).p95;
     const timely=latencies.reduce((v,ms)=>v+(ms<=deadline?1:0),0);
     if(delivery)delivery.p95=quantile(endTimes.sort((a,b)=>a-b),.95);
-    return {sent,ok,failed,open,openPeak,finished,timely,deadline,observedMs,throughput:finished/f.seconds,traces,sampleLimit,stop,background,resources,
+    const result={sent,ok,failed,open,openPeak,finished,timely,deadline,observedMs,throughput:finished/f.seconds,traces,sampleLimit,stop,background,resources,
       ...(options.deliveryMs?{delivery}:{}),...(contract?{receipts:delivery}:{}),
       loss:sent?(failed+open)*100/sent:0,failRate:sent?failed*100/sent:0,
       p50:quantile(latencies,.5),p95:quantile(latencies,.95),p99:quantile(latencies,.99),
       lastSeen,drainMs:open?null:Math.max(0,lastSeen-1000*f.seconds),timeline,nodes,links};
+    if(observer){
+      result.inputSeconds=f.seconds;
+      result.lanes=observer.report();result.journal=observer.journal;
+      result.review=L.Arch.review(d,result,a,options.round||'live');
+    }
+    return result;
   }
   function sweep(input,settings,report=()=>{}) {
     const d=L.validate(input),{budget,loss,period,repeats=1,slo=0}=settings;
@@ -702,6 +759,7 @@
     d.flow={...d.flow,mode:'steady',seconds:period,drain:Math.min(300,Math.max(5,Math.ceil(budget/1000)+1))};
     for (const n of d.nodes) if(!isSource(n)) n.p.fault='off';
     for (const h of d.hosts||[]) h.down=0;
+    if(d.arch)return L.Arch.capacity(d,settings,report);
     const a=L.analyze(d);
     const perRoot=[...a.links.values()].reduce((total,e)=>total+e.ratio,0);
     const maxRate=Math.max(1,Math.floor(Math.min(500000,1250000/Math.max(1,perRoot))/period));
@@ -740,6 +798,7 @@
     return {records,low,high,limited:low===maxRate,maxRate,settings,seeds};
   }
   function execute(op,d,settings,report) {
+    if(op==='architecture')return L.Arch.assess(d,settings,report);
     if(op==='interview')return L.assessInterview(d,settings.id,report,settings);
     if(op==='sweep')return sweep(d,settings,report);
     if(op==='compare')return L.compare(d,settings,report);

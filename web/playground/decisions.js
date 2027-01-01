@@ -25,12 +25,17 @@
     if(type==='sqlite'&&old.type!=='sqlite'&&!old.p.scanMs&&base.rows!==100000)base.scanMs=0;
     const name=old.name===L.catalog[old.type].title?'':old.name;
     const node=L.makeNode(id,type,old.x,old.y,name,base);
+    if(old.role&&L.Arch?.specOf(d)?.roles[old.role].types.includes(type))node.role=old.role;
+    if(old.clock)node.clock={...old.clock};
     if(old.on?.length&&old.on.every(h=>!L.hostReason(node,d.hosts.find(v=>v.id===h))))node.on=old.on.slice();
     const next=L.fields(node);
     for(const [k,v] of Object.entries(old.tune||{})){
       if(next[k]&&(common.includes(k)||['activeMB','dataset','quota','flush','flushMs','action','emit'].includes(k))&&
         (!next[k].options||L.own(next[k].options,v))) (node.tune??={})[k]=v;
     }
+    // A search product replacing a time-series store, for example,
+    // cannot silently keep a write operation it does not implement.
+    if(L.Arch)for(const e of d.edges)if(e.to===id&&e.access&&!L.Arch.supportsAccess(node,e.access))delete e.access;
     d.nodes[d.nodes.indexOf(old)]=node;
     return node;
   }
@@ -89,9 +94,15 @@
       const row={type,p:n.p,t:p.t,hosting:p.type,detached:!!(prior.on?.length&&!n.on?.length),
         lanes:p.lanes,initial:p.initial,cap:a.bottleneck?.cap,cost:a.stat.get(slot).ms,source:p.source,
         staticMB:p.slots[0]?.ram,blocking:a.bottleneck?.kind};
+      row.resetIO=project.edges.filter(e=>e.to===slot&&e.access&&!d.edges.find(a=>a.id===e.id)?.access).length;
       rows.push(row);
       try{
         const r=L.simulate(d,{trace:false,light:true}),s=r.nodes[slot],w=r.resources.workloads[slot];
+        if(r.review){
+          const m=r.review.lanes.find(l=>l.key===r.review.primary);
+          row.arch={compatible:!prior.role||prior.role===n.role,passed:r.review.pass,ratio:m.ratio,p95:m.p95,
+            failed:r.review.checks.filter(c=>!c.pass).map(c=>c.title),unit:r.review.unit,basis:r.review.basis};
+        }
         const report=inspect(d,a,r);
         const relevant=r.resources.hosts.filter(m=>m.members.some(v=>v.id===slot));
         const notices=report.issues.filter(v=>v.level!=='info'&&

@@ -264,7 +264,7 @@
 
   function demands(n,t,s) {
     const p=n.p;
-    const write=(p.write||0)/100,scan=(p.scan||0)/100;
+    const write=(s.mix?.write??p.write??0)/100,scan=(s.mix?.scan??p.scan??0)/100;
     let extraMB=0,extraOps=0;
     for(const [op,fraction] of [['write',write],['scan',scan],['read',1-write-scan]]) {
       if(!fraction)continue;
@@ -282,10 +282,10 @@
       for(const [index,r] of c.usable.entries()) {
         const m=compiled.machines.get(r.host),h=m.spec;
         m.cpuDemand+=cost.cpu*q;
-        const busy=L.familyOf(n)==='db'?n.p.scan/100:1;
+        const busy=L.familyOf(n)==='db'?(s.mix?.scan??n.p.scan)/100:1;
         const io=Math.max(1000*cost.scanMB/h.diskMB,cost.scanMB>0?1000*busy/h.iops:0);
         const rf=L.copiesFor(n,c.t),liveRF=Math.min(c.fit,rf);
-        const bytes=L.isBroker(n)?s.kb:(n.p.write||0)*(n.p.rowBytes||0)/102400;
+        const bytes=L.isBroker(n)?s.kb:(s.mix?.write??n.p.write??0)*(n.p.rowBytes||0)/102400;
         if(liveRF>1&&h.nic) {
           for(let i=1;i<liveRF;i++){
             const peer=compiled.machines.get(c.usable[(index+i)%c.fit].host);

@@ -141,6 +141,7 @@
       if(m.blocked)return;
       if(why==='oom')m.offline=on;else m.planned=on;
       if(on) {
+        if(d.arch&&why==='host')m.interrupted=m.members.filter(v=>states.get(v.id).instances[v.index].up).map(v=>v.id);
         m.crashes++;resetClocks(m);
         for(const v of m.members){
           const r=states.get(v.id).instances[v.index];r.clocks=[];r.disk=0;
@@ -482,7 +483,7 @@
       // A calibrated write/publication already includes its uncontended
       // commit. Allow that I/O to overlap its service interval. Scans and
       // user-entered additional operations are explicit serial work.
-      const overlap=!job.io&&!t.ioOps&&!t.ioKiB&&!(job.op==='read'&&t.activeMB);
+      const overlap=!job.io&&!t.ioOps&&!t.ioKiB&&n.extraLoad?.io?.when!==job.op&&!(job.op==='read'&&t.activeMB);
       function issue() {
         if(job.cancelled)return;
         const physical=disk(s,m,mb,io.ops+(job.io?1:0));
@@ -719,7 +720,7 @@
         const {id,label,group,kind,members,limit,errors,peak,timeline,oom,crashes,blocked,
           cpuDelay,ioDelay,networkDelay,maxDemand,volume}=m;
         hosts.push({id,label,group,kind,members,limit,errors,denied:m.denied,peak,timeline,oom,crashes,
-          blocked:!!blocked,cpuDelay,ioDelay,networkDelay,maxDemand,volume});
+          ...(m.interrupted?{interrupted:m.interrupted}:{}),blocked:!!blocked,cpuDelay,ioDelay,networkDelay,maxDemand,volume});
       }
       for(const s of states.values()){
         const {cfg:c,desired,desiredPeak,peakOnline,coldStarts,online,cpuWait,ioWait,throttled,

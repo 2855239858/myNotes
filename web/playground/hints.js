@@ -263,6 +263,7 @@ function paintHints(){
 }
 function setHints(value){
   hintsOn=value;
+  if(design.arch)updateExercise();
   document.body.dataset.hints=value?'on':'off';
   try{localStorage.setItem(hintKey,value?'on':'off');}catch{/* The switch works without storage. */}
   const url=new URL(location.href);

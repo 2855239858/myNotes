@@ -23,6 +23,7 @@ FAMILIES = {key: group for key, group, _ in CATALOG}
 GROUPS = dict(zip(('source','edge','app','cache','db','broker','stream','store','search'),
                   ('流量源', *CATEGORIES.values())))
 SYLLABUS = json.loads(read('syllabus.json'))
+SCENES = json.loads(read('architecture-reading.json'))
 PAIRINGS = json.loads(read('pairings.json'))
 EVIDENCE = json.loads(read('interview-evidence.json'))
 OBSERVATIONS = json.loads(read('note-results.json'))
@@ -268,6 +269,24 @@ def index_page():
     return shell(title,library_layout(INDEX[:-5],content),description=intro,scope='design-guide')
 
 
+def scene_guide(key):
+    """The same incident and oral follow-up are available without JavaScript."""
+    item = SCENES[key]
+    assert all(item[field].strip() for field in ('gap', 'journey', 'incident', 'ask', 'reply'))
+    assert len(item['sources']) >= 2 and all(url.startswith('https://') for _, url in item['sources'])
+    references = ''.join(f'<a href="{escape(url)}">{escape(name)}</a>' for name, url in item['sources'])
+    levels = ''.join(f'<a href="{LAB}?interview={key}&amp;tier={tier}">{title}</a>'
+                     for tier, title in enumerate(('入门', '进阶', '挑战'), start=1))
+    return f"""<details class="sd-scene" id="scenario-{key}">
+<summary>架构复盘 · {escape(QUESTIONS[key])}</summary>
+<p><b>单链路遗漏了什么</b>　{escape(item['gap'])}</p>
+<p><b>多条业务流</b>　{escape(item['journey'])}</p>
+<p><b>一次故障推演</b>　{escape(item['incident'])}</p>
+<details><summary>面试追问　{escape(item['ask'])}</summary><p>{escape(item['reply'])}</p></details>
+<div class="sd-tags"><span>带着问题练习</span>{levels}</div>
+<div class="sd-tags"><span>工程资料</span>{references}</div></details>"""
+
+
 def chapter_card(c):
     links = ''.join(f'<a href="{post_link(k)}">{escape(TITLES[k])}</a>' for k in c['parts'])
     q = c['id']
@@ -281,7 +300,7 @@ def chapter_card(c):
     extra=''
     if 'extra' in c:
         k=c['extra']
-        extra=f'<div class="sd-related"><b>配套 · {escape(QUESTIONS[k])}</b>{actions(k)}</div>'
+        extra=f'<div class="sd-related"><b>配套 · {escape(QUESTIONS[k])}</b>{actions(k)}</div>{scene_guide(k)}'
     return f"""<article class="sd-chapter" id="{jump(c)}">
 <div class="sd-chapter-row"><div><a class="ordinal" href="#{jump(c)}">{label(c)}</a>
 <h3>{escape(c["title"])}</h3></div>{run}</div>
@@ -289,12 +308,14 @@ def chapter_card(c):
 <details><summary>{escape(c["ask"])}</summary><p>{escape(c["answer"])}</p>
 <p><b>继续推演</b>　{escape(c['architecture'])}</p>
 <p><b>自己验证</b>　{escape(c['verify'])}</p></details>
-<div class="sd-tags"><span>关联笔记</span>{links}</div>{extra}</article>"""
+<div class="sd-tags"><span>关联笔记</span>{links}</div>
+{scene_guide(q) if q else ''}{extra}</article>"""
 
 
 def case_guide():
     title = '系统设计面试案例'
-    desc = '按两卷目录练习 25 个设计案例，另有百万用户扩容和 5 道配套题。打开示例可以试改参考图，从头练习会保留题目的输入与交付点。'
+    assert SCENES.keys() == QUESTIONS.keys()
+    desc = '25 道设计题、百万用户扩容和 5 道配套题，每题都有入门、进阶、挑战三档。打开示例可切换两套参考方案，从头练习会保留题目的输入与交付点。'
     volumes=[]
     for i,sub in [(1,'卷一 · 基础能力与应用系统'),(2,'卷二 · 数据、位置与交易系统')]:
         rows=''.join(chapter_card(c) for c in SYLLABUS if c['vol']==i)
@@ -306,8 +327,9 @@ def case_guide():
 <a href="#vol1">卷一 · 16 章</a><a href="#vol2">卷二 · 13 章</a>
 <a href="{INDEX}">{icon('book')}组件笔记</a></div>
 <aside class="sd-method"><b>怎样用这份导读</b>
-<p>选择一道练习，先讲清用户何时得到什么结果，再估算平均、峰值和带宽。用六轮模拟找瓶颈，比较两套参考解。最后回到题目下方的追问，解释系统重试、宕机时仍应满足的约束。</p>
-<p>章节按 Alex Xu 的<a href="https://blog.bytebytego.com/p/system-design-interview-books-volume">两卷纸书目录</a>排列。卷一前 3 章与第 16 章提供学习方法和扩容练习。每题选择一条能验证的业务路径，题设与参考图均为本站原创。模拟通过不证明业务正确或全局最优。详见<a href="system-design-research.html">模型与资料</a>。</p></aside>
+<p>先在「架构复盘」里看单链路遗漏了什么。打开示例默认进入进阶档。用下拉框逐条跟踪输入，在「设计取舍」只改一项，试算后对照基线。想独立设计，就从题设端点开始，或选「给我组件，自己连线」。</p>
+<p>以<a href="#v2-5">监控告警</a>为例。入门先分清采样、查询、评估和通知。进阶再看历史归档会不会挤占告警评估。挑战档还要考虑监控自己宕机。提交时分别跑常态、高峰和故障，检查业务承诺、时限和资源成本。旧练习保存在<a href="{LAB}?interview=library&amp;tier=0">单链路题库</a>。</p>
+<p>章节按 Alex Xu 的<a href="https://blog.bytebytego.com/p/system-design-interview-books-volume">两卷纸书目录</a>排列。卷一第 2、3、16 章为方法与延伸阅读，第 1 章提供扩容练习。题设、工作负载、故障情景与参考图由本站设计。文中的讨论可以超出模拟范围，自动评分以题目列出的验收项为准。详见<a href="system-design-research.html#architecture-model">模型与边界</a>。</p></aside>
 {''.join(volumes)}"""
     return shell(title,library_layout(BOOK[:-5],content),description=desc,scope='design-guide')
 

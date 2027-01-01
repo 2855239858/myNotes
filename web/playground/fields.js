@@ -2,8 +2,9 @@ const fields=$('#fields');
 const openGroups=new Set(['source','app','db','broker']);
 function drawPalette() {
   const search=$('#filter').value.trim().toLowerCase(),groups=Object.entries(L.groups);
+  const special=roleLibrary(search);
   let num=0;
-  $('#library').innerHTML=groups.map(([family,name])=>{
+  $('#library').innerHTML=special+groups.map(([family,name])=>{
     const list=Object.values(L.catalog).filter(c=>c.family===family&&[name,c.title,c.type,c.aka,c.detail].join(' ').toLowerCase().includes(search));
     if(!list.length)return '';
     num+=list.length;
@@ -25,9 +26,10 @@ function initPalette() {
   library.addEventListener('dragstart',e=>{
     const item=e.target.closest('[data-type]');if(!item)return;
     e.dataTransfer.setData('application/x-design-node',item.dataset.type);
+    if(item.dataset.recipe)e.dataTransfer.setData('application/x-arch-role',item.dataset.recipe);
     e.dataTransfer.effectAllowed='copy';
   });
-  library.onclick=e=>{const btn=e.target.closest('[data-type]');if(btn)addComponent(btn.dataset.type);};
+  library.onclick=e=>{const btn=e.target.closest('[data-type]');if(btn)addComponent(btn.dataset.type,null,null,null,null,btn.dataset.recipe);};
   $('#filter').oninput=drawPalette;
 }
 const dataField=(o,key)=>`data-owner="${o}" data-edit="${key}"`;
@@ -57,14 +59,16 @@ const moreFields=(tag,heading,body,open=false)=>`<details class="controls" data-
 const pair=(left,right)=>`<div class="pair">${left}${right}</div>`;
 function smallEstimate(n) {
   const state=analysis.stat.get(n.id),isLimit=analysis.bottleneck?.id===n.id;
-  const mean=L.cost(n,state.kb||1).ms;
+  const mean=state.ratio?state.ms:L.cost(n,state.kb||1).ms;
   const rate=state.local?short(state.local)+'/s':'—';
   return `<div class="estimate${isLimit?' limiting':''}"><span>无竞争均值 <b>${timeText(mean,3)}</b></span><span>理想上限 <b>${rate}</b></span></div>`;
 }
 function distribution(n) {
-  const {write,scan}=n.p,read=Math.max(0,100-write-scan);
+  const mix=analysis.stat.get(n.id)?.mix;
+  const {write,scan}=mix||n.p,read=Math.max(0,100-write-scan);
   return `<div class="mix"><i style="flex:${read}"></i><i style="flex:${write}"></i><i style="flex:${scan}"></i></div>
-    <div class="field regular"><span>按键点查</span><small>自动</small><b class="comp-read">${percent(read,2)}</b></div>`;
+    <div class="field regular"><span>按键点查</span><small>自动</small><b class="comp-read">${percent(read,2)}</b></div>
+    ${mix?tip('按路径估算为点读 '+percent(read,1)+'、写入 '+percent(write,1)+'、扫描 '+percent(scan,1)+'。有 '+percent(mix.explicit*100,1)+' 的访问由连线明确指定，以下比例仅用于其余访问。'):''}`;
 }
 function database(n) {
   const id=n.id,p=n.p;
@@ -103,7 +107,8 @@ function outputSettings(n) {
     (source?'':textField(n.id,'data','输出数据','沿用输入')+number(n.id,'kb','输出大小','KiB')+tip('大小为 0 时沿用输入，可在连线上单独覆盖。'))+
     selectOpt(n.id,'policy','分支方式',L.policies)+
     tip(n.p.policy==='parallel'?'所有分支同时开始，等待全部结束。':n.p.policy==='serial'?'按下方顺序依次调用，失败后停止。':'每次只选一路。在连线上修改相对权重。')+
-    text+`<button class="slim" data-action="link">${icon('connect')}连接新下游</button>`,list.length>1);
+    text+`<button class="slim" data-action="link">${icon('connect')}连接新下游</button>`+
+    (design.arch?`<button class="slim" data-arch-wire="${n.id}">${icon('layout')}在连接表中编辑</button>`:''),list.length>1);
 }
 function headerFor(n) {
   const c=L.catalog[n.type];
@@ -114,8 +119,7 @@ function headerFor(n) {
 }
 function sourceFields(n) {
   return section(trialLink('初始数据'),textField(n.id,'data','数据内容')+
-    number(n.id,'rps',design.flow.mode==='trace'?'分流权重':'基础请求率',design.flow.mode==='trace'?'':'/s')+number(n.id,'kb','单条大小','KiB',{min:0.001})+
-    tip('每个输入单独发生，多个输入共享同一时间曲线。'))+
+    clockFields(n))+
     `<button class="jump-flow plain" data-tab="flow">${icon(design.flow.mode)}${L.modes[design.flow.mode]}流量 · ${design.flow.seconds} 秒 ${icon('next')}</button>`;
 }
 function sizingNote(n){
@@ -141,7 +145,7 @@ function nodeFields(n) {
   const p=n.p,id=n.id,kind=L.familyOf(n);
   const variants=Object.fromEntries(Object.values(L.catalog).filter(c=>c.family===kind).map(c=>[c.type,c.title]));
   const c=analysis.plan.nodes.get(id);
-  let body=headerFor(n)+selectionActions(n);
+  let body=headerFor(n)+selectionActions(n)+roleFields(n);
   if(L.isSource(n))return body+sourceFields(n)+tuneFields(n)+outputSettings(n);
   let basic='';
   if(Object.keys(variants).length>1)basic+=selectOpt(id,'type','技术选型',variants,n.type);
@@ -190,7 +194,7 @@ function edgeFields(e) {
   const label=L.outName(n,e),info=analysis.links.get(id),order=outEdges(n.id),index=order.indexOf(e);
   return `<div class="component-head"><span class="emblem teal">${icon('connect')}</span><div><h3>数据连线</h3><small>${esc(n.name)} → ${esc(to.name)}</small></div>
     <button class="plain" data-action="remove" aria-label="删除连线" title="删除连线">${icon('trash')}</button></div>`+
-    section(trialLink('传递数据'),textField(id,'label','数据名称',label)+number(id,'kb','单条大小','KiB')+
+    accessFields(e,to)+section(trialLink('传递数据'),textField(id,'label','数据名称',label)+number(id,'kb','单条大小','KiB')+
       tip(`0 表示沿用上游，当前平均为 <span id="edge-size">${pretty(info.kb,3)}</span> KiB。大小影响链路与对象存储耗时，名称只作标注。`)+
       number(id,'calls','每次调用次数','',{step:true})+selectOpt(n.id,'policy','上游分支',L.policies)+
       (p.policy==='split'?number(id,'weight','相对权重')+tip('按权重随机选一路。权重为 0 时不再分配。'):
@@ -221,7 +225,7 @@ function flowFields() {
     selectOpt('flow','arrival','到达间隔',L.keys.arrival);
   return '<div id="flow-preview">'+flowGraph()+'</div>'+
     section('流量曲线',curve+tip(f.arrival==='fixed'?'固定每秒总数，同一秒内均匀到达。':'按泊松过程独立到达，每秒实际数量有随机波动。'))+
-    section(trace?'入口相对权重':'基础请求率',src.map(n=>number(n.id,'rps',esc(n.name),trace?'':'/s')).join('')||tip('请先添加流量源。'))+
+    section(trace?'入口相对权重':'输入与时钟',src.map(n=>n.clock?`<button class="row-link plain" data-pick="${n.id}">${esc(n.name)} · ${clockLabel(n)}${icon('next')}</button>`:number(n.id,'rps',esc(n.name),trace?'':'/s')).join('')||tip('请先添加流量源。'))+
     section('观察窗口',number('flow','drain','停发后最多等待','s')+number('flow','seed','随机种子')+
       tip('相同配置和种子可以复现结果。到观察截止仍未完成的请求会单独列出。'));
 }

@@ -7,8 +7,10 @@ function noteOutcome(){
 }
 function updateExercise() {
   const pane=$('#case-bar');
-  pane.hidden=!exercise;
-  studio.classList.toggle('has-case',!!exercise);
+  pane.hidden=!exercise&&!design.arch;
+  studio.classList.toggle('has-case',!!exercise||!!design.arch);
+  pane.classList.toggle('arch-bar',!!design.arch);
+  if(design.arch)return architectureBar(pane);
   if(!exercise){pane.replaceChildren();return;}
   if(exercise.study){
     const id=exercise.study,s=topicOf(id);
@@ -63,7 +65,7 @@ function action(key) {
     case 'palette':case 'inspector':togglePanel(key);break;
     case 'examples':interview?interviewLibrary():showProjects();break;
     case 'run-case':compareExercise();break;
-    case 'practice-sample':if(exercise?.study)enterInterview(exercise.study);break;
+    case 'practice-sample':if(design.arch)enterInterview(design.arch.id,design.arch.level);else if(exercise?.study)enterInterview(exercise.study,0);break;
     case 'reset-case':
       if(exercise) {baseline=null;change(exercise.design,{selection:exercise.target,pane:'node',fit:true});}
       break;
@@ -136,7 +138,7 @@ function shortcuts(e) {
   if(k===' '&&!e.target.closest('button,summary,a')){e.preventDefault();spaceHeld=true;}
 }
 function initApp() {
-  syncIcons();initHints();initPalette();initFields();initCanvas();initMonitor();
+  syncIcons();initHints();initArchitecture();initPalette();initFields();initCanvas();initMonitor();
   document.addEventListener('click',e=>{
     const button=e.target.closest('button');if(!button||button.disabled)return;
     const {action:key,example,tab:pane,pick,flowMode}=button.dataset;
@@ -169,7 +171,7 @@ function initApp() {
   $('#veil').onclick=hidePanels;
   updateTop();save();drawCanvas();fitView();renderFields();updateHintCount();initViews();
   if(storageError)toast('无法读取本机草稿。请导出 JSON 保留设计。',true);
-  else if(preview&&narrow.matches)toast('当前为示例副本。点右上角「···」可保存为草稿。');
+  else if(preview&&!design.arch&&narrow.matches)toast('当前为示例副本。点右上角「···」可保存为草稿。');
   // An explicitly linked trial owns the worker until its sheet closes.
   if(!initInterview()&&techPair?.topic!=='measure')runSimulation();
 }

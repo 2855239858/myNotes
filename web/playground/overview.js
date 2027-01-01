@@ -243,7 +243,7 @@ function renderOverview(reset=false){
     <button class="solid" data-goals>${icon('sliders')}设置目标</button></div></div>
     <div class="lens-bar"><div role="group" aria-label="总览视角">${tabs}</div>
     <div class="quick-targets">P95 ≤ ${timeText(i.g.p95)} · 成功 ≥ ${pretty(i.g.success,2)}% · 按时 ≥ ${pretty(i.g.slo,2)}%</div></div>
-    ${note}${lens==='architect'?architectureReport(i):!result?'<p>运行完成后可查看此视角的指标。</p>':lens==='user'?latencyReport(i):businessReport(i)}
+    ${reportCallout()}${note}${lens==='architect'?architectureReport(i):!result?'<p>运行完成后可查看此视角的指标。</p>':lens==='user'?latencyReport(i):businessReport(i)}
     </div>`;
   panel.scrollTop=scroll;
 }
