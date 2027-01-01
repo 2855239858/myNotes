@@ -56,7 +56,7 @@ function ensureVisible(id) {
   }
 }
 function autoLayout() {
-  if(design.arch){
+  if(design.arch||design.triggers?.length){
     if(flowKey)focusFlow('');
     return edit(d=>Arch.arrange(d),{fit:true,visual:true});
   }
@@ -73,7 +73,7 @@ function autoLayout() {
 }
 function nodeDetail(n) {
   const p=n.p;
-  if(L.isSource(n))return design.flow.mode==='trace'?pretty(L.sourceRate(n)/analysis.base*100)+'% 输入':clockLabel(n);
+  if(L.isSource(n))return !n.clock&&design.flow.mode==='trace'?pretty(L.sourceRate(n)/analysis.base*100)+'% 输入':clockLabel(n);
   if(L.familyOf(n)==='cache')return pretty(p.hit,2)+'% 命中率';
   if(n.type==='kafka') return p.partitions+' 分区 · '+p.consumers+' 消费者';
   if(L.isBroker(n))return p.consumers+' 消费者 · 预取 '+(p.prefetch||'∞');
@@ -83,7 +83,7 @@ function nodeDetail(n) {
 }
 function nodeHTML(n) {
   const {w,h}=size(),pos=point(n),p=n.p;
-  const input=L.isSource(n)?'':`<button class="pin inlet" data-pin="in" aria-label="连入${esc(n.name)}" title="连接到此组件"></button>`;
+  const input=L.isSource(n)?'<span class="pin inlet event-port" aria-hidden="true"></span>':`<button class="pin inlet" data-pin="in" aria-label="连入${esc(n.name)}" title="连接到此组件"></button>`;
   return `<div class="block" data-node="${n.id}" style="left:${pos.x-w/2}px;top:${pos.y-h/2}px;width:${w}px;height:${h}px">
     <button class="node-face" title="${esc(n.name)} · ${esc(nodeDetail(n))} · ${esc(placementTitle(analysis.plan.nodes.get(n.id)))}">
       <span class="node-top">${stackedPart(n,analysis.plan.nodes.get(n.id).initial)}<span class="node-text"><strong>${esc(n.name)}</strong><small>${L.isSource(n)&&n.clock?clockLabel(n):locationLabel(n)}</small></span></span>
@@ -117,7 +117,7 @@ function updateNodeMetrics() {
     const rate=t?t.in:stat?stat.arrived/design.flow.seconds:analysis.stat.get(n.id).ratio*analysis.base;
     if(isSource) {
       const f=design.flow;
-      bottom.innerHTML=n.clock?`<span class="origin">${icon('pulse')} ${clockMode(n)}</span><b>${cursor==null?(n.role==='alarm'&&design.arch?.id==='metrics'?'按事件':clockRate(L.sourceRate(n))+'/s'):short(rate)+'/s'}</b>`:`<span class="origin">${icon(f.mode)} ${L.modes[f.mode]}</span><b>${cursor==null?f.seconds+' s':short(rate)+'/s'}</b>`;
+      bottom.innerHTML=n.clock?`<span class="origin">${icon('pulse')} ${clockMode(n)}</span><b>${cursor==null?(n.clock.mode==='event'?(stat?short(stat.arrived)+' 次':'按事件'):clockRate(L.sourceRate(n))+'/s'):short(rate)+'/s'}</b>`:`<span class="origin">${icon(f.mode)} ${L.modes[f.mode]}</span><b>${cursor==null?f.seconds+' s':short(rate)+'/s'}</b>`;
     } else {
       const label=offline?'离线':t?.slow?'变慢':value==null?'—':percent(value*100,0);
       bottom.innerHTML=`<span class="rate">${design.arch?clockRate(rate):short(rate)}<small> /s</small></span><i class="meter"><i style="width:${Math.min(100,(value||0)*100)}%"></i></i><b>${label}</b>`;
@@ -186,20 +186,28 @@ function drawCanvas() {
   cards.innerHTML=design.nodes.map(nodeHTML).join('');drawLinks();highlight();updateNodeMetrics();
   const empty=!design.nodes.length;
   $('#blank').hidden=!empty;$('#canvas-help').hidden=empty;
-  if(empty) $('#blank').innerHTML=`${icon('layout')}<h2>从一个输入开始</h2><p>添加组件，再从输出圆点连到下游。</p><button class="solid" data-action="first">${icon('plus')}添加 HTTP 请求</button> <button data-action="examples">选择示例</button>`;
+  if(empty&&design.arch)$('#blank').innerHTML=`${icon('layout')}<h2>从案例输入开始</h2><p>先放置「${esc(currentSpec().roles.src?.name||currentSpec().lanes[0].name)}」，再逐步连接处理与交付节点。</p><button class="solid" data-action="assembly">${icon('plus')}案例组件</button> <button data-action="palette">打开组件库</button>`;
+  else if(empty) $('#blank').innerHTML=`${icon('layout')}<h2>从一个输入开始</h2><p>添加组件，再从输出圆点连到下游。</p><button class="solid" data-action="first">${icon('plus')}添加 HTTP 请求</button> <button data-action="assembly">${design.arch?'案例组件':'从零搭建'}</button>`;
 }
 function setMode(next,start=null) {
   mode=next;wireStart=start;hoverTarget=null;
   stage.dataset.mode=next;
   for(const el of all('[data-mode].mode'))el.setAttribute('aria-pressed',String(el.dataset.mode===next));
   const hint=$('#wire-prompt');
-  hint.hidden=mode!=='connect';
-  if(!hint.hidden) hint.innerHTML=`<span>${start?'点选下游组件':'先点选输出组件'}</span><button class="plain" data-action="cancel-wire" aria-label="取消连线">${icon('close')}</button>`;
+  hint.hidden=!['connect','event'].includes(mode);
+  if(!hint.hidden) hint.innerHTML=`<span>${mode==='event'?(start?'选择事件接收方':'事件 · 先点触发方'):start?'点选下游组件':'先点选输出组件'}</span><button class="plain" data-action="cancel-wire" aria-label="取消连线">${icon('close')}</button>`;
   lines.querySelector('.guide')?.setAttribute('d','');
   highlight();
 }
 function connect(from,to) {
-  const id=unique('e');setMode('select');
+  const event=mode==='event'||L.isSource(getNode(to)),id=unique(event?'v':'e');setMode('select');
+  if(event){
+    const link=eventPreset(from,to,id)||L.Events.make(id,from,to);
+    if(edit(d=>L.Events.connect(d,link),{selection:id,pane:'node'})){
+      choose(id);toast('已创建事件线，点紫色虚线可调整触发条件');
+    }
+    return;
+  }
   const defaults=connectingDefaults(from,to);
   if(edit(d=>d.edges.push(L.makeEdge(id,from,to,defaults)),{selection:id,pane:'node'}))toast('已连接，点选连线可调整数据和网络延迟');
 }
@@ -227,21 +235,22 @@ function addComponent(type,pos,copyOf,on,changes,role) {
   const item=r?Arch.recipe(r,id,Math.round(x),Math.round(y)):copyOf?{...clone(copyOf),id,x,y,name:(copyOf.name.slice(0,43)+' 副本')}:
     L.makeNode(id,type,Math.round(x),Math.round(y));
   if(on)item.on=[on];
+  if(changes?.clock){item.clock=changes.clock;item.name=changes.name||item.name;}
   if(changes){Object.assign(item.p,changes.p);if(changes.tune)item.tune=changes.tune;}
   if(!copyOf&&!r) {
     const count=design.nodes.filter(n=>n.type===type).length;
     if(count) item.name+=' '+(count+1);
   }
   setMode('select');
-  if(edit(d=>d.nodes.push(item),{selection:id,fit:!pos,pane:'node'})) {
+  if(edit(d=>{if(r&&!on){delete item.on;Arch.assignHost(d,item);}d.nodes.push(item);},{selection:id,fit:!pos,pane:'node'})) {
     $('#fields').scrollTop=0;hidePanels();if(surface==='map')ensureVisible(id);
     if(!pos&&!L.isSource(item)&&design.nodes.length>1)toast('已添加 '+item.name+'，从上游圆点拖到这里即可连线');
   }
 }
 
 function handleNode(id,action) {
-  if(wireStart) {if(wireStart===id)setMode('select');else connect(wireStart,id);return;}
-  if(action==='out'||mode==='connect') return setMode('connect',id);
+  if(wireStart) {if(wireStart===id&&mode!=='event')setMode('select');else connect(wireStart,id);return;}
+  if(action==='out'||mode==='connect'||mode==='event') return setMode(mode==='event'?'event':'connect',id);
   choose(id);
 }
 function initCanvas() {
@@ -262,7 +271,7 @@ function initCanvas() {
       camera:{...camera},original:n?{x:n.x,y:n.y}:null};
     stage.setPointerCapture(e.pointerId);
     if(type==='pan') stage.classList.add('moving');
-    if(type==='wire') setMode('connect',node);
+    if(type==='wire') setMode(mode==='event'?'event':'connect',node);
   });
   stage.addEventListener('pointermove',e=>{
     if(!gesture||e.pointerId!==gesture.id) return;
@@ -271,7 +280,7 @@ function initCanvas() {
     g.moved=true;
     if(g.type==='pan') {
       autoFit=false;camera.x=g.camera.x+dx;camera.y=g.camera.y+dy;transform();
-    } else if(g.type==='move'&&mode!=='connect') {
+    } else if(g.type==='move'&&mode!=='connect'&&mode!=='event') {
       const n=getNode(g.node);if(!n)return;
       if(focusPoints){
         autoFit=false;camera.x=g.camera.x+dx;camera.y=g.camera.y+dy;transform();return;
@@ -284,7 +293,7 @@ function initCanvas() {
     } else if(g.type==='wire') {
       const b=toWorld(e.clientX,e.clientY);
       const over=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-node]')?.dataset.node;
-      hoverTarget=over&&over!==g.node?over:null;highlight();
+      hoverTarget=over&&(over!==g.node||mode==='event')?over:null;highlight();
       const target=hoverTarget?port(getNode(hoverTarget),false):b;
       lines.querySelector('.guide')?.setAttribute('d',curve(port(getNode(g.node),true),target).path);
     }
@@ -297,6 +306,11 @@ function initCanvas() {
     if(e.type==='pointerup'&&e.pointerType!=='mouse') {
       const guard=new AbortController();
       const clear=()=>guard.abort();
+      // Chromium may send a compatibility mousedown to a native select
+      // before click, after the inspector has replaced the original target.
+      document.addEventListener('mousedown',ev=>{
+        ev.preventDefault();ev.stopImmediatePropagation();
+      },{capture:true,signal:guard.signal});
       document.addEventListener('click',ev=>{
         if(ev.detail!==0) {ev.preventDefault();ev.stopImmediatePropagation();}
         clear();
@@ -306,7 +320,7 @@ function initCanvas() {
     }
     if(stage.hasPointerCapture(e.pointerId))stage.releasePointerCapture(e.pointerId);
     const aborted=e.type!=='pointerup';
-    if(g.type==='move'&&g.moved&&mode!=='connect') {
+    if(g.type==='move'&&g.moved&&mode!=='connect'&&mode!=='event') {
       if(focusPoints)return;
       const n=getNode(g.node);if(!n)return;
       const pos=avoidOverlap({x:n.x,y:n.y},n.id);Object.assign(n,g.original);
@@ -324,7 +338,7 @@ function initCanvas() {
     if(g.moved||g.pan)return;
     if(g.node) handleNode(g.node,g.pin);
     else if(g.edge) {setMode('select');choose(g.edge);}
-    else if(mode==='connect')setMode('select');
+    else if(mode==='connect'||mode==='event')setMode('select');
     else choose(null,false);
   }
   for(const evt of ['pointerup','pointercancel','lostpointercapture'])stage.addEventListener(evt,finish);
@@ -335,12 +349,16 @@ function initCanvas() {
   });
   stage.addEventListener('keydown',e=>{
     const edge=e.target.closest('[data-edge]');
-    if(edge&&['Enter',' '].includes(e.key)){e.preventDefault();choose(edge.dataset.edge);}
+    if(edge&&['Enter',' '].includes(e.key)){
+      e.preventDefault();setMode('select');choose(edge.dataset.edge);
+      if(edge.dataset.trigger)fields.querySelector('[data-event-field=enabled]')?.focus({preventScroll:true});
+    }
   });
   stage.ondragover=e=>{if(e.dataTransfer.types.includes('application/x-design-node')){e.preventDefault();e.dataTransfer.dropEffect='copy';stage.classList.add('receiving');}};
   stage.ondragleave=e=>{if(!stage.contains(e.relatedTarget))stage.classList.remove('receiving');};
   stage.ondrop=e=>{
     e.preventDefault();stage.classList.remove('receiving');
+    if(e.dataTransfer.getData('application/x-event-only')==='yes')return addEventSource(toWorld(e.clientX,e.clientY));
     const type=e.dataTransfer.getData('application/x-design-node');
     if(L.own(L.catalog,type))addComponent(type,toWorld(e.clientX,e.clientY),null,null,null,e.dataTransfer.getData('application/x-arch-role'));
   };
@@ -354,7 +372,10 @@ function initCanvas() {
     $('#expand').setAttribute('aria-label',$('#expand').title);
     requestAnimationFrame(fitView);
   };
-  for(const button of all('.mode'))button.onclick=()=>setMode(button.dataset.mode);
+  for(const button of all('.mode'))button.onclick=()=>{
+    if(button.dataset.mode==='event'&&flowFocus)focusFlow('');
+    setMode(mode==='event'&&button.dataset.mode==='event'?'select':button.dataset.mode);
+  };
   phone.addEventListener('change',()=>{hidePanels();drawCanvas();fitView();});
   landscape.addEventListener('change',()=>{drawCanvas();fitView();});
   narrow.addEventListener('change',hidePanels);

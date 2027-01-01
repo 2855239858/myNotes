@@ -21,19 +21,24 @@
   class Calendar {
     heap=[];
     seq=0;
-    add(t,fn) {
+    add(t,fn,after=false) {
       const h=this.heap;
       assert(h.length<limits.pending,'同时在途的事件过多，请缩短输入时长或减少扇出。');
-      const event={t,fn,index:this.seq++};
+      const event={t,fn,after,index:this.seq++};
       let i=h.length;
       while(i>0) {
         const parent=(i-1)>>1;
-        if(h[parent].t<=t) break;
+        if(this.before(h[parent],event)) break;
         h[i]=h[parent];i=parent;
       }
       h[i]=event;
     }
-    before(a,b) {return a.t===b.t?a.index<b.index:a.t<b.t;}
+    before(a,b) {
+      if(a.t!==b.t)return a.t<b.t;
+      // At the exact end of a grouping wait, a recovery or a contrary
+      // observation at this timestamp can still cancel the notification.
+      return a.after===b.after?a.index<b.index:!a.after;
+    }
     pop() {
       const h=this.heap,e=h[0],tail=h.pop();
       if (h.length) {
@@ -68,12 +73,14 @@
     const issues=L.preflight(d);
     assert(!issues.length,issues[0]);
     const g=L.graph(d), f=d.flow, a=L.analyze(d,options.payloadFloor);
-    const base=options.rate??a.base;
+    const fixed=g.roots.some(n=>n.clock);
+    const load=g.roots.reduce((total,n)=>total+(n.clock?0:n.p.rps),0);
+    const base=fixed?a.base:options.rate??a.base;
     // A case capacity probe scales only foreground origins. Sampling,
     // reconciliation and evaluation timers keep their physical cadence.
-    const scale=options.loadScale??1;
+    const scale=options.loadScale??(fixed&&options.rate&&load?options.rate/load:1);
     assert(Number.isFinite(scale)&&scale>0,'无效的入口放大倍数。');
-    const arrivalRate=(n,i)=>L.sourceAt(n,f,i,a.base)*(n.clock?1:scale)*base/a.base;
+    const arrivalRate=(n,i)=>L.sourceAt(n,f,i,load)*(n.clock?1:scale)*base/a.base;
     const inputCount=scale===1?a.offered.reduce((v,r)=>v+r,0)*(base/a.base):
       a.offered.reduce((v,_,i)=>v+g.roots.reduce((u,n)=>u+arrivalRate(n,i),0),0);
     const tooLarge='单轮最多模拟 '+limits.arrivals.toLocaleString('en-US')+' 个入口请求，请缩短输入时长或降低速率。';
@@ -117,8 +124,17 @@
         if(ticket.accepted-ticket.begin<=(d.goals||L.goalDefaults).p95)delivery.useful++;
       }
     }
-    const at=(t,fn)=>{assert(t>=now,'事件时钟不能倒退');if(t<stop)cal.add(t,fn);};
-    const wires=new Map(d.edges.map(e=>[e.id,{e,free:0,count:0,bytes:0,wait:0,transmit:0,peak:0,interrupted:0,frames:new Set()}]));
+    const at=(t,fn,after=false)=>{assert(t>=now,'事件时钟不能倒退');if(t<stop)cal.add(t,fn,after);};
+    const channel=e=>({e,free:0,count:0,bytes:0,wait:0,transmit:0,peak:0,interrupted:0,frames:new Set()});
+    const wires=new Map(d.edges.map(e=>[e.id,channel(e)])),eventWires=new Map();
+    const events=d.triggers?.length?L.Events.runtime(d,{at,stop,time:()=>now,dispatch:ticket=>{
+      const e=ticket.edge,target=states.get(e.to);
+      if(isSource(target.n))return launch(target,ticket);
+      // A direct event is its own asynchronous call, with a real NIC frame
+      // starting at the emitter. Its failure never changes the parent's ACK.
+      if(!eventWires.has(e.id))eventWires.set(e.id,channel({...L.makeEdge(e.id,e.from,e.to),...e,delay:0,access:e.access||undefined}));
+      launch(states.get(e.from),ticket,eventWires.get(e.id));
+    }}):null;
     const states=new Map(d.nodes.map(n=>{
       const p=n.p;
       return [n.id,{n,p,kind:familyOf(n),links:g.out.get(n.id).map(e=>wires.get(e.id)),
@@ -143,6 +159,7 @@
         s.updateTime=now;
       }
     };
+    const affectedAvailability=new Set();
     const hw=L.hardware(d,a,states,{at,stop,update,time:()=>now,refresh:reconcile,
       backgroundCall:()=>{liveCalls++;return ()=>{liveCalls--;lastCall=now;};},
       light:!!options.rate||!!options.light,pump:()=>{for(const s of brokers)dispatch(s);}});
@@ -169,10 +186,10 @@
       const waited=Math.max(0,Math.min(end,frame.begin)-frame.sent);
       w.wait+=waited;w.peak=Math.max(w.peak,waited);
     }
-    function route(s,kb,done,trace,owner,replica) {
-      if (!s.links.length) return done(true);
-      let targets=s.links;
-      if(s.p.policy==='split') {
+    function route(s,kb,done,trace,owner,replica,only) {
+      if (!only&&!s.links.length) return done(true);
+      let targets=only?[only]:s.links;
+      if(!only&&s.p.policy==='split') {
         // Distribute competing consumers' work among online subscribers.
         // Ordinary weighted routers retain their configured weights.
         const health=s.t.balance&&s.t.balance!=='weighted';
@@ -277,6 +294,7 @@
           }
           s.inflight--;s.depth--;msg.release();
           if(success) {s.acked++;second.acked++;} else s.exhausted++;
+          events?.signal(s.n.id,success?'delivered':'exhausted',msg.trace);
           if (!s.depth) s.lastClear=now;
           msg.done(success);
           dispatch(s);
@@ -328,7 +346,8 @@
           if(item.span){item.span.release=now;item.span.action='汇总 '+kept.length+' 条';}
         }
         const trace=kept.find(([item])=>item.trace?.spans)?.[0].trace;
-        const group=observer?observer.batch(trace,kept):contract?{...trace,ticket:kept.map(([item])=>item.trace?.ticket)}:trace;
+        const group=observer?observer.batch(trace,kept):contract?{...trace,ticket:kept.map(([item])=>item.trace?.ticket)}:events?{...trace}:trace;
+        if(events)L.Events.batch(group,kept);
         route(s,size,success=>{for(const [,settle] of kept)settle(success);},group,null,job.replica);
       });
     }
@@ -341,12 +360,14 @@
         s.ready.push({kb:job.kb,done:p.early?trackDelivery(job.span,job.trace?.ticket,job.trace):done,attempt:0,trace:job.trace,span:job.span,
           release:retained.release,replica:job.replica});
         s.depth++;s.published++;second.published++;
+        events?.signal(n.id,'published',job.trace);
         s.peakBuffer=Math.max(s.peakBuffer,s.depth);
         if(p.early)done(true);
         return dispatch(s);
       }
       if (s.kind==='cache') {
         const hit=s.mix()*100<L.hitRate(n,s.t,job.kb);
+        events?.signal(n.id,hit?'hit':'miss',job.trace);
         if(job.span)job.span.action=hit?'缓存命中':'未命中';
         if(hit){if(n.role)observer?.record(job.trace,'@'+n.role,now);s.hits++;recordOutput(job.trace?.ticket,contract?.cached);return done(true);}
       }
@@ -404,7 +425,7 @@
         work+=L.extraWork(n,{...s.t,command});
       }else if(n.extraLoad?.read&&job.access==='read'){
         const read=n.extraLoad.read;
-        work+=(read[job.from]??read.default)+n.extraLoad.cpu;
+        work+=(job.readMs??read[job.from]??read.default)+n.extraLoad.cpu;
         job.op='read';
       }else{
         if(n.type==='prometheus')job.op=job.access||'write';
@@ -485,9 +506,10 @@
       hw.unbuffer(job);
       if(replica<0)return fail(s,'down',job.done,job.span);
       job.replica=replica;s.instances[replica].used++;s.active.add(job);
-      // A payment attempt is visible at the external boundary, even when
-      // the subsequent commit fails and a queue redelivers the command.
-      if(contract?.singleCharge&&s.p.job==='payment')recordOutput(job.trace?.ticket,'_payment');
+      // A contract may observe the start of an externally visible call
+      // even if a later commit fails and the command is redelivered.
+      const attempt=contract?.attempts?.[s.n.id];
+      if(attempt)recordOutput(job.trace?.ticket,attempt);
       if(job.span){job.span.start=now;job.span.replica=replica+1;}
       s.started++;s.waitTime+=now-job.arrival;
       serviceTime(s,job);
@@ -504,6 +526,11 @@
         s.served++;s.serviceTime+=now-begin;
         if(s.p.error&&s.errors()*100<s.p.error)return abort(s,job,'error');
         recordOutput(job.trace?.ticket,s.n.id);
+        if(events){
+          events.signal(s.n.id,'processed',job.trace);
+          if(s.kind==='db'||s.kind==='store'||['prometheus','zset'].includes(s.n.type))
+            events.signal(s.n.id,job.op==='get'?'read':job.op==='put'?'write':job.op,job.trace);
+        }
         if(observer&&s.n.role){
           observer.record(job.trace,s.n.role,now,job.kb);
           if(s.kind==='db'||s.kind==='store'||['prometheus','zset'].includes(s.n.type))
@@ -535,6 +562,18 @@
     function receive(s,kb,done,trace,span,preferred,wire,sentAt) {
       assert(++visits<=limits.visits,'处理次数达到浏览器保护上限，请减少输入。');
       countIn(s);
+      if(events){
+        const finish=done,arrival=now;
+        events.signal(s.n.id,'arrive',trace);
+        events.signal(s.n.id,'size',trace,kb);
+        events.signal(s.n.id,'queue',trace,s.waiting.size+s.depth+s.windows.size);
+        const capacity=s.lanes*s.online;
+        if(capacity)events.signal(s.n.id,'occupancy',trace,100*s.active.size/capacity);
+        done=success=>{
+          events.signal(s.n.id,success?'success':'failure',trace,now-arrival);
+          finish(success);
+        };
+      }
       if(!canReceive(s))return fail(s,'down',done,span);
       const why=hw.traffic(s,kb)||hw.onDemand(s);
       if(why==='payload')wire.rejectedKB=Math.max(wire.rejectedKB||0,kb);
@@ -551,7 +590,7 @@
         s.accepted++;
       }
       const job={kb,done,arrival:now,cancelled:false,trace,span,preferred,sentAt,access:wire?.e.access,
-        from:wire?states.get(wire.e.from)?.n.role:null};
+        from:wire?.e.from,readMs:wire?.e.readMs};
       if(s.active.size<s.online*s.lanes)start(s,job);
       else if(s.waiting.size>=s.p.queue&&!(s.cfg.type==='lambda'&&s.waiting.size<s.desired-s.online))return fail(s,'full',done,span);
       else{
@@ -561,9 +600,22 @@
       }
       if(s.cfg.type==='run'&&(job.queued||s.active.has(job)))setDeadline(s,job);
     }
-    // Reconcile exactly the replicas affected by an outage. Independent
-    // instance and host outages can overlap and may recover in either order.
+    // A host failure can coincide with an instance recovery. Observe the
+    // resulting availability once all mutations at this timestamp have run.
+    function flushAvailability() {
+      for(const s of affectedAvailability){
+        const up=canReceive(s);
+        if(s.receiving!=null&&s.receiving!==up){
+          const status={};L.Events.tag(status,'',now,null,events.gates);
+          events.signal(s.n.id,up?'restored':'unavailable',status);
+        }
+        s.receiving=up;
+      }
+      affectedAvailability.clear();
+    }
+    // Jobs on failed replicas must still be aborted immediately.
     function reconcile(s,reason) {
+      if(events&&!isSource(s.n))affectedAvailability.add(s);
       if(reason){
         const cause=reason==='host'?'host':reason==='oom'?'oom':'crash';
         for(const job of [...s.active])if(!s.instances[job.replica].up)abort(s,job,cause,false);
@@ -601,66 +653,71 @@
         hw.refresh([s],null);
       });
     }
+    if(events)for(const s of states.values())if(!isSource(s.n))s.receiving=canReceive(s);
     hw.start();
-    function launch(s) {
+    function launch(s,ticket=null,direct=null) {
       const begin=now;
       assert(++sent<=limits.arrivals,tooLarge);
-      countIn(s);s.served++;second.sent++;
+      if(!direct){countIn(s);s.served++;}
+      second.sent++;
       openPeak=Math.max(openPeak,sent-ok-failed);
       let trace;
-      if(second.sent<=sampleLimit) {
+      const size=ticket?.edge.kb||(direct?s.p.kb||1:L.inputKB(s.n,s.t));
+      if(second.sent<=sampleLimit&&now<f.seconds*1000) {
         trace={id:sent,source:s.n.id,begin,spans:[],end:stop,result:null};
+        if(ticket)trace.trigger=ticket.edge.id;
         samples[Math.floor(now/1000)].push(trace);
       }
       if(delivery)(trace??={}).ticket={begin,outputs:{}};
-      if(observer)observer.launch(trace??={},s.n,begin);
-      const lead=L.inputDelay(s.n,s.t);
-      const send=()=>route(s,L.inputKB(s.n,s.t),success=>{
+      if(events){
+        L.Events.tag(trace??={},direct?ticket.edge.id:s.n.id,begin,ticket,events.gates);
+        if(!direct){events.signal(s.n.id,'arrive',trace);events.signal(s.n.id,'size',trace,size);}
+      }
+      if(observer&&!direct)observer.launch(trace??={},s.n,begin);
+      const lead=direct?0:L.inputDelay(s.n,s.t);
+      const send=()=>route(s,size,success=>{
         if(trace){trace.end=now;trace.result=success;}
-        if(observer)observer.accept(trace,success,now);
+        if(observer&&!direct)observer.accept(trace,success,now);
+        if(events&&!direct)events.signal(s.n.id,success?'success':'failure',trace,now-begin);
+        if(ticket)events.complete(ticket,success);
         if(success&&trace?.ticket){trace.ticket.accepted=now;reconcileReceipt(trace.ticket);}
         lastSeen=now;
         if(success) {
           ok++;second.ok++;latencies.push(now-begin);current.push(now-begin);
         } else {failed++;second.failed++;}
-      },trace);
+      },trace,null,undefined,direct);
       if(lead)at(now+lead,send);else send();
     }
-    // A rule transition can start a new, independently accounted workflow.
-    observer?.listen((role,when,count=1)=>{
-      const origin=g.roots.find(n=>n.role===role&&observer.triggered(n));
-      if(!origin||when>=f.seconds*1000)return;
-      assert(Number.isInteger(count)&&count>=1&&count<=10000,'派生事件的单批数量超限');
-      at(when,()=>{for(let j=0;j<count;j++)launch(states.get(origin.id));});
-    });
     // Arrival streams are independent of all service-time and routing draws.
     // Round each global trace bucket once. Give spare arrivals to the sources
     // with the largest cumulative deficit so tiny rates do not vanish.
     let carry=0;
     const deficit=g.roots.map(()=>0);
-    const clocks=(scale!==1||g.roots.some(n=>n.clock))&&f.mode!=='trace';
-    const quotas=a.offered.map((value,i)=>{
-      if(clocks)return g.roots.map((n,j)=>{
-        const exact=arrivalRate(n,i)+deficit[j];
-        const count=Math.floor(exact+1e-9);
-        deficit[j]=exact-count;
-        return count;
-      });
-      const exact=value*base/a.base+carry;
+    const clocks=g.roots.some(n=>n.clock)||scale!==1&&f.mode!=='trace';
+    const weighted=g.roots.map((n,i)=>i).filter(i=>!g.roots[i].clock);
+    const quotas=a.offered.map((_,i)=>{
+      // Keep external buckets exact even in the presence of timers or
+      // inactive event receivers. Each periodic clock has its own carry.
+      const exact=(load?L.rateAt(f,i,load)*scale*base/a.base:0)+carry;
       const count=Math.floor(exact+1e-9);
       carry=exact-count;
       let spare=count;
-      const assigned=g.roots.map((n,i)=>{
-        const share=count*L.sourceRate(n)/a.base,whole=Math.floor(share);
-        deficit[i]+=share-whole;spare-=whole;
+      const assigned=g.roots.map((n,j)=>{
+        if(n.clock){
+          const quota=arrivalRate(n,i)+deficit[j],whole=Math.floor(quota+1e-9);
+          deficit[j]=quota-whole;
+          return whole;
+        }
+        const share=count*L.sourceRate(n)/load,whole=Math.floor(share);
+        deficit[j]+=share-whole;spare-=whole;
         return whole;
       });
-      const ranked=g.roots.map((_,i)=>i).sort((x,y)=>deficit[y]-deficit[x]);
-      for (let i=0;i<spare;i++) {assigned[ranked[i]]++;deficit[ranked[i]]--;}
+      const ranked=weighted.slice().sort((x,y)=>deficit[y]-deficit[x]);
+      for(let j=0;j<spare;j++){assigned[ranked[j]]++;deficit[ranked[j]]--;}
       return assigned;
     });
     for (const [sourceIndex,n] of g.roots.entries()) {
-      if(observer?.triggered(n))continue;
+      if(n.clock?.mode==='event')continue;
       const s=states.get(n.id),rng=random(f.seed,'arrive'+n.id);
       const share=L.sourceRate(n)/a.base;
       for (let i=0;i<f.seconds;i++) {
@@ -692,17 +749,18 @@
     let boundary=1000;
     while(cal.heap.length) {
       const event=cal.pop();
-      if(event.t>=1000*f.seconds&&sent===ok+failed&&!background.pending&&!liveCalls)break;
+      if(event.t>=1000*f.seconds&&sent===ok+failed&&!background.pending&&!liveCalls&&!events?.pending)break;
       while(boundary<=event.t) {now=boundary;snapshot();boundary+=1000;}
       now=event.t;event.fn();
+      if(affectedAvailability.size&&(cal.heap[0]?.t!==now||cal.heap[0].after))flushAvailability();
     }
     // A timed-out caller can leave an independent child executing. Keep
     // observing its machine and the child, without counting a second reply.
     const open=sent-ok-failed;
     const observedMs=Math.max(f.seconds*1000,(open||background.pending||liveCalls)?stop:lastSeen,
-      background.last,lastCall);
+      background.last,lastCall,events?.last||0);
     while(boundary<=f.seconds*1000||(boundary<=stop&&(open||background.pending||liveCalls||
-      Math.max(lastSeen,background.last,lastCall)>=boundary-1000))) {
+      Math.max(lastSeen,background.last,lastCall,events?.last||0)>=boundary-1000))) {
       now=boundary;snapshot();boundary+=1000;
     }
     const nodes={};
@@ -739,9 +797,13 @@
       loss:sent?(failed+open)*100/sent:0,failRate:sent?failed*100/sent:0,
       p50:quantile(latencies,.5),p95:quantile(latencies,.95),p99:quantile(latencies,.99),
       lastSeen,drainMs:open?null:Math.max(0,lastSeen-1000*f.seconds),timeline,nodes,links};
+    if(events){
+      Object.assign(result,events.report());
+      for(const [id,w] of eventWires)result.events[id].network={bytes:w.bytes,interrupted:w.interrupted,transmit:w.transmit};
+    }
     if(observer){
       result.inputSeconds=f.seconds;
-      result.lanes=observer.report();result.journal=observer.journal;
+      result.lanes=observer.report();result.journal=L.Arch.eventJournal(d,result);
       result.review=L.Arch.review(d,result,a,options.round||'live');
     }
     return result;
@@ -756,30 +818,33 @@
     }
     const issues=L.preflight(d);assert(!issues.length,issues[0]);
     d.goals={...(d.goals||L.goalDefaults),p95:budget};
-    d.flow={...d.flow,mode:'steady',seconds:period,drain:Math.min(300,Math.max(5,Math.ceil(budget/1000)+1))};
+    d.flow={...d.flow,mode:'steady',seconds:period,drain:Math.min(300,Math.max(d.triggers?.length?d.flow.drain:5,5,Math.ceil(budget/1000)+1))};
+    for(const e of d.triggers||[])if(e.enabled&&(e.mode==='window'||L.Events.windowed(e.metric)))
+      d.flow.drain=Math.min(300,Math.max(d.flow.drain,Math.ceil(e.windowMs/1000)+1));
     for (const n of d.nodes) if(!isSource(n)) n.p.fault='off';
     for (const h of d.hosts||[]) h.down=0;
     if(d.arch)return L.Arch.capacity(d,settings,report);
-    const a=L.analyze(d);
+    const a=L.analyze(d),load=d.nodes.filter(n=>isSource(n)&&!n.clock).reduce((v,n)=>v+n.p.rps,0);
+    assert(load>0,'没有可放大的入口。请将至少一个输入改为跟随整体流量曲线。');
     const perRoot=[...a.links.values()].reduce((total,e)=>total+e.ratio,0);
     const maxRate=Math.max(1,Math.floor(Math.min(500000,1250000/Math.max(1,perRoot))/period));
-    let high=Math.max(1,Math.min(maxRate,Math.ceil(a.bottleneck.cap*1.25))),low=0;
+    let high=Math.max(1,Math.min(maxRate,Math.ceil((a.bottleneck?.cap??load)*1.25))),low=0;
     const records=[],startSeed=d.flow.seed;
     const seeds=Array.from({length:repeats},(_,i)=>1+(startSeed-1+i)%L.ranges.seed[1]);
     function probe(rate) {
-      const over=rate>a.bottleneck.cap+1e-9;
+      const over=load===a.base&&rate>(a.bottleneck?.cap??Infinity)+1e-9;
       const runs=seeds.map(seed=>{
         d.flow.seed=seed;
-        const {sent,ok,failed,open,p95,timely,throughput,loss:bad,timeline,background}=simulate(d,{rate});
+        const {sent,ok,failed,open,p95,timely,throughput,loss:bad,timeline,background,truncated=0,unclosed=0}=simulate(d,{rate});
         const onTime=sent?timely*100/sent:0;
         return {seed,sent,failed,open,endOpen:timeline[period-1].open,p95,throughput,loss:bad,onTime,
-          backgroundLoss:background.loss,pass:!over&&ok>0&&p95<=budget&&bad<=loss&&background.loss<=loss&&onTime>=slo};
+          truncated,unclosed,backgroundLoss:background.loss,pass:!truncated&&!unclosed&&!over&&ok>0&&p95<=budget&&bad<=loss&&background.loss<=loss&&onTime>=slo};
       });
       const sum=k=>runs.reduce((s,r)=>s+r[k],0),max=k=>Math.max(...runs.map(r=>r[k]));
       const pass=runs.every(r=>r.pass);
       const row={rate,sent:sum('sent'),failed:sum('failed'),open:sum('open'),endOpen:max('endOpen'),
         p95:runs.some(r=>r.p95==null)?null:max('p95'),throughput:sum('throughput')/repeats,
-        loss:max('loss'),onTime:Math.min(...runs.map(r=>r.onTime)),backgroundLoss:max('backgroundLoss'),over,pass,runs};
+        loss:max('loss'),onTime:Math.min(...runs.map(r=>r.onTime)),truncated:max('truncated'),unclosed:max('unclosed'),backgroundLoss:max('backgroundLoss'),over,pass,runs};
       records.push(row);report(row);
       return pass;
     }

@@ -290,6 +290,8 @@
       }
     }
     for(const e of d.edges)totals.links+=time*e.mbps/10000+r.links[e.id].bytes/1073741824;
+    for(const e of d.triggers||[])if(e.enabled&&!L.isSource(d.nodes.find(n=>n.id===e.to)))
+      totals.links+=time*e.mbps/10000+(r.events?.[e.id]?.network?.bytes||0)/1073741824;
     const total=Object.values(totals).reduce((a,b)=>a+b,0);
     return {totals,hosts,cores,ram,total,top:owners.sort((a,b)=>b.value-a.value)[0]};
   }
@@ -300,7 +302,8 @@
     if(q.id==='image'||q.id==='vod')expected.original=1;
     if(q.id==='chat')expected.history=1;
     if(q.id==='charge')expected._payment=1;
-    const receipts={expected,cached:q.id==='product'?'goods':'end',singleCharge:q.id==='charge'};
+    const attempts=q.id==='charge'?Object.fromEntries(d.nodes.filter(app('payment')).map(n=>[n.id,'_payment'])):undefined;
+    const receipts={expected,cached:q.id==='product'?'goods':'end',attempts};
     const r=L.simulate(d,{trace:false,light:true,deliveryMs:q.delivery,receipts,quotaArrivals:true,payloadFloor});
     const pct=n=>r.sent?100*n/r.sent:0,delivery=r.delivery;
     const success=pct(r.ok),onTime=pct(r.timely),complete=r.receipts.complete;

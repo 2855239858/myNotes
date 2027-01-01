@@ -72,6 +72,9 @@ function action(key) {
     case 'clear-filter':$('#filter').value='';drawPalette();break;
     case 'first':addComponent('http');break;
     case 'help':showHelp();break;
+    case 'assembly':showAssembly();break;
+    case 'event-source':addEventSource();break;
+    case 'event-link':hidePanels();if(flowFocus)focusFlow('');setMode('event',n?.id||null);break;
     case 'link':hidePanels();setMode('connect',selected);break;
     case 'cancel-wire':setMode('select');break;
     case 'duplicate':if(n)addComponent(n.type,null,n);break;
@@ -133,12 +136,13 @@ function shortcuts(e) {
   if(k==='delete'||k==='backspace'){e.preventDefault();removeSelected();}
   if(k==='f')fitView();
   if(k==='c')setMode('connect');
+  if(k==='e'){if(flowFocus)focusFlow('');setMode('event');}
   if(k==='v')setMode('select');
   if(k==='h')setMode('hand');
   if(k===' '&&!e.target.closest('button,summary,a')){e.preventDefault();spaceHeld=true;}
 }
 function initApp() {
-  syncIcons();initHints();initArchitecture();initPalette();initFields();initCanvas();initMonitor();
+  syncIcons();initHints();initArchitecture();initEvents();initPalette();initFields();initCanvas();initMonitor();
   document.addEventListener('click',e=>{
     const button=e.target.closest('button');if(!button||button.disabled)return;
     const {action:key,example,tab:pane,pick,flowMode}=button.dataset;

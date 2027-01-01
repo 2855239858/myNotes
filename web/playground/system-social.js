@@ -34,6 +34,7 @@
     if(plus){
       app('ack','合并回执',.55,'dedup');db('state','设备游标',100);
       flow('receipt','设备确认',rate*targets,150,'ack state',{type:'event',need:'ack state_write'});
+      b.trigger('push','receipt',{origin:'src',label:'设备收到新消息',delayMs:20});
     }
     b.scale='每条新消息 → '+targets+' 个在线设备';
     b.load('reconnect',cursor==='gap'?.2:.65,cursor==='gap'?48:4);
@@ -94,6 +95,8 @@
       wire('dispatch','mail',{label:'邮件副本'});
       db('receipt','回执与死信',100);app('settle','状态归并',.8,'dedup');
       flow('status','渠道回执',rate*2,140,'settle receipt',{type:'event',need:'settle receipt_write'});
+      b.trigger('push','status',{origin:'src',label:'推送回执',delayMs:15});
+      b.trigger('mail','status',{origin:'src',label:'邮件回执',delayMs:40});
     }
     b.hazard={key:'push',kind:pro?'one':'slow',factor:4};anchor('push');
     b.load('dispatch',retry==='lookup'?1.2:.45,preferences==='send'?4:0);

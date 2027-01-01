@@ -18,6 +18,10 @@ function studySample(key,d){
 }
 let exercise=Number.isInteger(caseId)&&caseId>=1&&caseId<=studyCases.length?L.activity(caseId):null;
 if (exercise) exercise.design.name=studyCases[caseId-1].title;
+else if(L.own(Arch.lessons,deepParams.get('build'))){
+  const study=deepParams.get('build');
+  exercise={study,design:Arch.blankFor(study,linkedTier||2,deepParams.get('plan')==='b'?'b':'a')};
+}
 else exercise=studySample(query)||L.noteExercise(new URLSearchParams(location.search).get('experiment'));
 const historyLimit=60, undo=[],redo=[];
 let preview=!!exercise||L.own(L.examples,query),storageError=false;
@@ -39,7 +43,8 @@ const stage=$('#viewport'), studio=$('#main'), sheet=$('#sheet');
 const narrow=matchMedia('(max-width: 1050px)'),phone=matchMedia('(max-width: 660px)');
 const compact=matchMedia('(max-width: 900px)'), landscape=matchMedia('(max-height: 560px)');
 const getNode=id=>design.nodes.find(n=>n.id===id);
-const getEdge=id=>design.edges.find(e=>e.id===id);
+const getTrigger=id=>design.triggers?.find(e=>e.id===id);
+const getEdge=id=>design.edges.find(e=>e.id===id)||getTrigger(id);
 const outEdges=id=>design.edges.filter(e=>e.from===id);
 const unique=prefix=>{let i=1;while(getNode(prefix+i)||getEdge(prefix+i))i++;return prefix+i;};
 function toast(message,warning=false) {
@@ -144,6 +149,8 @@ function removeSelected() {
   edit(d=>{
     d.nodes=d.nodes.filter(n=>n.id!==selected);
     d.edges=d.edges.filter(e=>e.id!==selected&&e.from!==selected&&e.to!==selected);
+    if(d.triggers)d.triggers=d.triggers.filter(e=>![e.id,e.from,e.to,e.watch,e.origin,e.watchOrigin].includes(selected));
+    for(const e of d.triggers||[])if(e.windowNode===selected){e.windowNode='';e.windowCpu=0;}
   },{selection:null,pane:'node'});
   hidePanels();toast((edge?'连线':'组件及相关连线')+'已删除，可撤销');
 }

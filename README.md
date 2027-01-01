@@ -71,6 +71,8 @@
 
 [面试题库](https://notes.yunchuan.dev/system-design-lab.html?interview=library)的 31 题各有入门、进阶、挑战三档。每档有两张可试改的参考图，作答、估算和复盘分别保存在当前浏览器。[原单链路题库](https://notes.yunchuan.dev/system-design-lab.html?interview=library&tier=0)仍能读取旧进度。自由画布和示例图各自独立。
 
+也可以[从空白画布搭建监控系统](https://notes.yunchuan.dev/system-design-lab.html?build=metrics&tier=1&plan=a)。按 E 再点触发方和接收方，点击紫色虚线可改条件、检查派发记录、暂停或删除。用「案例组件」逐项重建，或只取一个组件保留当前画布。详见[事件触发与从零搭建](https://notes.yunchuan.dev/system-design-research.html#event-method)。
+
 第一次可以从[监控告警的进阶示例](https://notes.yunchuan.dev/system-design-lab.html?example=study-metrics&tier=2)开始。用「聚焦业务流」分开追踪采集、查询、评估、通知与归档。在「设计取舍」选择一个问题，预测结果，再比较两次模拟。展开目标样本，检查入口确认后还要等多久才能读到写入结果。点「A / B」比较不同部署在三轮测试中的首次通知、热数据和资源开销。
 
 [独立练习](https://notes.yunchuan.dev/system-design-lab.html?interview=hotel&tier=3)先问需求、估算流量，再从交付端点或未连线的组件开始。评审会复测常态、高峰和故障，分别核对按时交付、先后关系、业务反例、故障恢复与资源效率。两种参考方案用于比较。评分规则、成本单位、模拟边界和可重复实验见[架构评审方法](https://notes.yunchuan.dev/system-design-research.html#architecture-model)。
@@ -120,13 +122,14 @@ python3 -B tests/hints_browser.py
 python3 -B tests/interview_browser.py
 python3 -B tests/study_browser.py
 python3 -B tests/architecture_browser.py
+python3 -B tests/events_browser.py
 python3 -B tests/examples.py
 ~~~
 
 实验室模型测试使用 Node.js 20+，无需安装 npm 包。可分别运行 Node.js 和 SQLite 实测脚本。它们只在内存中处理合成数据，结果写到标准输出。组件、校准与验证方法见[实验室维护记录](editorial/system-design-lab.md)。
 
 ~~~sh
-node --test tests/playground.test.cjs tests/deployment.test.cjs tests/diagnostics.test.cjs tests/interview.test.cjs tests/study.test.cjs tests/architecture.test.cjs
+node --test tests/playground.test.cjs tests/deployment.test.cjs tests/diagnostics.test.cjs tests/interview.test.cjs tests/study.test.cjs tests/architecture.test.cjs tests/events.test.cjs
 node tests/measure_service.cjs
 python3 -B tests/measure_sqlite.py
 ~~~

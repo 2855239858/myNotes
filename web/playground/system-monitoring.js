@@ -75,9 +75,8 @@
     b.roles.tick.bind=n=>{n.clock={mode:'pulse',every:evalSec,offset:0};};
     app('rule','规则评估',1,'alarm',{},'读取最新状态。连续超过 for 才触发下方的通知流。');
     wire('rule','tsdb',{access:'read',kb:.125,label:'最新窗口'});
-    flow('alarm','触发告警',1,2000,'router channel',{type:'event',clock:'pulse',every:60,triggered:true,once:['channel'],
+    flow('alarm','触发告警',1,2000,'router channel',{type:'event',once:['channel'],
       note:'只有规则进入 firing 状态并等完分组窗口，才开始一次或多次真实的通知调用。'});
-    b.signals=[['rule','alarm','触发并等待分组']];
     app('router','告警路由',.6,'custom',{},'按本题的服务或故障域分组，过滤被抑制或静默的目标。');
     app('channel','值班渠道',9,'notify',{lanes:4},'渠道确认表示通知交付。值班人员是否阅读需要人工验证。');
     anchor('channel');
@@ -100,19 +99,9 @@
     const incident=4000,limit=pick(45,38,30),affected=pick(4,80,500);
     // A target sampled just before the incident is observed one period
     // later. The latest completed ingest and evaluation are both required.
-    b.react=({key,begin,now,emit,journal:j})=>{
-      if(key==='src'&&begin>=incident+every*1000)j.sample??=now;
-      if(key==='tick'&&j.sample!=null&&begin>=j.sample){
-        j.pending??=now;j.firstEvaluation??=begin;
-        if(j.fire==null&&begin>=j.firstEvaluation+hold*1000){
-          j.fire=now;
-          const pages={service:1,zone:2,raw:affected,mute:0}[group];
-          j.requested=pages;
-          if(pages)emit('alarm',now+wait*1000,pages);
-        }
-      }
-      if(key==='alarm')j.received??=now;
-    };
+    b.trigger('rule','alarm',{label:'规则持续命中',origin:'tick',mode:'once',watch:'tsdb',watchMetric:'write',
+      watchOrigin:'src',afterMs:incident+every*1000,holdMs:hold*1000,delayMs:wait*1000,cancel:true,
+      copies:{service:1,zone:2,raw:affected,mute:0}[group]},['afterMs','holdMs','delayMs','copies'],{minHoldMs:4000});
     b.expect('故障到渠道确认','≤ '+limit+' 秒');
     b.expect('抖动与通知风暴','1–2 条，规则条件持续命中至少 4 秒');
     b.expect('样本完整与新鲜','周期 ≤ '+pick(15,15,10)+' 秒，覆盖本区全部序列，写入达到该轮按时目标');
@@ -120,7 +109,7 @@
     if(b.plus)b.expect('历史数据可查','至少 7 天热数据，先读热块再归档');
     if(b.pro)b.expect('监控本身失联','监控主机失效后仍有独立观测');
     test(({check,fact,event,result,lanes,laneRows,active,independent,node,tune,f,order})=>{
-      const j=result.journal;
+      const j=result.journal,actualHold=(j.hold??hold*1000)/1000,actualWait=(j.delay??wait*1000)/1000;
       const latency=j.received==null?null:(j.received-incident)/1000;
       const pages=lanes.alarm.counts.channel||0;
       const actual=lanes.src.delivered*samples*cells/Math.max(1,result.inputSeconds);
@@ -138,12 +127,12 @@
       const at=t=>t==null?'未发生':f(t/1000,3)+' s';
       event('4 s','故障开始','同一服务的 '+affected+' 个目标出现异常');
       event(at(j.sample),'发现异常样本','计入最不利的一次采集相位');
-      event(at(j.pending),'首次命中规则','进入 pending，等待持续 '+hold+' 秒');
-      event(at(j.fire),'规则触发','进入 firing，等待分组 '+wait+' 秒');
+      event(at(j.pending),'首次命中规则','进入 pending，等待持续 '+actualHold+' 秒');
+      event(at(j.fire),'规则触发','进入 firing，等待分组 '+actualWait+' 秒');
       event(at(j.received),'渠道确认',pages+' 条通知送达');
       check('故障到渠道确认',latency!=null&&latency<=limit,latency==null?'未收到':f(latency,3)+' 秒',
         '分开查看采样间隔、规则等待和通知排队。缩短评估间隔会增加时序库读量。','src tick rule channel');
-      check('抖动与通知风暴',pages>=1&&pages<=2&&hold>=4,pages+' 条 · for '+hold+' 秒',
+      check('抖动与通知风暴',pages>=1&&pages<=2&&actualHold>=4,pages+' 条 · for '+actualHold+' 秒',
         '先按服务或故障域分组，再保留足够的持续窗口。全局静默会漏掉根因。','rule router channel');
       const written=laneRows.find(l=>l.key==='src');
       check('样本完整与新鲜',every<=pick(15,15,10)&&tune('tsdb').series===series&&written.pass,

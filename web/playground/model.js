@@ -129,9 +129,10 @@
     f.mode==='ramp'?1+(f.factor-1)*s/Math.max(1,f.seconds-1):
     f.mode==='wave'?1+(f.factor-1)*(1-Math.cos(2*Math.PI*s/f.length))/2:1;
   function rateAt(f,s,base) { return f.mode==='trace'?f.trace[s]||0:base*atSecond(f,s); }
-  const sourceRate=n=>n.p.rps/(n.clock?.every||1);
+  const sourceRate=n=>n.clock?.mode==='event'?0:n.p.rps/(n.clock?.every||1);
   function sourceAt(n,f,i,base){
-    if(f.mode==='trace')return rateAt(f,i,base)*sourceRate(n)/base;
+    if(n.clock?.mode==='event')return 0;
+    if(f.mode==='trace'&&!n.clock)return base?rateAt(f,i,base)*sourceRate(n)/base:0;
     if(!n.clock)return rateAt(f,i,n.p.rps);
     const {mode,every,offset}=n.clock;
     if(mode==='pulse')return i%every===offset?n.p.rps:0;
@@ -139,8 +140,9 @@
   }
   function arrivals(d,roots,base) {
     const clocks=roots.some(n=>n.clock);
+    const weights=clocks?roots.reduce((v,n)=>v+(n.clock?0:n.p.rps),0):base;
     return Array.from({length:d.flow.seconds},(_,i)=>clocks?
-      roots.reduce((a,n)=>a+sourceAt(n,d.flow,i,base),0):rateAt(d.flow,i,base));
+      roots.reduce((a,n)=>a+sourceAt(n,d.flow,i,weights),0):rateAt(d.flow,i,base));
   }
 
   // Numeric constraints also drive the editor, so imported projects obey the same bounds.
@@ -183,14 +185,14 @@
     }
     return out;
   }
-  function graph(d) {
+  function graph(d,layout=false) {
     const map=new Map(d.nodes.map(n=>[n.id,n]));
     const incoming=new Map(),out=new Map();
     for(const n of d.nodes) { incoming.set(n.id,0);out.set(n.id,[]); }
     const pairs=new Set();
     for(const e of d.edges) {
       assert(map.has(e.from)&&map.has(e.to),'连线指向不存在的组件');
-      assert(!isSource(map.get(e.to)),'流量源只能输出，不能作为下游');
+      assert(layout||!isSource(map.get(e.to)),'流量源只能输出，不能作为下游');
       assert(e.from!==e.to,'不能把组件连接到自己');
       assert(!pairs.has(e.from+'>'+e.to),'两者已经连接，可在连线上修改调用次数');
       pairs.add(e.from+'>'+e.to);
@@ -204,7 +206,7 @@
       incoming.set(e.to,left);
       if (!left) order.push(map.get(e.to));
     }
-    assert(order.length===d.nodes.length,'这条连线会形成环。请用消息队列的有限重试处理失败。');
+    assert(order.length===d.nodes.length,'普通连线会形成环。异步反馈可用「事件」并限制派发次数，消费失败也可用队列的有限重试。');
     return {map,out,order,roots};
   }
   function validate(d) {
@@ -234,6 +236,7 @@
     graph(clean);
     globalThis.DesignLab.verifyExtra(d,clean);
     globalThis.DesignLab.Arch?.extend(d,clean);
+    globalThis.DesignLab.Events?.extend(d,clean,checkId);
     return clean;
   }
   function preflight(d,report) {
@@ -244,10 +247,17 @@
       report?.({code,message,nodes:nodes.map(n=>n.id),edges:edges.map(e=>e.id)});
     };
     if (!roots.length) add('source','请先添加 HTTP 请求、业务事件或传感器作为流量源。',[]);
+    if(roots.length&&!roots.some(n=>sourceRate(n)>0))add('source','全部输入都在等待事件。请将一个输入切换为负载或独立时钟。',roots);
     const seen=new Set(roots.map(n=>n.id));
+    // Event-only targets need not be on a synchronous path. A disabled
+    // edge is still a valid physical connection for a failure experiment.
+    for(const id of seen){
+      for(const e of out.get(id))seen.add(e.to);
+      for(const e of d.triggers||[])if(e.from===id)seen.add(e.to);
+    }
     for (const n of order) {
       const links=out.get(n.id);
-      if (!links.length&&(isSource(n)||isBroker(n))) add('output',n.name+' 还没有连接下游'+(isBroker(n)?'消费者':'组件')+'。',[n]);
+      if (!links.length&&(isSource(n)&&!d.triggers?.some(e=>e.from===n.id)||isBroker(n))) add('output',n.name+' 还没有连接下游'+(isBroker(n)?'消费者':'组件')+'。',[n]);
       if (links.length&&n.p.policy==='split'&&!links.some(e=>e.weight>0)) add('weight',n.name+' 至少需要一条权重大于 0 的连线。',[n],links);
       if (seen.has(n.id)) for (const e of links) seen.add(e.to);
     }
@@ -370,7 +380,7 @@
     for (const n of order) {
       const s=stat.get(n.id), edges=out.get(n.id);
       const t=L.tune(n);
-      if (isSource(n)) {s.ratio=sourceRate(n)/base;s.kb=L.inputKB(n,t);}
+      if (isSource(n)) {s.ratio=base?sourceRate(n)/base:0;s.kb=L.inputKB(n,t);}
       else s.kb=s.ratio?s.kb/s.ratio:0;
       Object.assign(s,visitCost(n,s,t));
       delete s.visits;
@@ -396,7 +406,7 @@
         }
         const target=stat.get(e.to);
         target.ratio+=ratio;target.kb+=kb*ratio;
-        (target.visits??=[]).push({ratio,kb,access:e.access,from:n.role});
+        (target.visits??=[]).push({ratio,kb,access:e.access,from:n.id});
         const wire=transfer(kb,e.mbps);
         links.set(e.id,{ratio,kb,wire,share});
         if (ratio&&wire) bounds.push({id:e.id,name:n.name+' → '+map.get(e.to).name,kind:'链路带宽',

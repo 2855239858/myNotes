@@ -150,7 +150,7 @@
       flow('refresh','规则更新',1,500,'rules seen',{type:'event',clock:'pulse',every:3,need:'rules seen_write'});
       app('rules','来源许可检查',3,'auth');wire('rules','seen',{access:'write'});
     }
-    b.signals=[['parse','links','下一轮，去环后入队']];
+    b.trigger('parse','links',{origin:'src',metric:'processed',copies:2,label:'发现候选地址'});
     b.load('schedule',gap/10000,16);b.load('parse',key==='both'?2:.2,key==='both'?48:0);
     b.hazard={key:'fetch',kind:pro?'one':'slow'};anchor('pages','seen');
     b.expect('许可与公平性','C 不可达时暂停，B 不等待 A，A 相邻两次间隔 500–2,000 ms');

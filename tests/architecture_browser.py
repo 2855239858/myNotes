@@ -255,6 +255,14 @@ def test_wiring(b, base):
         p.select_option('#wire-builder [name=end]', end)
         p.tap('#wire-builder button')
         assert '已连接' in p.inner_text('#wire-feedback')
+    assert not p.locator('#lines [data-trigger]').count()
+    p.tap('[data-wire-type=event]')
+    p.select_option('#wire-builder [name=start]', 'rule')
+    p.select_option('#wire-builder [name=end]', 'alarm')
+    p.tap('#wire-builder button')
+    assert '已添加事件线' in p.inner_text('#wire-feedback')
+    assert p.locator('#lines [data-trigger]').count() == 1
+    p.tap('[data-wire-type=data]')
     check_width(p)
     p.press('[data-wire-move=e15]', 'Enter')
     focused(p, '[data-wire-detail=e15]')
@@ -279,7 +287,8 @@ def test_wiring(b, base):
     assert '97 / 100' in p.inner_text('#review-result')
     p.reload()
     p.click('#close-sheet')
-    assert p.locator('#lines [data-edge]').count() == 15
+    assert p.locator('#lines [data-edge]:not([data-trigger])').count() == 15
+    assert p.locator('#lines [data-trigger]').count() == 1
     finish(p)
 
     p = page(b, SIZES[2], 'light', True)

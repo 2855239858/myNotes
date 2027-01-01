@@ -21,8 +21,16 @@ function workflowTargets(s){
       const name=s.roles[role.replace(/^@/,'').replace(/_(read|write|scan|put|get)$/,'')]?.name;
       return (role.startsWith('@')?'命中':'')+(name||role)+(verb?{read:'读',write:'写',scan:'扫描',put:'存入',get:'取回'}[verb]:'')+(qty?' × '+qty:'');
     }).join(' 或 ')).join(' · ');
+    const causes=s.triggers.filter(t=>t.to===lane.key).map(t=>{
+      const e=E.make('',t.from,t.to,t);
+      const origin=t.origin?'仅'+s.roles[t.origin].name:'';
+      const watch=t.watch?'前置'+s.roles[t.watch].name+' · '+E.metrics[e.watchMetric]+
+        (t.watchOrigin?'（仅'+s.roles[t.watchOrigin].name+'）':''):'';
+      const line=[s.roles[t.from].name,origin,watch,E.describe(e)].filter(Boolean).join(' · ');
+      return '<small class="arch-sequence">预设触发　'+esc(line)+'</small>';
+    }).join('');
     return `<div><div><b>${esc(lane.name)}</b><span>${workloadName(s,lane)}</span></div>
-      <p>${lane.api?'确认 ≤ '+lane.api+' ms，':''}交付 ≤ ${lane.ms} ms，按时 ≥ ${lane.goal}%</p><small>${esc(need)}</small>${lane.sequences.map(path=>
+      <p>${lane.api?'确认 ≤ '+lane.api+' ms，':''}交付 ≤ ${lane.ms} ms，按时 ≥ ${lane.goal}%</p><small>${esc(need)}</small>${causes}${lane.sequences.map(path=>
         '<small class="arch-sequence">先后顺序　'+esc(path.map(k=>s.roles[k.replace(/_(read|write|scan|put|get)$/,'')]?.name||k).join(' → '))+'</small>').join('')}</div>`;
   }).join('')}</div>`;
 }
@@ -88,7 +96,9 @@ function sceneBrief(s,book){
        return `<div class="ask-row"><button class="plain" data-ask="${k}" aria-controls="reply-${k}" aria-expanded="${done}">${label}<span>${icon(done?'minus':'plus')}</span></button>
          <p id="reply-${k}" ${done?'':'hidden'}>${esc(replies[i])}</p></div>`;
      }).join('')}</div>
-     <h3>本档的交付标准</h3>${workflowTargets(s)}${businessTargets(s)}${scoringMethod(s)}
+     <h3>本档的交付标准</h3>
+     ${s.triggers.length?'<p>预设触发列出参考方案的条件。分组等待可调整，验收会核对实际来源、派发数量、前置条件和交付时限。</p>':''}
+     ${workflowTargets(s)}${businessTargets(s)}${scoringMethod(s)}
      <div class="drill-foot"><button class="plain" data-drill="build">直接搭建</button>${nextStep('estimate','开始估算')}</div>`;
 }
 function scoringMethod(s){
@@ -100,7 +110,7 @@ function scoringMethod(s){
 }
 function sceneBuild(s){
   return `<h3>${s.lanes.length} 条工作流，共用一张部署图</h3>
-    <p>保留题设的输入和交付端点。${s.signals?.length?'虚线表示规则触发的事件，无需手工接线。':''}在「本题组件」添加中间步骤，也可以为通用组件指定业务职责。沿输出圆点连线，点连线可选择读取或写入。也可以在「连接表」中选择上游和下游。需要先写后发时，把上游改为串行，并检查输出列表的顺序。</p>
+    <p>保留题设的输入和交付端点。${s.triggers.length?'还需用「事件」添加虚线，连接 '+s.triggers.map(e=>s.roles[e.from].name+' → '+s.roles[e.to].name).join('、')+'。':''}在「本题组件」添加中间步骤，也可以为通用组件指定业务职责。沿输出圆点连线，点连线可选择读取或写入。也可以在「连接表」中选择上游和下游。需要先写后发时，把上游改为串行，并检查输出列表的顺序。</p>
     <div class="arch-callout"><div><b>高峰 × ${s.boost} · 输入 ${s.seconds} 秒</b><p>${esc(faultLabel(s))}故障轮各流至少 ${s.recover}% 合格。</p></div>
       <button data-arch="decide">设计取舍</button></div>
     ${workflowTargets(s)}${businessTargets(s)}
@@ -305,7 +315,7 @@ function practiceClick(x){
     control.focus({preventScroll:true});control.scrollIntoView({block:'center'});return true;
   }
   if(x.archSkeleton!=null&&!interview.template){
-    const d=Arch.designFor(interview.id,interview.tier);d.edges=[];
+    const d=Arch.designFor(interview.id,interview.tier);d.edges=[];d.triggers=[];
     if(change(d,{selection:'src',pane:'node',fit:true})){
       closeSheet();toast('预设组件已摆好。先从输入节点开始连线，可撤销。');
     }

@@ -11,8 +11,7 @@
   const each=(r,fn)=>{if(Array.isArray(r))for(const item of r)each(item,fn);else if(r)fn(r);};
   function observe(d){
     const spec=A.specOf(d),lanes=new Map();
-    const tests=new Map(),required=new Map(),journal={};
-    const triggered=new Set(spec.lanes.filter(l=>l.triggered).map(l=>l.key));
+    const tests=new Map(),required=new Map();
     // A successful producer invocation creates a private branch token.
     // Segments from different renditions can finish out of order, but a
     // sibling branch cannot claim another rendition's conversion.
@@ -24,7 +23,6 @@
       branches.set(child,{key:pairs[role],used:false});
       return child;
     }
-    let emit;
     for(const lane of spec.lanes){
       const {key,name,ms,api=ms,goal}=lane;
       const row={key,name,ms,api,goal,sent:0,accepted:0,delivered:0,good:0,missing:0,late:0,
@@ -116,8 +114,7 @@
       for(const k of Object.keys(t.ready))if(t.ready[k]<=t.ack)
         row.beforeAck[k]=(row.beforeAck[k]||0)+1;
       const elapsed=now-t.begin;
-      row.delivered++;row.lag.push(elapsed);
-      spec.react?.({key:row.key,begin:t.begin,now,emit,journal,hits:t.hits});
+      row.delivered++;row.firstDelivery??=now;row.lag.push(elapsed);
       if(elapsed<=row.ms&&t.ack-t.begin<=row.api)row.good++;
       else row.late++;
       const sec=Math.floor(now/1000);
@@ -163,8 +160,7 @@
         if(role&&lane.refusal===role)t.policy=true;
       });
     }
-    return {launch,record,dispatch,descend,accept,asyncWork,batch,report,journal,refuse,
-      triggered:n=>triggered.has(n.role),listen:fn=>{emit=fn;}};
+    return {launch,record,dispatch,descend,accept,asyncWork,batch,report,refuse};
   }
   A.observe=observe;
 })();

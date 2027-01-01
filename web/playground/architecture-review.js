@@ -81,12 +81,69 @@
     return {d,result,a,s,checks,facts,story,laneRows,nodes,node,tune,stat,paths,active,lanes,independent,order,
       check,fact,event,round,f,per};
   }
+  // A derived input has two obligations. The real producer must cause the
+  // dispatches, and the receiver must separately meet its delivery budget.
+  function verifyEvents(ctx){
+    const {d,s,result,check,node}=ctx;
+    const targetIds=new Set();
+    for(const ref of s.triggers){
+      const producer=node(ref.from),target=node(ref.to),origin=node(ref.origin);
+      const from=producer?.id,to=target?.id;
+      const edges=(d.triggers||[]).filter(e=>e.enabled&&e.to===to&&e.from===from);
+      const stats=edges.map(e=>result.events?.[e.id]).filter(Boolean);
+      const dispatched=stats.reduce((a,r)=>a+r.dispatched,0);
+      let good=edges.length>0&&stats.length===edges.length&&stats.every(r=>!r.expired&&!r.limited);
+      const metric=ref.metric||'success',rule=s.roles[ref.from].name+' → '+s.roles[ref.to].name;
+      let expected='符合条件后派发，且无超限或截断';
+      if(ref.watch){
+        // Check every delivery path. A second unconditional notification
+        // must not be covered by the first edge's evidence.
+        good&&=edges.every((e,i)=>{
+          const seen=stats[i];
+          return seen.firstGate!=null&&seen.firstMatch>=seen.firstGate&&seen.firstDispatch>=seen.firstMatch&&
+            e.watch===node(ref.watch)?.id&&e.watchOrigin===node(ref.watchOrigin)?.id&&e.watchMetric===ref.watchMetric&&
+            e.origin===origin?.id&&e.metric===metric&&e.afterMs>=ref.afterMs&&e.holdMs>=(ref.contract?.minHoldMs||0);
+        });
+        expected='异常采样写入后规则成功读取，才能通知';
+      }else if(ref.mode==='window'){
+        good&&=edges.length===1&&edges[0].mode==='window'&&edges[0].metric===metric&&
+          edges[0].count===1&&!edges[0].origin&&!edges[0].afterMs&&!edges[0].untilMs&&!edges[0].watch&&
+          stats[0].fired>0&&stats[0].fired===dispatched&&stats[0].suppressed===0&&!edges[0].holdMs;
+        expected='每个发生过变更的窗口恰好生成一次';
+      }else{
+        const producerCount=result.observations?.[from+'>'+origin?.id]?.[metric]||0;
+        const wanted=producerCount*(ref.copies||1);
+        const proof=result.coverage?.[[from,origin?.id,metric,to].join('>')];
+        good&&=dispatched===wanted&&stats.every(r=>!r.cancelled)&&
+          edges.every(e=>e.mode!=='window'&&e.metric===metric&&(!e.origin||e.origin===origin?.id))&&
+          (producerCount===0||proof?.occurrences===producerCount&&proof.min===(ref.copies||1)&&proof.max===proof.min);
+        expected=producerCount+' 次上游完成，每次派发 '+(ref.copies||1)+' 次，合计 '+wanted+' 次';
+        if(!good&&dispatched===wanted)expected+='。实际覆盖 '+(proof?.occurrences||0)+' 次完成';
+      }
+      targetIds.add(to);
+      check(rule+' · 事件来源',good,edges.length?dispatched+' 次派发':'没有启用的事件线',expected,
+        '点紫色虚线检查观察节点、来源过滤、触发指标、倍率和排空时限。',ref.from+' '+ref.to,'contract');
+    }
+    for(const id of targetIds){
+      const n=d.nodes.find(v=>v.id===id);
+      if(!n)continue;
+      const allowed=s.triggers.filter(t=>t.to===n.role).map(t=>node(t.from)?.id);
+      const extra=d.triggers.some(e=>e.enabled&&e.to===id&&!allowed.includes(e.from));
+      if(extra||n.clock?.mode!=='event')check(n.name+' · 来源',false,'存在额外输入','只接收题设的上游事件',
+        '移除额外触发，检查输入时钟。',n.role,'contract');
+    }
+  }
   function review(d,result,a,round='live'){
     const ctx=context(d,result,a,round);
     const {s,check,checks,lanes,laneRows,nodes,stat}=ctx;
     // A count window or duplicate role that invalidates evidence must
     // also fail the live business report and capacity probes.
     for(const message of gates(d))check('交付约束',false,message,'每条凭据对应有效的交付',message,'','contract');
+    verifyEvents(ctx);
+    if(result.unclosed)check('事件窗口',false,result.unclosed+' 个窗口未结束','完成观察后再评估派发',
+      '延长排空时长，或缩短窗口。','','contract');
+    if(result.truncated)check('事件完整性',false,result.truncated+' 次截断','全部应派发的事件在观察时限内进入下游',
+      '检查事件代数、每条线的上限、分组等待与排空时长。','','contract');
     for(const lane of s.lanes){
       const row=lanes[lane.key],goal=round==='fault'?(lane.recover??s.recover):lane.goal;
       const required=lane.need.map(expr=>expr.split('|').map(t=>{
@@ -171,8 +228,16 @@
       }else if(n)incident={name:n.name,kind:fault.kind,start:n.p.at,seconds:n.p.down,factor:n.p.slow,
         replicas:1,members:[n.name],ids:[n.id]};
     }
+    const eventRows=(d.triggers||[]).map(e=>{
+      const r=result.events[e.id];
+      const name=id=>d.nodes.find(n=>n.id===id)?.name;
+      return {id:e.id,from:name(e.from),to:name(e.to),rule:L.Events.describe(e),
+        observed:r.observed,matched:r.matched,fired:r.fired,dispatched:r.dispatched,
+        succeeded:r.succeeded,failed:r.failed,open:r.open,clipped:r.expired+r.limited,
+        cancelled:r.cancelled,unclosed:r.unclosed,at:r.firstDispatch,ack:r.firstSuccess};
+    });
     const healthy=checks.every(c=>c.pass);
-    return {round,roundName:roundNames[round],checks,lanes:laneRows,facts:ctx.facts,story:ctx.story,
+    return {round,eventRows,roundName:roundNames[round],checks,lanes:laneRows,facts:ctx.facts,story:ctx.story,
       pass:healthy,id:s.id,level:s.level,cells:s.cells,primary:main.key,cost,unit,units,basis,fleetCost,fault,incident,
       pressure:peak?{name:peak.name,kind:peak.kind,id:peak.id,limit:peak.cap}:null};
   }
@@ -182,7 +247,7 @@
       seed:{normal:37,peak:73,fault:109}[key],arrival:'fixed'};
     const norm=A.blueprint(s.id,s.level);
     for(const field of norm.controls)if(field.given)next.arch.settings[field.key]=field.initial;
-    const fixed=A.specOf(next);
+    const fixed=A.specOf(next),windowCosts=A.eventWorkFloors(next,fixed),linkedCosts=L.Events.windowCosts(next);
     for(const h of next.hosts||[])h.down=0;
     for(const n of next.nodes){
       const r=fixed.roles[n.role];
@@ -193,6 +258,20 @@
         continue;
       }
       n.p.fault='off';
+      const floor=fixed.effects[n.role];
+      if(windowCosts.has(n.role)){
+        const missing=windowCosts.get(n.role)-(linkedCosts.get(n.id)||0);
+        if(missing>(n.work?.cpu??floor?.cpu??0))(n.work??={}).cpu=missing;
+      }
+      if(floor&&n.work){
+        for(const k of ['cpu','ram','volume'])if(n.work[k]!=null)n.work[k]=Math.max(n.work[k],floor[k]||0);
+        if(floor.io&&n.work.io&&(!['ops','bytes'].every(k=>n.work.io[k]>=floor.io[k])||n.work.io.when!==floor.io.when))delete n.work.io;
+        if(floor.read)delete n.work.readMs;
+      }
+      if(floor?.read)for(const e of [...next.edges,...(next.triggers||[])])if(e.to===n.id&&e.readMs!=null){
+        const role=next.nodes.find(v=>v.id===e.from)?.role;
+        e.readMs=Math.max(e.readMs,floor.read[role]??floor.read.default);
+      }
       // A learner may calibrate arbitrary workloads on the open canvas.
       // In a scored comparison the same job has a common minimum work cost.
       const base=L.defaults(n.type);
@@ -243,8 +322,15 @@
     const matched=key=>nodes.filter(n=>n.role===key);
     if(!matched(s.hazard.key).length)errors.push('故障轮需要「'+s.roles[s.hazard.key].name+'」职责，请先为对应的组件分配职责。');
     for(const key of s.anchors)if(!matched(key).some(n=>n.id===key))errors.push('需保留题设端点「'+s.roles[key].name+'」。');
+    for(const t of s.triggers){
+      if(!d.triggers?.some(e=>e.enabled&&matched(t.from).some(n=>n.id===e.from)&&matched(t.to).some(n=>n.id===e.to)))
+        errors.push('缺少启用的事件线「'+s.roles[t.from].name+' → '+s.roles[t.to].name+'」。选择「事件」后连接两端。');
+    }
     for(const n of nodes){
       const r=s.roles[n.role];
+      if(r?.source&&!s.lanes.find(l=>l.key===r.key)?.triggered&&
+        (n.clock?.mode==='event'||d.triggers?.some(e=>e.to===n.id)))
+        errors.push('「'+r.name+'」是题设外部或定时输入。请移除接入它的事件线，恢复原到达时钟。');
       if(L.isSource(n)&&(!r?.source||n.id!==r.key))errors.push('评审只使用题设输入，移除额外的流量源。');
       if(n.p.windowMs&&L.tune(n).emit==='count'){
         const allowed=(s.id==='aggregate'&&n.role==='window')||(s.id==='short'&&n.role==='events');
@@ -281,6 +367,10 @@
         continue;
       }
       const a=L.tune(node),b=L.tune(tested);
+      for(const [k,title] of [['cpu','额外 CPU ms'],['ram','额外内存 MiB'],['volume','额外存储 MiB']]){
+        const x=node.extraLoad?.[k]??0,y=tested.extraLoad?.[k]??0;
+        if(x!==y)changes.push([node.name,title,x,y]);
+      }
       for(const [k,title] of Object.entries(labels)){
         const x=node.p[k]??a[k],y=tested.p[k]??b[k];
         if(Number.isFinite(x)&&Number.isFinite(y)&&x!==y)changes.push([node.name,title,x,y]);
@@ -371,12 +461,12 @@
         const pass=r.ok>0&&r.p95!=null&&r.p95<=budget&&r.loss<=loss&&backgroundLoss<=loss&&onTime>=slo&&r.review.pass;
         const lanes=r.review.lanes.map(l=>({key:l.key,name:l.name,ratio:l.ratio,sent:l.sent,good:l.good,p95:l.p95}));
         return {seed,sent:r.sent,failed:r.failed,open:r.open,endOpen:r.timeline[period-1].open,p95:r.p95,
-          throughput:r.throughput,loss:r.loss,onTime,backgroundLoss,pass,failures,lanes};
+          throughput:r.throughput,loss:r.loss,truncated:r.truncated||0,unclosed:r.unclosed||0,onTime,backgroundLoss,pass,failures,lanes};
       });
       const sum=k=>runs.reduce((s,r)=>s+r[k],0),max=k=>Math.max(...runs.map(r=>r[k]));
       const row={rate,sent:sum('sent'),failed:sum('failed'),open:sum('open'),endOpen:max('endOpen'),
         p95:runs.some(r=>r.p95==null)?null:max('p95'),throughput:sum('throughput')/repeats,
-        loss:max('loss'),onTime:Math.min(...runs.map(r=>r.onTime)),backgroundLoss:max('backgroundLoss'),
+        loss:max('loss'),onTime:Math.min(...runs.map(r=>r.onTime)),backgroundLoss:max('backgroundLoss'),truncated:max('truncated'),unclosed:max('unclosed'),
         failures:[...new Set(runs.flatMap(r=>r.failures))],pass:runs.every(r=>r.pass),runs};
       record.push(row);report(row);seen.set(rate,row.pass);
       return row.pass;

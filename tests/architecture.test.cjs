@@ -4,7 +4,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 for(const name of ['model','traits','deployment','hardware','activities','experiments','decisions',
   'diagnostics','interviews','course','workshop','assessment','engine','note-examples',
-  'architecture','receipts','architecture-review','system-monitoring','system-ledgers',
+  'triggers','architecture','receipts','architecture-review','system-monitoring','system-ledgers',
   'system-orders','system-geo','system-streams','system-files','system-media','system-social',
   'system-discovery','system-entry','system-partitions'])require('../web/playground/'+name+'.js');
 const L=globalThis.DesignLab,A=L.Arch;

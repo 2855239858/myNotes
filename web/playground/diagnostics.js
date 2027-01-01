@@ -40,6 +40,23 @@
       items.push({level:'bad',code:'graph.'+code,blocking:true,id:nodes[0],nodes,edges,
         title:({source:'缺少流量源',output:'缺少下游',weight:'分流权重全为零',detached:'没有输入路径',keda:'找不到队列指标'})[code],detail:message});
     });
+    // An unmatched condition is often intentional. Only flag broken
+    // connections, incompatible observations or actual simulation limits.
+    for(const e of d.triggers||[]){
+      const event=r?.events?.[e.id],problem=L.Events.problem(e,lookup);
+      function warn(code,title,detail,keys){
+        items.push({id:e.id,edges:[e.id],nodes:[e.to],level:'risk',code:'event.'+code,
+          title,detail,eventFields:keys});
+      }
+      if(problem)warn('compat','事件线已暂停',problem+'。改用可观察的指标后再启用。',
+        [e.watch&&!L.Events.available(lookup.get(e.watch),e.watchMetric,true)?'watchMetric':
+          !L.Events.available(lookup.get(e.from),e.metric)?'metric':'access','enabled']);
+      else if(event?.limited)warn('limit','派发达到保护限额',event.limited+' 次派发被限制。先检查是否意外形成反馈，再检查派发数和最大代数。',['copies','maxDepth','maxEvents']);
+      else if(event?.expired)warn('expired','等待超出观察时间',event.expired+' 次派发仍在等待。缩短分组等待或延长排空时间。',['delayMs','drain']);
+      else if(event?.unclosed)warn('window','窗口未结束','观察期结束时仍有 '+event.unclosed+' 个窗口未结算。',['windowMs','drain']);
+    }
+    for(const n of d.nodes)if(n.clock?.mode==='event'&&!d.triggers?.some(e=>e.to===n.id))
+      items.push({id:n.id,code:'event.detached',level:'risk',title:'没有事件来源',detail:'此输入只等待事件。用「事件」从触发方接入，或切换到独立时钟。',eventFields:['clock']});
     const b=a.bottleneck;
     if(!invalid.length&&b&&a.peak>b.cap&&b.cap>0)items.push({
       code:'bound',level:'risk',id:b.id,host:b.host,title:b.kind+' 限制了稳态吞吐',
@@ -305,7 +322,11 @@
         }
         if(!targets.length&&cfg.dynamic)env('min boot',cfg.h);
       }
-      if(code.startsWith('machine.'))machineProblem(machines.get(v.host),code.slice(8));
+      if(v.eventFields){
+        for(const key of v.eventFields)if(key==='drain')target('flow','flow','drain');
+        else if(n)target('part',id,key);else target('edge',id,key);
+      }
+      else if(code.startsWith('machine.'))machineProblem(machines.get(v.host),code.slice(8));
       else if(code.startsWith('goal.')){
         const key=code.slice(5);goal(key);
         if(key==='slo')goal('p95');

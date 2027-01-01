@@ -36,7 +36,13 @@
     // A search product replacing a time-series store, for example,
     // cannot silently keep a write operation it does not implement.
     if(L.Arch)for(const e of d.edges)if(e.to===id&&e.access&&!L.Arch.supportsAccess(node,e.access))delete e.access;
+    if(old.work){node.work={...old.work};if(node.type!=='prometheus')delete node.work.readMs;}
+    if(node.type!=='prometheus')for(const e of [...d.edges,...(d.triggers||[])])if(e.to===id)delete e.readMs;
     d.nodes[d.nodes.indexOf(old)]=node;
+    if(d.triggers?.length){
+      const map=new Map(d.nodes.map(n=>[n.id,n]));
+      for(const e of d.triggers)if(L.Events.problem(e,map))e.enabled=false;
+    }
     return node;
   }
   function reference(type) {

@@ -129,9 +129,10 @@
     f.mode==='ramp'?1+(f.factor-1)*s/Math.max(1,f.seconds-1):
     f.mode==='wave'?1+(f.factor-1)*(1-Math.cos(2*Math.PI*s/f.length))/2:1;
   function rateAt(f,s,base) { return f.mode==='trace'?f.trace[s]||0:base*atSecond(f,s); }
-  const sourceRate=n=>n.p.rps/(n.clock?.every||1);
+  const sourceRate=n=>n.clock?.mode==='event'?0:n.p.rps/(n.clock?.every||1);
   function sourceAt(n,f,i,base){
-    if(f.mode==='trace')return rateAt(f,i,base)*sourceRate(n)/base;
+    if(n.clock?.mode==='event')return 0;
+    if(f.mode==='trace'&&!n.clock)return base?rateAt(f,i,base)*sourceRate(n)/base:0;
     if(!n.clock)return rateAt(f,i,n.p.rps);
     const {mode,every,offset}=n.clock;
     if(mode==='pulse')return i%every===offset?n.p.rps:0;
@@ -139,8 +140,9 @@
   }
   function arrivals(d,roots,base) {
     const clocks=roots.some(n=>n.clock);
+    const weights=clocks?roots.reduce((v,n)=>v+(n.clock?0:n.p.rps),0):base;
     return Array.from({length:d.flow.seconds},(_,i)=>clocks?
-      roots.reduce((a,n)=>a+sourceAt(n,d.flow,i,base),0):rateAt(d.flow,i,base));
+      roots.reduce((a,n)=>a+sourceAt(n,d.flow,i,weights),0):rateAt(d.flow,i,base));
   }
 
   // Numeric constraints also drive the editor, so imported projects obey the same bounds.
@@ -183,14 +185,14 @@
     }
     return out;
   }
-  function graph(d) {
+  function graph(d,layout=false) {
     const map=new Map(d.nodes.map(n=>[n.id,n]));
     const incoming=new Map(),out=new Map();
     for(const n of d.nodes) { incoming.set(n.id,0);out.set(n.id,[]); }
     const pairs=new Set();
     for(const e of d.edges) {
       assert(map.has(e.from)&&map.has(e.to),'连线指向不存在的组件');
-      assert(!isSource(map.get(e.to)),'流量源只能输出，不能作为下游');
+      assert(layout||!isSource(map.get(e.to)),'流量源只能输出，不能作为下游');
       assert(e.from!==e.to,'不能把组件连接到自己');
       assert(!pairs.has(e.from+'>'+e.to),'两者已经连接，可在连线上修改调用次数');
       pairs.add(e.from+'>'+e.to);
@@ -204,7 +206,7 @@
       incoming.set(e.to,left);
       if (!left) order.push(map.get(e.to));
     }
-    assert(order.length===d.nodes.length,'这条连线会形成环。请用消息队列的有限重试处理失败。');
+    assert(order.length===d.nodes.length,'普通连线会形成环。异步反馈可用「事件」并限制派发次数，消费失败也可用队列的有限重试。');
     return {map,out,order,roots};
   }
   function validate(d) {
@@ -234,6 +236,7 @@
     graph(clean);
     globalThis.DesignLab.verifyExtra(d,clean);
     globalThis.DesignLab.Arch?.extend(d,clean);
+    globalThis.DesignLab.Events?.extend(d,clean,checkId);
     return clean;
   }
   function preflight(d,report) {
@@ -244,10 +247,17 @@
       report?.({code,message,nodes:nodes.map(n=>n.id),edges:edges.map(e=>e.id)});
     };
     if (!roots.length) add('source','请先添加 HTTP 请求、业务事件或传感器作为流量源。',[]);
+    if(roots.length&&!roots.some(n=>sourceRate(n)>0))add('source','全部输入都在等待事件。请将一个输入切换为负载或独立时钟。',roots);
     const seen=new Set(roots.map(n=>n.id));
+    // Event-only targets need not be on a synchronous path. A disabled
+    // edge is still a valid physical connection for a failure experiment.
+    for(const id of seen){
+      for(const e of out.get(id))seen.add(e.to);
+      for(const e of d.triggers||[])if(e.from===id)seen.add(e.to);
+    }
     for (const n of order) {
       const links=out.get(n.id);
-      if (!links.length&&(isSource(n)||isBroker(n))) add('output',n.name+' 还没有连接下游'+(isBroker(n)?'消费者':'组件')+'。',[n]);
+      if (!links.length&&(isSource(n)&&!d.triggers?.some(e=>e.from===n.id)||isBroker(n))) add('output',n.name+' 还没有连接下游'+(isBroker(n)?'消费者':'组件')+'。',[n]);
       if (links.length&&n.p.policy==='split'&&!links.some(e=>e.weight>0)) add('weight',n.name+' 至少需要一条权重大于 0 的连线。',[n],links);
       if (seen.has(n.id)) for (const e of links) seen.add(e.to);
     }
@@ -370,7 +380,7 @@
     for (const n of order) {
       const s=stat.get(n.id), edges=out.get(n.id);
       const t=L.tune(n);
-      if (isSource(n)) {s.ratio=sourceRate(n)/base;s.kb=L.inputKB(n,t);}
+      if (isSource(n)) {s.ratio=base?sourceRate(n)/base:0;s.kb=L.inputKB(n,t);}
       else s.kb=s.ratio?s.kb/s.ratio:0;
       Object.assign(s,visitCost(n,s,t));
       delete s.visits;
@@ -396,7 +406,7 @@
         }
         const target=stat.get(e.to);
         target.ratio+=ratio;target.kb+=kb*ratio;
-        (target.visits??=[]).push({ratio,kb,access:e.access,from:n.role});
+        (target.visits??=[]).push({ratio,kb,access:e.access,from:n.id});
         const wire=transfer(kb,e.mbps);
         links.set(e.id,{ratio,kb,wire,share});
         if (ratio&&wire) bounds.push({id:e.id,name:n.name+' → '+map.get(e.to).name,kind:'链路带宽',
@@ -2400,7 +2410,13 @@
     // A search product replacing a time-series store, for example,
     // cannot silently keep a write operation it does not implement.
     if(L.Arch)for(const e of d.edges)if(e.to===id&&e.access&&!L.Arch.supportsAccess(node,e.access))delete e.access;
+    if(old.work){node.work={...old.work};if(node.type!=='prometheus')delete node.work.readMs;}
+    if(node.type!=='prometheus')for(const e of [...d.edges,...(d.triggers||[])])if(e.to===id)delete e.readMs;
     d.nodes[d.nodes.indexOf(old)]=node;
+    if(d.triggers?.length){
+      const map=new Map(d.nodes.map(n=>[n.id,n]));
+      for(const e of d.triggers)if(L.Events.problem(e,map))e.enabled=false;
+    }
     return node;
   }
   function reference(type) {
@@ -2756,6 +2772,23 @@
       items.push({level:'bad',code:'graph.'+code,blocking:true,id:nodes[0],nodes,edges,
         title:({source:'缺少流量源',output:'缺少下游',weight:'分流权重全为零',detached:'没有输入路径',keda:'找不到队列指标'})[code],detail:message});
     });
+    // An unmatched condition is often intentional. Only flag broken
+    // connections, incompatible observations or actual simulation limits.
+    for(const e of d.triggers||[]){
+      const event=r?.events?.[e.id],problem=L.Events.problem(e,lookup);
+      function warn(code,title,detail,keys){
+        items.push({id:e.id,edges:[e.id],nodes:[e.to],level:'risk',code:'event.'+code,
+          title,detail,eventFields:keys});
+      }
+      if(problem)warn('compat','事件线已暂停',problem+'。改用可观察的指标后再启用。',
+        [e.watch&&!L.Events.available(lookup.get(e.watch),e.watchMetric,true)?'watchMetric':
+          !L.Events.available(lookup.get(e.from),e.metric)?'metric':'access','enabled']);
+      else if(event?.limited)warn('limit','派发达到保护限额',event.limited+' 次派发被限制。先检查是否意外形成反馈，再检查派发数和最大代数。',['copies','maxDepth','maxEvents']);
+      else if(event?.expired)warn('expired','等待超出观察时间',event.expired+' 次派发仍在等待。缩短分组等待或延长排空时间。',['delayMs','drain']);
+      else if(event?.unclosed)warn('window','窗口未结束','观察期结束时仍有 '+event.unclosed+' 个窗口未结算。',['windowMs','drain']);
+    }
+    for(const n of d.nodes)if(n.clock?.mode==='event'&&!d.triggers?.some(e=>e.to===n.id))
+      items.push({id:n.id,code:'event.detached',level:'risk',title:'没有事件来源',detail:'此输入只等待事件。用「事件」从触发方接入，或切换到独立时钟。',eventFields:['clock']});
     const b=a.bottleneck;
     if(!invalid.length&&b&&a.peak>b.cap&&b.cap>0)items.push({
       code:'bound',level:'risk',id:b.id,host:b.host,title:b.kind+' 限制了稳态吞吐',
@@ -3021,7 +3054,11 @@
         }
         if(!targets.length&&cfg.dynamic)env('min boot',cfg.h);
       }
-      if(code.startsWith('machine.'))machineProblem(machines.get(v.host),code.slice(8));
+      if(v.eventFields){
+        for(const key of v.eventFields)if(key==='drain')target('flow','flow','drain');
+        else if(n)target('part',id,key);else target('edge',id,key);
+      }
+      else if(code.startsWith('machine.'))machineProblem(machines.get(v.host),code.slice(8));
       else if(code.startsWith('goal.')){
         const key=code.slice(5);goal(key);
         if(key==='slo')goal('p95');
@@ -4358,6 +4395,8 @@
       }
     }
     for(const e of d.edges)totals.links+=time*e.mbps/10000+r.links[e.id].bytes/1073741824;
+    for(const e of d.triggers||[])if(e.enabled&&!L.isSource(d.nodes.find(n=>n.id===e.to)))
+      totals.links+=time*e.mbps/10000+(r.events?.[e.id]?.network?.bytes||0)/1073741824;
     const total=Object.values(totals).reduce((a,b)=>a+b,0);
     return {totals,hosts,cores,ram,total,top:owners.sort((a,b)=>b.value-a.value)[0]};
   }
@@ -4368,7 +4407,8 @@
     if(q.id==='image'||q.id==='vod')expected.original=1;
     if(q.id==='chat')expected.history=1;
     if(q.id==='charge')expected._payment=1;
-    const receipts={expected,cached:q.id==='product'?'goods':'end',singleCharge:q.id==='charge'};
+    const attempts=q.id==='charge'?Object.fromEntries(d.nodes.filter(app('payment')).map(n=>[n.id,'_payment'])):undefined;
+    const receipts={expected,cached:q.id==='product'?'goods':'end',attempts};
     const r=L.simulate(d,{trace:false,light:true,deliveryMs:q.delivery,receipts,quotaArrivals:true,payloadFloor});
     const pct=n=>r.sent?100*n/r.sent:0,delivery=r.delivery;
     const success=pct(r.ok),onTime=pct(r.timely),complete=r.receipts.complete;
@@ -4542,19 +4582,24 @@
   class Calendar {
     heap=[];
     seq=0;
-    add(t,fn) {
+    add(t,fn,after=false) {
       const h=this.heap;
       assert(h.length<limits.pending,'同时在途的事件过多，请缩短输入时长或减少扇出。');
-      const event={t,fn,index:this.seq++};
+      const event={t,fn,after,index:this.seq++};
       let i=h.length;
       while(i>0) {
         const parent=(i-1)>>1;
-        if(h[parent].t<=t) break;
+        if(this.before(h[parent],event)) break;
         h[i]=h[parent];i=parent;
       }
       h[i]=event;
     }
-    before(a,b) {return a.t===b.t?a.index<b.index:a.t<b.t;}
+    before(a,b) {
+      if(a.t!==b.t)return a.t<b.t;
+      // At the exact end of a grouping wait, a recovery or a contrary
+      // observation at this timestamp can still cancel the notification.
+      return a.after===b.after?a.index<b.index:!a.after;
+    }
     pop() {
       const h=this.heap,e=h[0],tail=h.pop();
       if (h.length) {
@@ -4589,12 +4634,14 @@
     const issues=L.preflight(d);
     assert(!issues.length,issues[0]);
     const g=L.graph(d), f=d.flow, a=L.analyze(d,options.payloadFloor);
-    const base=options.rate??a.base;
+    const fixed=g.roots.some(n=>n.clock);
+    const load=g.roots.reduce((total,n)=>total+(n.clock?0:n.p.rps),0);
+    const base=fixed?a.base:options.rate??a.base;
     // A case capacity probe scales only foreground origins. Sampling,
     // reconciliation and evaluation timers keep their physical cadence.
-    const scale=options.loadScale??1;
+    const scale=options.loadScale??(fixed&&options.rate&&load?options.rate/load:1);
     assert(Number.isFinite(scale)&&scale>0,'无效的入口放大倍数。');
-    const arrivalRate=(n,i)=>L.sourceAt(n,f,i,a.base)*(n.clock?1:scale)*base/a.base;
+    const arrivalRate=(n,i)=>L.sourceAt(n,f,i,load)*(n.clock?1:scale)*base/a.base;
     const inputCount=scale===1?a.offered.reduce((v,r)=>v+r,0)*(base/a.base):
       a.offered.reduce((v,_,i)=>v+g.roots.reduce((u,n)=>u+arrivalRate(n,i),0),0);
     const tooLarge='单轮最多模拟 '+limits.arrivals.toLocaleString('en-US')+' 个入口请求，请缩短输入时长或降低速率。';
@@ -4638,8 +4685,17 @@
         if(ticket.accepted-ticket.begin<=(d.goals||L.goalDefaults).p95)delivery.useful++;
       }
     }
-    const at=(t,fn)=>{assert(t>=now,'事件时钟不能倒退');if(t<stop)cal.add(t,fn);};
-    const wires=new Map(d.edges.map(e=>[e.id,{e,free:0,count:0,bytes:0,wait:0,transmit:0,peak:0,interrupted:0,frames:new Set()}]));
+    const at=(t,fn,after=false)=>{assert(t>=now,'事件时钟不能倒退');if(t<stop)cal.add(t,fn,after);};
+    const channel=e=>({e,free:0,count:0,bytes:0,wait:0,transmit:0,peak:0,interrupted:0,frames:new Set()});
+    const wires=new Map(d.edges.map(e=>[e.id,channel(e)])),eventWires=new Map();
+    const events=d.triggers?.length?L.Events.runtime(d,{at,stop,time:()=>now,dispatch:ticket=>{
+      const e=ticket.edge,target=states.get(e.to);
+      if(isSource(target.n))return launch(target,ticket);
+      // A direct event is its own asynchronous call, with a real NIC frame
+      // starting at the emitter. Its failure never changes the parent's ACK.
+      if(!eventWires.has(e.id))eventWires.set(e.id,channel({...L.makeEdge(e.id,e.from,e.to),...e,delay:0,access:e.access||undefined}));
+      launch(states.get(e.from),ticket,eventWires.get(e.id));
+    }}):null;
     const states=new Map(d.nodes.map(n=>{
       const p=n.p;
       return [n.id,{n,p,kind:familyOf(n),links:g.out.get(n.id).map(e=>wires.get(e.id)),
@@ -4664,6 +4720,7 @@
         s.updateTime=now;
       }
     };
+    const affectedAvailability=new Set();
     const hw=L.hardware(d,a,states,{at,stop,update,time:()=>now,refresh:reconcile,
       backgroundCall:()=>{liveCalls++;return ()=>{liveCalls--;lastCall=now;};},
       light:!!options.rate||!!options.light,pump:()=>{for(const s of brokers)dispatch(s);}});
@@ -4690,10 +4747,10 @@
       const waited=Math.max(0,Math.min(end,frame.begin)-frame.sent);
       w.wait+=waited;w.peak=Math.max(w.peak,waited);
     }
-    function route(s,kb,done,trace,owner,replica) {
-      if (!s.links.length) return done(true);
-      let targets=s.links;
-      if(s.p.policy==='split') {
+    function route(s,kb,done,trace,owner,replica,only) {
+      if (!only&&!s.links.length) return done(true);
+      let targets=only?[only]:s.links;
+      if(!only&&s.p.policy==='split') {
         // Distribute competing consumers' work among online subscribers.
         // Ordinary weighted routers retain their configured weights.
         const health=s.t.balance&&s.t.balance!=='weighted';
@@ -4798,6 +4855,7 @@
           }
           s.inflight--;s.depth--;msg.release();
           if(success) {s.acked++;second.acked++;} else s.exhausted++;
+          events?.signal(s.n.id,success?'delivered':'exhausted',msg.trace);
           if (!s.depth) s.lastClear=now;
           msg.done(success);
           dispatch(s);
@@ -4849,7 +4907,8 @@
           if(item.span){item.span.release=now;item.span.action='汇总 '+kept.length+' 条';}
         }
         const trace=kept.find(([item])=>item.trace?.spans)?.[0].trace;
-        const group=observer?observer.batch(trace,kept):contract?{...trace,ticket:kept.map(([item])=>item.trace?.ticket)}:trace;
+        const group=observer?observer.batch(trace,kept):contract?{...trace,ticket:kept.map(([item])=>item.trace?.ticket)}:events?{...trace}:trace;
+        if(events)L.Events.batch(group,kept);
         route(s,size,success=>{for(const [,settle] of kept)settle(success);},group,null,job.replica);
       });
     }
@@ -4862,12 +4921,14 @@
         s.ready.push({kb:job.kb,done:p.early?trackDelivery(job.span,job.trace?.ticket,job.trace):done,attempt:0,trace:job.trace,span:job.span,
           release:retained.release,replica:job.replica});
         s.depth++;s.published++;second.published++;
+        events?.signal(n.id,'published',job.trace);
         s.peakBuffer=Math.max(s.peakBuffer,s.depth);
         if(p.early)done(true);
         return dispatch(s);
       }
       if (s.kind==='cache') {
         const hit=s.mix()*100<L.hitRate(n,s.t,job.kb);
+        events?.signal(n.id,hit?'hit':'miss',job.trace);
         if(job.span)job.span.action=hit?'缓存命中':'未命中';
         if(hit){if(n.role)observer?.record(job.trace,'@'+n.role,now);s.hits++;recordOutput(job.trace?.ticket,contract?.cached);return done(true);}
       }
@@ -4925,7 +4986,7 @@
         work+=L.extraWork(n,{...s.t,command});
       }else if(n.extraLoad?.read&&job.access==='read'){
         const read=n.extraLoad.read;
-        work+=(read[job.from]??read.default)+n.extraLoad.cpu;
+        work+=(job.readMs??read[job.from]??read.default)+n.extraLoad.cpu;
         job.op='read';
       }else{
         if(n.type==='prometheus')job.op=job.access||'write';
@@ -5006,9 +5067,10 @@
       hw.unbuffer(job);
       if(replica<0)return fail(s,'down',job.done,job.span);
       job.replica=replica;s.instances[replica].used++;s.active.add(job);
-      // A payment attempt is visible at the external boundary, even when
-      // the subsequent commit fails and a queue redelivers the command.
-      if(contract?.singleCharge&&s.p.job==='payment')recordOutput(job.trace?.ticket,'_payment');
+      // A contract may observe the start of an externally visible call
+      // even if a later commit fails and the command is redelivered.
+      const attempt=contract?.attempts?.[s.n.id];
+      if(attempt)recordOutput(job.trace?.ticket,attempt);
       if(job.span){job.span.start=now;job.span.replica=replica+1;}
       s.started++;s.waitTime+=now-job.arrival;
       serviceTime(s,job);
@@ -5025,6 +5087,11 @@
         s.served++;s.serviceTime+=now-begin;
         if(s.p.error&&s.errors()*100<s.p.error)return abort(s,job,'error');
         recordOutput(job.trace?.ticket,s.n.id);
+        if(events){
+          events.signal(s.n.id,'processed',job.trace);
+          if(s.kind==='db'||s.kind==='store'||['prometheus','zset'].includes(s.n.type))
+            events.signal(s.n.id,job.op==='get'?'read':job.op==='put'?'write':job.op,job.trace);
+        }
         if(observer&&s.n.role){
           observer.record(job.trace,s.n.role,now,job.kb);
           if(s.kind==='db'||s.kind==='store'||['prometheus','zset'].includes(s.n.type))
@@ -5056,6 +5123,18 @@
     function receive(s,kb,done,trace,span,preferred,wire,sentAt) {
       assert(++visits<=limits.visits,'处理次数达到浏览器保护上限，请减少输入。');
       countIn(s);
+      if(events){
+        const finish=done,arrival=now;
+        events.signal(s.n.id,'arrive',trace);
+        events.signal(s.n.id,'size',trace,kb);
+        events.signal(s.n.id,'queue',trace,s.waiting.size+s.depth+s.windows.size);
+        const capacity=s.lanes*s.online;
+        if(capacity)events.signal(s.n.id,'occupancy',trace,100*s.active.size/capacity);
+        done=success=>{
+          events.signal(s.n.id,success?'success':'failure',trace,now-arrival);
+          finish(success);
+        };
+      }
       if(!canReceive(s))return fail(s,'down',done,span);
       const why=hw.traffic(s,kb)||hw.onDemand(s);
       if(why==='payload')wire.rejectedKB=Math.max(wire.rejectedKB||0,kb);
@@ -5072,7 +5151,7 @@
         s.accepted++;
       }
       const job={kb,done,arrival:now,cancelled:false,trace,span,preferred,sentAt,access:wire?.e.access,
-        from:wire?states.get(wire.e.from)?.n.role:null};
+        from:wire?.e.from,readMs:wire?.e.readMs};
       if(s.active.size<s.online*s.lanes)start(s,job);
       else if(s.waiting.size>=s.p.queue&&!(s.cfg.type==='lambda'&&s.waiting.size<s.desired-s.online))return fail(s,'full',done,span);
       else{
@@ -5082,9 +5161,22 @@
       }
       if(s.cfg.type==='run'&&(job.queued||s.active.has(job)))setDeadline(s,job);
     }
-    // Reconcile exactly the replicas affected by an outage. Independent
-    // instance and host outages can overlap and may recover in either order.
+    // A host failure can coincide with an instance recovery. Observe the
+    // resulting availability once all mutations at this timestamp have run.
+    function flushAvailability() {
+      for(const s of affectedAvailability){
+        const up=canReceive(s);
+        if(s.receiving!=null&&s.receiving!==up){
+          const status={};L.Events.tag(status,'',now,null,events.gates);
+          events.signal(s.n.id,up?'restored':'unavailable',status);
+        }
+        s.receiving=up;
+      }
+      affectedAvailability.clear();
+    }
+    // Jobs on failed replicas must still be aborted immediately.
     function reconcile(s,reason) {
+      if(events&&!isSource(s.n))affectedAvailability.add(s);
       if(reason){
         const cause=reason==='host'?'host':reason==='oom'?'oom':'crash';
         for(const job of [...s.active])if(!s.instances[job.replica].up)abort(s,job,cause,false);
@@ -5122,66 +5214,71 @@
         hw.refresh([s],null);
       });
     }
+    if(events)for(const s of states.values())if(!isSource(s.n))s.receiving=canReceive(s);
     hw.start();
-    function launch(s) {
+    function launch(s,ticket=null,direct=null) {
       const begin=now;
       assert(++sent<=limits.arrivals,tooLarge);
-      countIn(s);s.served++;second.sent++;
+      if(!direct){countIn(s);s.served++;}
+      second.sent++;
       openPeak=Math.max(openPeak,sent-ok-failed);
       let trace;
-      if(second.sent<=sampleLimit) {
+      const size=ticket?.edge.kb||(direct?s.p.kb||1:L.inputKB(s.n,s.t));
+      if(second.sent<=sampleLimit&&now<f.seconds*1000) {
         trace={id:sent,source:s.n.id,begin,spans:[],end:stop,result:null};
+        if(ticket)trace.trigger=ticket.edge.id;
         samples[Math.floor(now/1000)].push(trace);
       }
       if(delivery)(trace??={}).ticket={begin,outputs:{}};
-      if(observer)observer.launch(trace??={},s.n,begin);
-      const lead=L.inputDelay(s.n,s.t);
-      const send=()=>route(s,L.inputKB(s.n,s.t),success=>{
+      if(events){
+        L.Events.tag(trace??={},direct?ticket.edge.id:s.n.id,begin,ticket,events.gates);
+        if(!direct){events.signal(s.n.id,'arrive',trace);events.signal(s.n.id,'size',trace,size);}
+      }
+      if(observer&&!direct)observer.launch(trace??={},s.n,begin);
+      const lead=direct?0:L.inputDelay(s.n,s.t);
+      const send=()=>route(s,size,success=>{
         if(trace){trace.end=now;trace.result=success;}
-        if(observer)observer.accept(trace,success,now);
+        if(observer&&!direct)observer.accept(trace,success,now);
+        if(events&&!direct)events.signal(s.n.id,success?'success':'failure',trace,now-begin);
+        if(ticket)events.complete(ticket,success);
         if(success&&trace?.ticket){trace.ticket.accepted=now;reconcileReceipt(trace.ticket);}
         lastSeen=now;
         if(success) {
           ok++;second.ok++;latencies.push(now-begin);current.push(now-begin);
         } else {failed++;second.failed++;}
-      },trace);
+      },trace,null,undefined,direct);
       if(lead)at(now+lead,send);else send();
     }
-    // A rule transition can start a new, independently accounted workflow.
-    observer?.listen((role,when,count=1)=>{
-      const origin=g.roots.find(n=>n.role===role&&observer.triggered(n));
-      if(!origin||when>=f.seconds*1000)return;
-      assert(Number.isInteger(count)&&count>=1&&count<=10000,'派生事件的单批数量超限');
-      at(when,()=>{for(let j=0;j<count;j++)launch(states.get(origin.id));});
-    });
     // Arrival streams are independent of all service-time and routing draws.
     // Round each global trace bucket once. Give spare arrivals to the sources
     // with the largest cumulative deficit so tiny rates do not vanish.
     let carry=0;
     const deficit=g.roots.map(()=>0);
-    const clocks=(scale!==1||g.roots.some(n=>n.clock))&&f.mode!=='trace';
-    const quotas=a.offered.map((value,i)=>{
-      if(clocks)return g.roots.map((n,j)=>{
-        const exact=arrivalRate(n,i)+deficit[j];
-        const count=Math.floor(exact+1e-9);
-        deficit[j]=exact-count;
-        return count;
-      });
-      const exact=value*base/a.base+carry;
+    const clocks=g.roots.some(n=>n.clock)||scale!==1&&f.mode!=='trace';
+    const weighted=g.roots.map((n,i)=>i).filter(i=>!g.roots[i].clock);
+    const quotas=a.offered.map((_,i)=>{
+      // Keep external buckets exact even in the presence of timers or
+      // inactive event receivers. Each periodic clock has its own carry.
+      const exact=(load?L.rateAt(f,i,load)*scale*base/a.base:0)+carry;
       const count=Math.floor(exact+1e-9);
       carry=exact-count;
       let spare=count;
-      const assigned=g.roots.map((n,i)=>{
-        const share=count*L.sourceRate(n)/a.base,whole=Math.floor(share);
-        deficit[i]+=share-whole;spare-=whole;
+      const assigned=g.roots.map((n,j)=>{
+        if(n.clock){
+          const quota=arrivalRate(n,i)+deficit[j],whole=Math.floor(quota+1e-9);
+          deficit[j]=quota-whole;
+          return whole;
+        }
+        const share=count*L.sourceRate(n)/load,whole=Math.floor(share);
+        deficit[j]+=share-whole;spare-=whole;
         return whole;
       });
-      const ranked=g.roots.map((_,i)=>i).sort((x,y)=>deficit[y]-deficit[x]);
-      for (let i=0;i<spare;i++) {assigned[ranked[i]]++;deficit[ranked[i]]--;}
+      const ranked=weighted.slice().sort((x,y)=>deficit[y]-deficit[x]);
+      for(let j=0;j<spare;j++){assigned[ranked[j]]++;deficit[ranked[j]]--;}
       return assigned;
     });
     for (const [sourceIndex,n] of g.roots.entries()) {
-      if(observer?.triggered(n))continue;
+      if(n.clock?.mode==='event')continue;
       const s=states.get(n.id),rng=random(f.seed,'arrive'+n.id);
       const share=L.sourceRate(n)/a.base;
       for (let i=0;i<f.seconds;i++) {
@@ -5213,17 +5310,18 @@
     let boundary=1000;
     while(cal.heap.length) {
       const event=cal.pop();
-      if(event.t>=1000*f.seconds&&sent===ok+failed&&!background.pending&&!liveCalls)break;
+      if(event.t>=1000*f.seconds&&sent===ok+failed&&!background.pending&&!liveCalls&&!events?.pending)break;
       while(boundary<=event.t) {now=boundary;snapshot();boundary+=1000;}
       now=event.t;event.fn();
+      if(affectedAvailability.size&&(cal.heap[0]?.t!==now||cal.heap[0].after))flushAvailability();
     }
     // A timed-out caller can leave an independent child executing. Keep
     // observing its machine and the child, without counting a second reply.
     const open=sent-ok-failed;
     const observedMs=Math.max(f.seconds*1000,(open||background.pending||liveCalls)?stop:lastSeen,
-      background.last,lastCall);
+      background.last,lastCall,events?.last||0);
     while(boundary<=f.seconds*1000||(boundary<=stop&&(open||background.pending||liveCalls||
-      Math.max(lastSeen,background.last,lastCall)>=boundary-1000))) {
+      Math.max(lastSeen,background.last,lastCall,events?.last||0)>=boundary-1000))) {
       now=boundary;snapshot();boundary+=1000;
     }
     const nodes={};
@@ -5260,9 +5358,13 @@
       loss:sent?(failed+open)*100/sent:0,failRate:sent?failed*100/sent:0,
       p50:quantile(latencies,.5),p95:quantile(latencies,.95),p99:quantile(latencies,.99),
       lastSeen,drainMs:open?null:Math.max(0,lastSeen-1000*f.seconds),timeline,nodes,links};
+    if(events){
+      Object.assign(result,events.report());
+      for(const [id,w] of eventWires)result.events[id].network={bytes:w.bytes,interrupted:w.interrupted,transmit:w.transmit};
+    }
     if(observer){
       result.inputSeconds=f.seconds;
-      result.lanes=observer.report();result.journal=observer.journal;
+      result.lanes=observer.report();result.journal=L.Arch.eventJournal(d,result);
       result.review=L.Arch.review(d,result,a,options.round||'live');
     }
     return result;
@@ -5277,30 +5379,33 @@
     }
     const issues=L.preflight(d);assert(!issues.length,issues[0]);
     d.goals={...(d.goals||L.goalDefaults),p95:budget};
-    d.flow={...d.flow,mode:'steady',seconds:period,drain:Math.min(300,Math.max(5,Math.ceil(budget/1000)+1))};
+    d.flow={...d.flow,mode:'steady',seconds:period,drain:Math.min(300,Math.max(d.triggers?.length?d.flow.drain:5,5,Math.ceil(budget/1000)+1))};
+    for(const e of d.triggers||[])if(e.enabled&&(e.mode==='window'||L.Events.windowed(e.metric)))
+      d.flow.drain=Math.min(300,Math.max(d.flow.drain,Math.ceil(e.windowMs/1000)+1));
     for (const n of d.nodes) if(!isSource(n)) n.p.fault='off';
     for (const h of d.hosts||[]) h.down=0;
     if(d.arch)return L.Arch.capacity(d,settings,report);
-    const a=L.analyze(d);
+    const a=L.analyze(d),load=d.nodes.filter(n=>isSource(n)&&!n.clock).reduce((v,n)=>v+n.p.rps,0);
+    assert(load>0,'没有可放大的入口。请将至少一个输入改为跟随整体流量曲线。');
     const perRoot=[...a.links.values()].reduce((total,e)=>total+e.ratio,0);
     const maxRate=Math.max(1,Math.floor(Math.min(500000,1250000/Math.max(1,perRoot))/period));
-    let high=Math.max(1,Math.min(maxRate,Math.ceil(a.bottleneck.cap*1.25))),low=0;
+    let high=Math.max(1,Math.min(maxRate,Math.ceil((a.bottleneck?.cap??load)*1.25))),low=0;
     const records=[],startSeed=d.flow.seed;
     const seeds=Array.from({length:repeats},(_,i)=>1+(startSeed-1+i)%L.ranges.seed[1]);
     function probe(rate) {
-      const over=rate>a.bottleneck.cap+1e-9;
+      const over=load===a.base&&rate>(a.bottleneck?.cap??Infinity)+1e-9;
       const runs=seeds.map(seed=>{
         d.flow.seed=seed;
-        const {sent,ok,failed,open,p95,timely,throughput,loss:bad,timeline,background}=simulate(d,{rate});
+        const {sent,ok,failed,open,p95,timely,throughput,loss:bad,timeline,background,truncated=0,unclosed=0}=simulate(d,{rate});
         const onTime=sent?timely*100/sent:0;
         return {seed,sent,failed,open,endOpen:timeline[period-1].open,p95,throughput,loss:bad,onTime,
-          backgroundLoss:background.loss,pass:!over&&ok>0&&p95<=budget&&bad<=loss&&background.loss<=loss&&onTime>=slo};
+          truncated,unclosed,backgroundLoss:background.loss,pass:!truncated&&!unclosed&&!over&&ok>0&&p95<=budget&&bad<=loss&&background.loss<=loss&&onTime>=slo};
       });
       const sum=k=>runs.reduce((s,r)=>s+r[k],0),max=k=>Math.max(...runs.map(r=>r[k]));
       const pass=runs.every(r=>r.pass);
       const row={rate,sent:sum('sent'),failed:sum('failed'),open:sum('open'),endOpen:max('endOpen'),
         p95:runs.some(r=>r.p95==null)?null:max('p95'),throughput:sum('throughput')/repeats,
-        loss:max('loss'),onTime:Math.min(...runs.map(r=>r.onTime)),backgroundLoss:max('backgroundLoss'),over,pass,runs};
+        loss:max('loss'),onTime:Math.min(...runs.map(r=>r.onTime)),truncated:max('truncated'),unclosed:max('unclosed'),backgroundLoss:max('backgroundLoss'),over,pass,runs};
       records.push(row);report(row);
       return pass;
     }
@@ -5628,6 +5733,335 @@
   Object.assign(L,{noteExercise,noteCompatible,noteChanged,noteVariant,noteMetric});
 })();
 
+/* Event links observe real invocations. They never attach a callback to
+ * a grading rule or add a synchronous dependency to the caller's DAG. */
+(() => {
+  'use strict';
+  const L=globalThis.DesignLab,{assert,isSource,own}=L;
+  const metrics={
+    success:'调用成功（含同步下游）',failure:'调用失败',arrive:'收到请求',processed:'本地处理成功',
+    read:'完成读取',write:'完成写入',scan:'完成扫描',hit:'缓存命中',miss:'缓存未命中',
+    published:'消息已入队',delivered:'消费者已确认',exhausted:'消费重试耗尽',
+    latency:'调用耗时 · ms',queue:'抵达时排队数',size:'输入大小 · KiB',
+    occupancy:'到达时并发占用 · %',unavailable:'转为不可接收',restored:'恢复接收',
+    rate:'窗口成功速率 · 次/s',errors:'窗口失败比例 · %',silent:'窗口内无成功'
+  };
+  const modes={each:'每次满足',once:'整轮仅一次',rising:'恢复后再触发',window:'固定窗口汇总'};
+  const comparisons={gte:'≥',gt:'>',lt:'<',lte:'≤',eq:'='};
+  const tests={gte:(x,y)=>x>=y,gt:(x,y)=>x>y,lt:(x,y)=>x<y,lte:(x,y)=>x<=y,eq:(x,y)=>x===y};
+  const numeric=k=>['latency','queue','size','occupancy','rate','errors'].includes(k);
+  const windowed=k=>['rate','errors','silent'].includes(k);
+  const bounded={threshold:[0,1e9,true],afterMs:[0,600000],untilMs:[0,600000],ageMs:[0,600000],
+    holdMs:[0,600000],delayMs:[0,600000],cooldownMs:[0,600000],windowMs:[10,600000],
+    count:[1,1000000],copies:[0,1000],maxDepth:[1,16],maxEvents:[1,300000],
+    kb:[0,1048576,true],mbps:[.1,1000000,true],windowCpu:[0,36000,true]};
+  const make=(id,from,to,opts={})=>({id,from,to,label:'',enabled:true,metric:'success',mode:'each',
+    compare:'gte',threshold:1,origin:'',watch:'',watchMetric:'success',watchOrigin:'',
+    afterMs:0,untilMs:0,ageMs:0,holdMs:0,count:1,delayMs:0,cooldownMs:0,windowMs:1000,windowNode:'',windowCpu:0,
+    copies:1,maxDepth:8,maxEvents:100000,unique:false,cancel:false,kb:0,mbps:1000,access:'',...opts});
+  const clock=()=>({mode:'event',every:1,offset:0});
+  function available(n,key,watch=false){
+    if(watch&&(numeric(key)||windowed(key)))return false;
+    if(['read','write','scan'].includes(key))return L.Arch.supportsAccess(n,key);
+    if(['hit','miss'].includes(key))return L.familyOf(n)==='cache';
+    if(['published','delivered','exhausted'].includes(key))return L.isBroker(n);
+    if(['queue','processed','occupancy','unavailable','restored'].includes(key))return !isSource(n);
+    return own(metrics,key);
+  }
+  function problem(e,map){
+    if(!available(map.get(e.from),e.metric))return '触发方不支持「'+metrics[e.metric]+'」';
+    if(e.watch&&!available(map.get(e.watch),e.watchMetric,true))return '前置组件不支持「'+metrics[e.watchMetric]+'」';
+    if(e.access&&!L.Arch.supportsAccess(map.get(e.to),e.access))return '接收方不支持这项读写操作';
+    return '';
+  }
+  function valid(raw,map,checkId){
+    assert(raw&&typeof raw==='object'&&map.has(raw.from)&&map.has(raw.to),'事件线端点不存在');
+    const e=make(checkId(raw.id),raw.from,raw.to);
+    for(const k of Object.keys(e))if(own(raw,k)){
+      const v=raw[k];
+      assert(typeof v===typeof e[k],'事件参数类型不正确 · '+k);
+      if(own(bounded,k)){
+        const [lo,hi,decimal]=bounded[k];
+        assert(Number.isFinite(v)&&v>=lo&&v<=hi&&(decimal||Number.isSafeInteger(v)),
+          '事件参数 '+k+' 应为 '+lo+' 至 '+hi+(decimal?'':' 的整数'));
+      }
+      e[k]=v;
+    }
+    assert(e.label.length<=48&&own(metrics,e.metric)&&own(modes,e.mode)&&own(comparisons,e.compare),'事件名称过长或选项无效');
+    assert(!e.origin||!['unavailable','restored'].includes(e.metric),'可用性事件不属于某个输入，请清空来源过滤。');
+    assert(!e.watchOrigin||!['unavailable','restored'].includes(e.watchMetric),'可用性前置条件不能指定来源。');
+    assert(!e.untilMs||e.untilMs>e.afterMs,'观察结束时间必须晚于起始时间，填 0 表示不限。');
+    for(const k of ['origin','watchOrigin'])if(e[k])assert(map.has(e[k])&&isSource(map.get(e[k])),'事件来源须指向画布上的输入。');
+    assert(!e.watch||map.has(e.watch),'请检查前置组件。');
+    assert(own(metrics,e.watchMetric)&&(!e.watchOrigin||e.watch),'请先选择前置组件。');
+    assert(['','read','write','scan'].includes(e.access),'未知事件操作');
+    if(e.windowNode)assert(map.has(e.windowNode)&&!isSource(map.get(e.windowNode)),'请为窗口附加开销选择处理组件。');
+    if(raw.readMs!=null){
+      const n=map.get(e.to);
+      assert(n.type==='prometheus'&&n.extraLoad?.read&&e.access==='read'&&Number.isFinite(raw.readMs)&&
+        raw.readMs>=0&&raw.readMs<=3600000,'事件读取开销需要时序库的专用读取成本。');
+      e.readMs=raw.readMs;
+    }
+    const reason=problem(e,map);
+    assert(!e.enabled||!reason,'事件条件与当前技术不兼容。'+reason+'。请更换指标或组件。');
+    return e;
+  }
+  function connect(d,e){
+    const target=d.nodes.find(n=>n.id===e.to);
+    if(target&&isSource(target))target.clock=clock();
+    (d.triggers??=[]).push(e);
+    return e;
+  }
+  // Each window may carry a visible frequency-sensitive cost. It applies
+  // to every visit at the selected component, even without an exercise.
+  const windowCost=e=>e.enabled&&e.windowNode&&(e.mode==='window'||windowed(e.metric))?e.windowCpu*1000/e.windowMs:0;
+  function windowCosts(d){
+    const costs=new Map();
+    for(const e of d.triggers||[])if(windowCost(e)){
+      const sum=(costs.get(e.windowNode)||0)+windowCost(e);
+      assert(sum<=3600000,'累计窗口开销过高，请降低基准耗时或增大窗口。');
+      costs.set(e.windowNode,sum);
+    }
+    return costs;
+  }
+  function extend(raw,d,checkId){
+    const map=new Map(d.nodes.map(n=>[n.id,n]));
+    let links=raw.triggers;
+    if(!own(raw,'triggers')){
+      if(!d.arch)return;
+      // One-time migration for pre-editor exports only. [] is intentional.
+      const spec=L.Arch.specOf(d);
+      for(const n of d.nodes)if(spec.roles[n.role]?.clock?.mode==='event')n.clock=clock();
+      links=d.edges.length?L.Arch.legacyTriggers(d):[];
+    }
+    assert(Array.isArray(links)&&links.length<=64,'最多支持 64 条事件连线');
+    d.triggers=[];
+    const s=d.arch&&links.length?L.Arch.specOf(d):null;
+    for(const t of links){
+      const e=valid(t,map,checkId);
+      L.Arch.syncTrigger(d,t,e,s);
+      connect(d,e);
+    }
+    for(const [id,cpu] of windowCosts(d)){
+      const n=map.get(id);
+      if(!n.extraLoad)Object.defineProperty(n,'extraLoad',{value:{cpu:0,ram:0,volume:0}});
+      n.extraLoad.baseCpu=n.extraLoad.cpu;
+      n.extraLoad.cpu+=cpu;
+      assert(n.extraLoad.cpu<=3600000,'每次附加开销合计过高，请降低基准耗时或增大窗口。');
+    }
+  }
+  const seconds=ms=>ms<1000?ms+' ms':+(ms/1000).toFixed(3)+' s';
+  function describe(e){
+    const unit={rate:' 次/s',latency:' ms',errors:'%',occupancy:'%',queue:' 个',size:' KiB'}[e.metric]||'';
+    const what=metrics[e.metric].split(/[（ ·]/)[0]+(numeric(e.metric)?comparisons[e.compare]+e.threshold+unit:'');
+    return [!e.enabled?'暂停':'',what,e.mode==='window'?'':modes[e.mode],e.mode==='window'||windowed(e.metric)?seconds(e.windowMs)+' 窗口':'',
+      e.count>1?e.count+' 次':'',e.holdMs?'持续 '+seconds(e.holdMs):'',e.delayMs?'等待 '+seconds(e.delayMs):'',
+      e.copies!==1?'×'+e.copies:''].filter(Boolean).join(' · ');
+  }
+  // Per-run trace metadata is deliberately non-enumerable. One windowed
+  // physical operation emits at most once, even when it settles many tickets.
+  function tag(trace,source,begin,parent,gates){
+    Object.defineProperty(trace,'eventRoot',{value:{source,begin,depth:parent?.depth||0,
+      gates,seen:new Set()}});
+  }
+  function batch(trace,items){
+    const roots=items.map(([j])=>j.trace?.eventRoot).filter(Boolean);
+    if(!roots.length)return trace;
+    const first=roots.reduce((a,b)=>a.begin<b.begin?a:b);
+    const value={begin:first.begin,depth:roots.reduce((a,b)=>Math.max(a,b.depth),0),gates:first.gates,
+      source:roots.every(r=>r.source===roots[0].source)?roots[0].source:'',seen:new Set()};
+    Object.defineProperty(trace,'eventRoot',{value});
+    return trace;
+  }
+  function runtime(d,{at,time,stop,dispatch}){
+    const byNode=new Map(),results={},counts={},coverage={},end=d.flow.seconds*1000;
+    let allocation=null;
+    let pending=0,total=0,last=0,gates={};
+    const index=(id,fn)=>{
+      if(!byNode.has(id))byNode.set(id,[]);
+      byNode.get(id).push(fn);
+    };
+    function log(r,action,n=1){
+      const row={at:time(),action,n};
+      if(r.history.length<14)r.history.push(row);
+      else r.history[13]=row;
+    }
+    function later(t,fn,after=false){
+      if(t>=stop)return false;
+      pending++;
+      at(t,()=>{pending--;last=time();fn();},after);
+      return true;
+    }
+    // Measure producer outcomes independently from user filters. A learner
+    // cannot meet the downstream goal by sampling only a small subset.
+    function signal(id,stage,trace,value=0){
+      const root=trace?.eventRoot;
+      if(!root)return;
+      const source=root.source;
+      if(stage==='success'||stage==='processed'||stage==='failure'){
+        const key=id+'>'+source;
+        const row=counts[key]??={success:0,processed:0,failure:0};
+        row[stage]++;
+      }
+      if(!byNode.has(id))return;
+      allocation=null;
+      for(const fn of byNode.get(id))fn(stage,root,value);
+      // Check cardinality at each individual occurrence, including calls
+      // grouped across several links. A duplicate cannot offset a later gap.
+      if(allocation)for(const [target,count] of allocation){
+        const key=[id,source,stage,target].join('>');
+        const proof=coverage[key]??={occurrences:0,min:count,max:count};
+        proof.occurrences++;proof.min=Math.min(proof.min,count);proof.max=Math.max(proof.max,count);
+      }
+      allocation=null;
+    }
+    function complete(ticket,ok){
+      const r=ticket.state;
+      const key=ok?'succeeded':'failed';
+      r[key]++;
+      if(ok)r.firstSuccess??=time();
+      log(r,ok?'确认':'失败');
+    }
+    for(const e of d.triggers){
+      const r=results[e.id]={observed:0,matched:0,fired:0,planned:0,dispatched:0,succeeded:0,failed:0,
+        suppressed:0,blocked:0,cancelled:0,limited:0,expired:0,unclosed:0,history:[],enabled:e.enabled};
+      if(!e.enabled)continue;
+      let gateAt=null,since=null,consecutive=0,lastFire=-Infinity,latched=false,generation=0;
+      const within=root=>root.begin>=e.afterMs&&(!e.untilMs||root.begin<e.untilMs);
+      const gateValid=(t,observed=gates)=>!e.watch||own(observed,e.id)&&t>=observed[e.id]&&(!e.ageMs||t-observed[e.id]<=e.ageMs);
+      if(e.watch)index(e.watch,(stage,root)=>{
+        if(stage!==e.watchMetric||e.watchOrigin&&root.source!==e.watchOrigin||!within(root))return;
+        if(gateAt==null){r.firstGate=time();log(r,'前置成立');}
+        gateAt=time();
+        // Snapshot evidence at dispatch, not completion. Later writes must
+        // neither invalidate a prior sample nor retroactively qualify a read.
+        if(e.ageMs||!own(gates,e.id))gates={...gates,[e.id]:gateAt};
+      });
+      function reset(){
+        if(since!=null)log(r,'条件中断');
+        since=null;consecutive=0;latched=false;generation++;
+      }
+      function evaluate(ok,stamp,depth,weight=1){
+        if(!ok){reset();return;}
+        if(since==null){
+          since=stamp;
+          r.firstMatch??=time();r.firstEvaluation??=stamp;
+          log(r,'开始满足');
+        }
+        consecutive+=weight;
+        if(consecutive<e.count||stamp-since+1e-8<e.holdMs)return;
+        if(e.mode==='once'&&r.fired||e.mode==='rising'&&latched||time()-lastFire<e.cooldownMs){
+          r.suppressed++;return;
+        }
+        if(depth>=e.maxDepth){r.limited+=e.copies;return;}
+        const copies=Math.min(e.copies,e.maxEvents-r.planned,300000-total);
+        r.limited+=e.copies-copies;
+        if(!copies&&e.copies)return;
+        latched=true;lastFire=time();r.fired++;r.firstFire??=time();
+        log(r,'触发',copies);
+        r.planned+=copies;total+=copies;
+        if(!grouped&&copies){
+          allocation??=new Map();
+          allocation.set(e.to,(allocation.get(e.to)||0)+copies);
+        }
+        if(!copies)return;
+        const when=time()+e.delayMs,token=generation;
+        const sent=later(when,()=>{
+          if(e.cancel&&(token!==generation||!gateValid(when)||e.untilMs&&when>=e.untilMs)){
+            r.cancelled+=copies;log(r,'等待中恢复',copies);return;
+          }
+          r.dispatched+=copies;r.firstDispatch??=time();log(r,'派发',copies);
+          for(let i=0;i<copies;i++)dispatch({state:r,edge:e,depth:depth+1});
+        },true);
+        if(!sent){r.expired+=copies;log(r,'超出排空',copies);}
+      }
+      const buckets=new Map();
+      const grouped=e.mode==='window'||windowed(e.metric);
+      function bucket(start){
+        if(buckets.has(start))return buckets.get(start);
+        const b={n:0,success:0,depth:0};
+        buckets.set(start,b);
+        const finish=start+e.windowMs;
+        if(!later(finish,()=>{
+          buckets.delete(start);
+          if(!gateValid(finish)||finish<=e.afterMs||e.untilMs&&start>=e.untilMs)return reset();
+          let ok=b.n>=e.count;
+          if(windowed(e.metric)){
+            const value=e.metric==='errors'?(b.n-b.success)*100/Math.max(1,b.n):b.success*1000/e.windowMs;
+            ok=e.metric==='silent'?!b.success:(e.metric==='rate'||b.n>0)&&tests[e.compare](value,e.threshold);
+            r.lastValue=e.metric==='silent'?b.success:e.metric==='errors'&&!b.n?null:value;
+            if(ok)r.matched++;
+          }else r.lastValue=b.n;
+          if(ok)log(r,'窗口满足',b.n);
+          evaluate(ok,finish,b.depth,windowed(e.metric)?1:b.n);
+          consecutive=windowed(e.metric)?consecutive:0;
+        })){
+          // A not-yet-closed window is one unknown observation, not a
+          // dropped notification for each arrival inside it.
+          r.unclosed++;b.expired=true;
+        }
+        return b;
+      }
+      // Empty time windows matter for silence, rates and sustained rules.
+      // Create one timer at a time, never an array proportional to traffic.
+      if(grouped&&(windowed(e.metric)||e.holdMs||e.mode==='rising'||e.cancel)){
+        const clock=start=>{
+          if(start>=end||start+e.windowMs>=stop)return;
+          bucket(start);
+          at(start+e.windowMs,()=>clock(start+e.windowMs));
+        };
+        clock(0);
+      }
+      index(e.from,(stage,root,value)=>{
+        if(e.origin&&root.source!==e.origin)return;
+        const response=stage==='success'||stage==='failure';
+        const eligible=windowed(e.metric)||['success','failure','latency'].includes(e.metric)?response:
+          ['queue','size','occupancy'].includes(e.metric)?stage===e.metric:
+          ['unavailable','restored'].includes(e.metric)?stage==='unavailable'||stage==='restored':
+          ['hit','miss'].includes(e.metric)?stage==='hit'||stage==='miss':
+          ['delivered','exhausted'].includes(e.metric)?stage==='delivered'||stage==='exhausted':stage===e.metric;
+        if(!eligible)return;
+        r.observed++;
+        if(!within(root)||!gateValid(root.begin,root.gates)){
+          r.blocked++;
+          if((e.untilMs&&root.begin>=e.untilMs)||(gateAt!=null&&e.ageMs&&root.begin>gateAt+e.ageMs))reset();
+          return;
+        }
+        if(windowed(e.metric)){
+          const b=bucket(Math.floor(time()/e.windowMs)*e.windowMs);
+          if(b.expired)return;
+          b.n++;b.success+=+(stage==='success');b.depth=Math.max(b.depth,root.depth);return;
+        }
+        const ok=numeric(e.metric)?tests[e.compare](value,e.threshold):stage===e.metric;
+        if(numeric(e.metric))r.lastValue=value;
+        if(!ok){if(!grouped)reset();return;}
+        if(e.unique){
+          if(root.seen.has(e.id)){r.suppressed++;return;}
+          root.seen.add(e.id);
+        }
+        r.matched++;
+        if(grouped){
+          const b=bucket(Math.floor(time()/e.windowMs)*e.windowMs);
+          if(b.expired)return;
+          b.n++;b.depth=Math.max(b.depth,root.depth);
+        }else evaluate(true,e.holdMs?root.begin:time(),root.depth);
+      });
+    }
+    function report(){
+      for(const r of Object.values(results)){
+        r.open=r.dispatched-r.succeeded-r.failed;
+        r.unfinished=r.open+r.limited+r.expired;
+      }
+      const truncated=Object.values(results).reduce((a,r)=>a+r.limited+r.expired,0);
+      const unclosed=Object.values(results).reduce((a,r)=>a+r.unclosed,0);
+      return {events:results,observations:counts,coverage,truncated,unclosed};
+    }
+    return {signal,complete,report,get gates(){return gates;},get pending(){return pending;},get last(){return last;}};
+  }
+  L.Events={make,clock,connect,extend,metrics,modes,comparisons,numeric,windowed,bounded,
+    available,problem,describe,seconds,windowCost,windowCosts,tag,batch,runtime};
+})();
+
 /* Multi-workload scenarios share the v1 canvas, placement planner, hardware
  * scheduler and event calendar.  Keep the only persisted extension small:
  * case, tier, decisions, role bindings, independent clocks and I/O intent.
@@ -5646,13 +6080,13 @@
     s3:'s3 minio',kafka:bus,rabbit:'rabbit kafka sqs pubsub',sqs:'sqs pubsub kafka rabbit',
     pubsub:'pubsub sqs kafka rabbit',flink:'flink spark',spark:'spark flink'
   };
-  const specOf=d=>d.arch&&blueprint(d.arch.id,d.arch.level,d.arch.settings);
+  const specOf=d=>d.arch&&blueprint(d.arch.id,d.arch.level,d.arch.settings,d.arch.plan==='b');
   function blueprint(id,level,settings={},alt=false) {
     assert(typeof id==='string'&&own(lessons,id)&&[1,2,3].includes(level),'无效的架构案例或难度。');
     assert(settings&&typeof settings==='object'&&!Array.isArray(settings),'架构决策格式错误');
-    const roles=Object.create(null),lanes=[],edges=[],controls=[],effects={},anchors=[];
+    const roles=Object.create(null),lanes=[],edges=[],triggers=[],controls=[],effects={},anchors=[];
     const pick=(a,b,c)=>[a,b,c][level-1];
-    const spec={id,level,pick,alt,plus:level>1,pro:level===3,controls,roles,lanes,edges,anchors,effects,
+    const spec={id,level,pick,alt,plus:level>1,pro:level===3,controls,roles,lanes,edges,triggers,anchors,effects,
       settings:{},title:L.interviews[id].title,cells:1,unit:'业务请求',seconds:12,boost:pick(1.5,2,2.5),
       goal:pick(97,98,99),recover:pick(90,93,95),criteria:[],probes:[],assets:[],hosts:[]};
     function field(f){
@@ -5720,13 +6154,20 @@
       load(key);
       effects[key].io={when,ops,bytes};
     }
+    function trigger(from,to,options={},sync=[],contract={}){
+      const lane=lanes.find(l=>l.key===to);
+      assert(roles[from]&&lane,'事件起点或接收流程不存在');
+      lane.triggered=true;lane.clock='event';lane.every=1;
+      roles[to].clock=L.Events.clock();
+      triggers.push({from,to,...options,sync,contract});
+    }
     function anchor(...keys){anchors.push(...keys);}
     function expect(title,target){spec.criteria.push({title,target});}
     function test(fn){spec.probes.push(fn);}
     function host(keys,name,params){
       spec.hosts.push({keys:split(keys),h:L.host('hPool'+(spec.hosts.length+1),'server',name,params)});
     }
-    Object.assign(spec,{choose,num,part,app,db,queue,wire,line,flow,load,io,anchor,expect,test,host});
+    Object.assign(spec,{choose,num,part,app,db,queue,wire,line,flow,load,io,trigger,anchor,expect,test,host});
     lessons[id](spec);
     for(const control of controls)control.note||=spec.guidance?.[control.key];
     // Order only the dependencies the business needs. Parallel branches
@@ -5764,14 +6205,22 @@
         return d;
       }
     }
-    const {out,order}=L.graph(d),rows=new Map(),cols=[];
+    // Prefer left-to-right dispatch paths when possible. Feedback is
+    // perfectly valid for events and does not block layout of the data DAG.
+    const layout={nodes:d.nodes,edges:[...d.edges]};
+    for(const e of d.triggers||[]){
+      const seen=new Set([e.to]);
+      for(const id of seen)for(const a of layout.edges)if(id===a.from)seen.add(a.to);
+      if(!seen.has(e.from)&&!layout.edges.some(a=>a.from===e.from&&a.to===e.to))layout.edges.push(e);
+    }
+    const {out,order}=L.graph(layout,true),rows=new Map(),cols=[];
     for(const n of order){
       const col=rows.get(n.id)||0;
       (cols[col]??=[]).push(n);
       for(const e of out.get(n.id))rows.set(e.to,Math.max(rows.get(e.to)||0,col+1));
     }
     const parents=new Map(order.map(n=>[n.id,[]])),index=new Map();
-    for(const e of d.edges)parents.get(e.to).push(e.from);
+    for(const e of layout.edges)parents.get(e.to).push(e.from);
     for(const [x,col] of cols.entries()){
       const pos=n=>{const p=parents.get(n.id);return p.reduce((a,k)=>a+index.get(k),0)/Math.max(1,p.length);};
       col.sort((a,b)=>pos(a)-pos(b));
@@ -5782,13 +6231,62 @@
     }
     return d;
   }
+  // These operations back both the assembly checklist and the free-hand
+  // editor. No hidden edges, hosts or answer graph live in a blank design.
+  function blankFor(id,level=2,plan='a'){
+    const s=blueprint(id,level,{},plan==='b');
+    return L.validate({format:'myNotes-system-design',version:1,name:s.title+' · '+levels[level],
+      flow:{...L.profile(),mode:'spike',seconds:s.seconds,begin:Math.floor(s.seconds/3),
+        length:Math.ceil(s.seconds/4),factor:s.boost,arrival:'fixed',drain:Math.max(10,s.drain||0)},
+      arch:{version:1,id,level,plan:s.alt?'b':'a',settings:{...s.settings}},nodes:[],edges:[],triggers:[]});
+  }
+  function assignHost(d,n,s=specOf(d)){
+    const pool=s.hosts.find(p=>p.keys.includes(n.role));
+    if(!pool||n.on?.length)return;
+    if(!d.hosts?.some(h=>h.id===pool.h.id))(d.hosts??=[]).push(copy(pool.h));
+    n.on=[pool.h.id];
+  }
+  function steps(d,s=specOf(d)){
+    const role=key=>d.nodes.find(n=>n.role===key);
+    const parts=Object.values(s.roles).filter(r=>!r.optional).map(r=>({kind:'part',key:r.key,name:r.name,
+      host:s.hosts.find(p=>p.keys.includes(r.key))?.h.name,type:r.type,found:role(r.key)?.id,ready:true}));
+    function step(ref,i,event){
+      const a=role(ref.from),b=role(ref.to);
+      const found=a&&b&&(event?d.triggers||[]:d.edges).find(e=>e.from===a.id&&e.to===b.id);
+      const ready=!!(a&&b&&(!event||triggerFor(d,ref,'v1')));
+      return {kind:event?'event':'wire',key:i,ref,name:s.roles[ref.from].name+' → '+s.roles[ref.to].name,
+        from:a?.id,to:b?.id,ready,found:found?.id};
+    }
+    return [...parts,...s.edges.map((e,i)=>step(e,i,false)),...s.triggers.map((e,i)=>step(e,i,true))];
+  }
+  function addStep(d,step,s=specOf(d)){
+    assert(step.ready&&!step.found,'请先放置上游、下游及前置组件，并检查是否已连接。');
+    const used=id=>[...d.nodes,...d.edges,...(d.triggers||[])].some(v=>v.id===id);
+    let id=step.key;
+    if(step.kind==='part'){
+      assert(!used(id),'已有其他组件占用这个标识');
+      const n=recipe(s.roles[id]);assignHost(d,n,s);d.nodes.push(n);
+    }else{
+      const event=step.kind==='event',prefix=event?'v':'e';
+      let i=step.key+1;while(used(prefix+i))i++;
+      id=prefix+i;
+      if(event)L.Events.connect(d,triggerFor(d,step.ref,id));
+      else{
+        const {from,to,...opts}=step.ref;
+        const link=L.makeEdge(id,step.from,step.to,opts);
+        const role=id=>d.nodes.find(n=>n.id===id)?.role;
+        const at=d.edges.findIndex(e=>e.from===step.from&&
+          s.edges.findIndex(v=>v.from===from&&v.to===role(e.to))>step.key);
+        if(at<0)d.edges.push(link);else d.edges.splice(at,0,link);
+      }
+    }
+    arrange(d);
+    return id;
+  }
   function designFor(id,level=2,variant='a'){
     const s=blueprint(id,level,{},variant==='b');
     const blank=variant==='start';
-    const flow={...L.profile(),mode:'spike',seconds:s.seconds,begin:Math.floor(s.seconds/3),
-      length:Math.ceil(s.seconds/4),factor:s.boost,arrival:'fixed',drain:Math.max(10,s.drain||0)};
-    const d={format:'myNotes-system-design',version:1,name:s.title+' · '+levels[level],flow,
-      arch:{version:1,id,level,settings:{...s.settings}},nodes:[],edges:[]};
+    const d=blankFor(id,level,variant);
     for(const r of Object.values(s.roles)){
       if(blank?!s.anchors.includes(r.key):r.optional)continue;
       const n=recipe(r);
@@ -5803,9 +6301,127 @@
       }
       if(s.hosts.length)d.hosts=s.hosts.map(p=>p.h);
       for(const {h,keys} of s.hosts)for(const n of d.nodes)if(keys.includes(n.id))n.on=[h.id];
+      d.triggers=legacyTriggers(d);
       arrange(d);
     }
     return L.validate(d);
+  }
+  function triggerFor(d,ref,id,from,to){
+    const idFor=role=>d.nodes.find(n=>n.role===role)?.id;
+    const {sync,contract,...rest}=ref;
+    const link=L.Events.make(id,from||idFor(ref.from),to||idFor(ref.to),{...rest,
+      from:from||idFor(ref.from),to:to||idFor(ref.to)});
+    for(const k of ['origin','watch','watchOrigin'])if(link[k])link[k]=idFor(link[k]);
+    if(!link.from||!link.to||['origin','watch','watchOrigin'].some(k=>ref[k]&&!link[k]))return null;
+    const cost=contract?.windowWork;
+    if(cost){
+      link.windowNode=idFor(cost.role);
+      if(!link.windowNode)return null;
+      link.windowCpu=cost.perSecond;
+    }
+    if(sync?.length)link.sync=Object.fromEntries(sync.map(k=>[k,link[k]]));
+    return link;
+  }
+  function legacyTriggers(d){
+    const s=specOf(d),taken=new Set([...d.nodes,...d.edges].map(n=>n.id));
+    return s.triggers.map((ref,i)=>{
+      let index=i+1;
+      while(taken.has('v'+index))index++;
+      taken.add('v'+index);
+      return triggerFor(d,ref,'v'+index);
+    }).filter(Boolean);
+  }
+  // Remember the last template value. A manual edit detaches just that field
+  // until the learner explicitly reapplies the event preset.
+  function syncTrigger(d,raw,e,s){
+    if(!s||!raw.sync)return;
+    const role=id=>d.nodes.find(n=>n.id===id)?.role;
+    const ref=s.triggers.find(t=>t.from===role(e.from)&&t.to===role(e.to));
+    for(const k of ref?.sync||[]){
+      if(!own(raw.sync,k)||e[k]!==raw.sync[k])continue;
+      (e.sync??={})[k]=e[k]=ref[k];
+    }
+  }
+  // Only the rubric needs the reference cost. The live run reads the
+  // editable coefficient and target on the event link itself.
+  function eventWorkFloors(d,s){
+    const floors=new Map();
+    for(const ref of s.triggers){
+      const rule=ref.contract?.windowWork;
+      if(!rule)continue;
+      const id=k=>d.nodes.find(n=>n.role===k)?.id;
+      const e=d.triggers?.find(e=>e.enabled&&e.mode==='window'&&e.from===id(ref.from)&&e.to===id(ref.to));
+      if(e)floors.set(rule.role,rule.perSecond*1000/e.windowMs);
+    }
+    return floors;
+  }
+  function eventJournal(d,result){
+    const s=specOf(d);
+    // This compatibility view is read-only. No assessment can create
+    // work, change clocks, or otherwise mutate the simulation.
+    const journal={};let first=Infinity;
+    for(const ref of s.triggers){
+      const edges=d.triggers?.filter(e=>e.enabled&&d.nodes.some(n=>n.id===e.from&&n.role===ref.from)&&
+        d.nodes.some(n=>n.id===e.to&&n.role===ref.to))||[];
+      for(const e of edges){
+        const r=result.events?.[e.id];
+        if(!r)continue;
+        journal.requested=(journal.requested||0)+r.planned;
+        const at=r.firstSuccess??(r.firstDispatch??Infinity)+1e9;
+        if(at>first)continue;
+        first=at;
+        Object.assign(journal,{sample:r.firstGate,pending:r.firstMatch,firstEvaluation:r.firstEvaluation,
+          fire:r.firstFire,received:result.lanes[ref.to]?.firstDelivery,delay:e.delayMs,hold:e.holdMs});
+      }
+    }
+    return journal;
+  }
+  function workload(raw,n,d,source){
+    const effect=source?copy(source):{};
+    if(source?.read){
+      effect.read={default:source.read.default};
+      for(const item of d.nodes)if(item.role&&own(source.read,item.role))effect.read[item.id]=source.read[item.role];
+    }
+    if(own(raw,'work')){
+      assert(!L.isSource(n)&&raw.work&&typeof raw.work==='object'&&!Array.isArray(raw.work),'额外开销仅用于处理组件。');
+      const work=n.work={};
+      for(const [k,hi] of [['cpu',3600000],['ram',1e9],['volume',1e12],['readMs',3600000]])if(own(raw.work,k)){
+        const v=raw.work[k];assert(Number.isFinite(v)&&v>=0&&v<=hi,'无效的额外开销 · '+k);
+        work[k]=v;
+        if(k==='readMs'){
+          assert(n.type==='prometheus','专用读取成本仅用于时序库。');
+          effect.read={default:v};
+        }else effect[k]=v;
+      }
+      if(own(raw.work,'io')){
+        const io=raw.work.io;
+        assert(io&&['write','read','scan','put','get','publish'].includes(io.when)&&
+          [io.ops,io.bytes].every(v=>Number.isFinite(v)&&v>=0&&v<=1e9),'每次操作的额外 I/O 无效。');
+        effect.io=work.io={when:io.when,ops:io.ops,bytes:io.bytes};
+      }
+    }
+    if(Object.keys(effect).length)Object.defineProperty(n,'extraLoad',{value:{cpu:0,ram:0,volume:0,...effect}});
+  }
+  // Bake live work costs, clocks and placement into an ordinary canvas. No
+  // case id, source names or grading roles are needed to replay the traffic.
+  function portable(design){
+    const d=L.validate(design),next=copy(d);
+    delete next.arch;
+    for(const [i,n] of next.nodes.entries()){
+      const cost=d.nodes[i].extraLoad;
+      if(cost){
+        const {read,baseCpu,...work}=cost;
+        if(baseCpu!=null)work.cpu=baseCpu;
+        n.work=work;
+        if(read){
+          n.work.readMs=read.default;
+          for(const e of [...next.edges,...(next.triggers||[])])if(e.to===n.id&&e.access==='read')e.readMs??=read[e.from]??read.default;
+        }
+      }
+      delete n.role;
+    }
+    for(const e of next.triggers||[])delete e.sync;
+    return L.validate(next);
   }
   function supportsAccess(n,op){
     const family=L.familyOf(n);
@@ -5817,14 +6433,15 @@
     if(own(original,'arch')){
       const a=original.arch;
       assert(a&&a.version===1&&a.settings,'未知的架构练习版本');
-      s=blueprint(a.id,a.level,a.settings);
-      d.arch={version:1,id:s.id,level:s.level,settings:{...s.settings}};
+      assert(a.plan==null||['a','b'].includes(a.plan),'未知的参考版本');
+      s=blueprint(a.id,a.level,a.settings,a.plan==='b');
+      d.arch={version:1,id:s.id,level:s.level,plan:s.alt?'b':'a',settings:{...s.settings}};
     }
     for(const [i,n] of d.nodes.entries()){
       const raw=original.nodes[i];
       if(own(raw,'clock')){
         const c=raw.clock;
-        assert(L.isSource(n)&&c&&['steady','pulse'].includes(c.mode)&&Number.isInteger(c.every)&&
+        assert(L.isSource(n)&&c&&['steady','pulse','event'].includes(c.mode)&&Number.isInteger(c.every)&&
           c.every>=1&&c.every<=300&&Number.isInteger(c.offset)&&c.offset>=0&&c.offset<c.every,
           '独立时钟仅用于流量源，周期 1–300 秒，起始偏移需小于周期。');
         n.clock={mode:c.mode,every:c.every,offset:c.offset};
@@ -5833,17 +6450,28 @@
         const r=s?.roles[raw.role];
         assert(typeof raw.role==='string'&&r&&r.types.includes(n.type),'职责与技术不兼容。请先调整职责或选择兼容技术。');
         n.role=r.key;
-        const effect=s.effects[r.key];
-        if(effect)Object.defineProperty(n,'extraLoad',{value:effect});
-        if(r.bind)r.bind(n);
+        if(r.bind){
+          const dormant=n.clock?.mode==='event';
+          r.bind(n);if(dormant)n.clock=L.Events.clock();
+        }
       }
     }
+    for(const [i,n] of d.nodes.entries())workload(original.nodes[i],n,d,s?.effects[n.role]);
     for(const [i,e] of d.edges.entries()){
       const op=original.edges[i].access;
       if(op!=null){
         const target=d.nodes.find(n=>n.id===e.to);
         assert(target&&supportsAccess(target,op),'连线目标不支持这种读写操作。全表扫描只适用于数据库。');
         e.access=op;
+      }
+      const readMs=original.edges[i].readMs;
+      if(readMs!=null){
+        const n=d.nodes.find(n=>n.id===e.to);
+        assert(op==='read'&&n.type==='prometheus'&&Number.isFinite(readMs)&&readMs>=0&&readMs<=3600000,
+          '按来源计算读取的开销仅用于时序库的读取连接。');
+        e.readMs=readMs;
+        if(!n.extraLoad?.read)assert(false,'请先在时序库上启用专用读取成本。');
+        n.extraLoad.read[e.from]=readMs;
       }
     }
   }
@@ -5872,7 +6500,7 @@
     }
     return L.validate(next);
   }
-  const A={lessons,levels,decisionFields,revise,supportsAccess,split,blueprint,specOf,recipe,arrange,designFor,extend,copy,
+  const A={lessons,levels,decisionFields,revise,supportsAccess,split,blueprint,specOf,recipe,arrange,designFor,blankFor,assignHost,steps,addStep,extend,copy,triggerFor,legacyTriggers,syncTrigger,eventWorkFloors,eventJournal,portable,
     define(id,build){assert(own(L.interviews,id)&&!lessons[id],'重复的架构案例 '+id);lessons[id]=build;}};
   L.Arch=A;
 })();
@@ -5890,8 +6518,7 @@
   const each=(r,fn)=>{if(Array.isArray(r))for(const item of r)each(item,fn);else if(r)fn(r);};
   function observe(d){
     const spec=A.specOf(d),lanes=new Map();
-    const tests=new Map(),required=new Map(),journal={};
-    const triggered=new Set(spec.lanes.filter(l=>l.triggered).map(l=>l.key));
+    const tests=new Map(),required=new Map();
     // A successful producer invocation creates a private branch token.
     // Segments from different renditions can finish out of order, but a
     // sibling branch cannot claim another rendition's conversion.
@@ -5903,7 +6530,6 @@
       branches.set(child,{key:pairs[role],used:false});
       return child;
     }
-    let emit;
     for(const lane of spec.lanes){
       const {key,name,ms,api=ms,goal}=lane;
       const row={key,name,ms,api,goal,sent:0,accepted:0,delivered:0,good:0,missing:0,late:0,
@@ -5995,8 +6621,7 @@
       for(const k of Object.keys(t.ready))if(t.ready[k]<=t.ack)
         row.beforeAck[k]=(row.beforeAck[k]||0)+1;
       const elapsed=now-t.begin;
-      row.delivered++;row.lag.push(elapsed);
-      spec.react?.({key:row.key,begin:t.begin,now,emit,journal,hits:t.hits});
+      row.delivered++;row.firstDelivery??=now;row.lag.push(elapsed);
       if(elapsed<=row.ms&&t.ack-t.begin<=row.api)row.good++;
       else row.late++;
       const sec=Math.floor(now/1000);
@@ -6042,8 +6667,7 @@
         if(role&&lane.refusal===role)t.policy=true;
       });
     }
-    return {launch,record,dispatch,descend,accept,asyncWork,batch,report,journal,refuse,
-      triggered:n=>triggered.has(n.role),listen:fn=>{emit=fn;}};
+    return {launch,record,dispatch,descend,accept,asyncWork,batch,report,refuse};
   }
   A.observe=observe;
 })();
@@ -6131,12 +6755,69 @@
     return {d,result,a,s,checks,facts,story,laneRows,nodes,node,tune,stat,paths,active,lanes,independent,order,
       check,fact,event,round,f,per};
   }
+  // A derived input has two obligations. The real producer must cause the
+  // dispatches, and the receiver must separately meet its delivery budget.
+  function verifyEvents(ctx){
+    const {d,s,result,check,node}=ctx;
+    const targetIds=new Set();
+    for(const ref of s.triggers){
+      const producer=node(ref.from),target=node(ref.to),origin=node(ref.origin);
+      const from=producer?.id,to=target?.id;
+      const edges=(d.triggers||[]).filter(e=>e.enabled&&e.to===to&&e.from===from);
+      const stats=edges.map(e=>result.events?.[e.id]).filter(Boolean);
+      const dispatched=stats.reduce((a,r)=>a+r.dispatched,0);
+      let good=edges.length>0&&stats.length===edges.length&&stats.every(r=>!r.expired&&!r.limited);
+      const metric=ref.metric||'success',rule=s.roles[ref.from].name+' → '+s.roles[ref.to].name;
+      let expected='符合条件后派发，且无超限或截断';
+      if(ref.watch){
+        // Check every delivery path. A second unconditional notification
+        // must not be covered by the first edge's evidence.
+        good&&=edges.every((e,i)=>{
+          const seen=stats[i];
+          return seen.firstGate!=null&&seen.firstMatch>=seen.firstGate&&seen.firstDispatch>=seen.firstMatch&&
+            e.watch===node(ref.watch)?.id&&e.watchOrigin===node(ref.watchOrigin)?.id&&e.watchMetric===ref.watchMetric&&
+            e.origin===origin?.id&&e.metric===metric&&e.afterMs>=ref.afterMs&&e.holdMs>=(ref.contract?.minHoldMs||0);
+        });
+        expected='异常采样写入后规则成功读取，才能通知';
+      }else if(ref.mode==='window'){
+        good&&=edges.length===1&&edges[0].mode==='window'&&edges[0].metric===metric&&
+          edges[0].count===1&&!edges[0].origin&&!edges[0].afterMs&&!edges[0].untilMs&&!edges[0].watch&&
+          stats[0].fired>0&&stats[0].fired===dispatched&&stats[0].suppressed===0&&!edges[0].holdMs;
+        expected='每个发生过变更的窗口恰好生成一次';
+      }else{
+        const producerCount=result.observations?.[from+'>'+origin?.id]?.[metric]||0;
+        const wanted=producerCount*(ref.copies||1);
+        const proof=result.coverage?.[[from,origin?.id,metric,to].join('>')];
+        good&&=dispatched===wanted&&stats.every(r=>!r.cancelled)&&
+          edges.every(e=>e.mode!=='window'&&e.metric===metric&&(!e.origin||e.origin===origin?.id))&&
+          (producerCount===0||proof?.occurrences===producerCount&&proof.min===(ref.copies||1)&&proof.max===proof.min);
+        expected=producerCount+' 次上游完成，每次派发 '+(ref.copies||1)+' 次，合计 '+wanted+' 次';
+        if(!good&&dispatched===wanted)expected+='。实际覆盖 '+(proof?.occurrences||0)+' 次完成';
+      }
+      targetIds.add(to);
+      check(rule+' · 事件来源',good,edges.length?dispatched+' 次派发':'没有启用的事件线',expected,
+        '点紫色虚线检查观察节点、来源过滤、触发指标、倍率和排空时限。',ref.from+' '+ref.to,'contract');
+    }
+    for(const id of targetIds){
+      const n=d.nodes.find(v=>v.id===id);
+      if(!n)continue;
+      const allowed=s.triggers.filter(t=>t.to===n.role).map(t=>node(t.from)?.id);
+      const extra=d.triggers.some(e=>e.enabled&&e.to===id&&!allowed.includes(e.from));
+      if(extra||n.clock?.mode!=='event')check(n.name+' · 来源',false,'存在额外输入','只接收题设的上游事件',
+        '移除额外触发，检查输入时钟。',n.role,'contract');
+    }
+  }
   function review(d,result,a,round='live'){
     const ctx=context(d,result,a,round);
     const {s,check,checks,lanes,laneRows,nodes,stat}=ctx;
     // A count window or duplicate role that invalidates evidence must
     // also fail the live business report and capacity probes.
     for(const message of gates(d))check('交付约束',false,message,'每条凭据对应有效的交付',message,'','contract');
+    verifyEvents(ctx);
+    if(result.unclosed)check('事件窗口',false,result.unclosed+' 个窗口未结束','完成观察后再评估派发',
+      '延长排空时长，或缩短窗口。','','contract');
+    if(result.truncated)check('事件完整性',false,result.truncated+' 次截断','全部应派发的事件在观察时限内进入下游',
+      '检查事件代数、每条线的上限、分组等待与排空时长。','','contract');
     for(const lane of s.lanes){
       const row=lanes[lane.key],goal=round==='fault'?(lane.recover??s.recover):lane.goal;
       const required=lane.need.map(expr=>expr.split('|').map(t=>{
@@ -6221,8 +6902,16 @@
       }else if(n)incident={name:n.name,kind:fault.kind,start:n.p.at,seconds:n.p.down,factor:n.p.slow,
         replicas:1,members:[n.name],ids:[n.id]};
     }
+    const eventRows=(d.triggers||[]).map(e=>{
+      const r=result.events[e.id];
+      const name=id=>d.nodes.find(n=>n.id===id)?.name;
+      return {id:e.id,from:name(e.from),to:name(e.to),rule:L.Events.describe(e),
+        observed:r.observed,matched:r.matched,fired:r.fired,dispatched:r.dispatched,
+        succeeded:r.succeeded,failed:r.failed,open:r.open,clipped:r.expired+r.limited,
+        cancelled:r.cancelled,unclosed:r.unclosed,at:r.firstDispatch,ack:r.firstSuccess};
+    });
     const healthy=checks.every(c=>c.pass);
-    return {round,roundName:roundNames[round],checks,lanes:laneRows,facts:ctx.facts,story:ctx.story,
+    return {round,eventRows,roundName:roundNames[round],checks,lanes:laneRows,facts:ctx.facts,story:ctx.story,
       pass:healthy,id:s.id,level:s.level,cells:s.cells,primary:main.key,cost,unit,units,basis,fleetCost,fault,incident,
       pressure:peak?{name:peak.name,kind:peak.kind,id:peak.id,limit:peak.cap}:null};
   }
@@ -6232,7 +6921,7 @@
       seed:{normal:37,peak:73,fault:109}[key],arrival:'fixed'};
     const norm=A.blueprint(s.id,s.level);
     for(const field of norm.controls)if(field.given)next.arch.settings[field.key]=field.initial;
-    const fixed=A.specOf(next);
+    const fixed=A.specOf(next),windowCosts=A.eventWorkFloors(next,fixed),linkedCosts=L.Events.windowCosts(next);
     for(const h of next.hosts||[])h.down=0;
     for(const n of next.nodes){
       const r=fixed.roles[n.role];
@@ -6243,6 +6932,20 @@
         continue;
       }
       n.p.fault='off';
+      const floor=fixed.effects[n.role];
+      if(windowCosts.has(n.role)){
+        const missing=windowCosts.get(n.role)-(linkedCosts.get(n.id)||0);
+        if(missing>(n.work?.cpu??floor?.cpu??0))(n.work??={}).cpu=missing;
+      }
+      if(floor&&n.work){
+        for(const k of ['cpu','ram','volume'])if(n.work[k]!=null)n.work[k]=Math.max(n.work[k],floor[k]||0);
+        if(floor.io&&n.work.io&&(!['ops','bytes'].every(k=>n.work.io[k]>=floor.io[k])||n.work.io.when!==floor.io.when))delete n.work.io;
+        if(floor.read)delete n.work.readMs;
+      }
+      if(floor?.read)for(const e of [...next.edges,...(next.triggers||[])])if(e.to===n.id&&e.readMs!=null){
+        const role=next.nodes.find(v=>v.id===e.from)?.role;
+        e.readMs=Math.max(e.readMs,floor.read[role]??floor.read.default);
+      }
       // A learner may calibrate arbitrary workloads on the open canvas.
       // In a scored comparison the same job has a common minimum work cost.
       const base=L.defaults(n.type);
@@ -6293,8 +6996,15 @@
     const matched=key=>nodes.filter(n=>n.role===key);
     if(!matched(s.hazard.key).length)errors.push('故障轮需要「'+s.roles[s.hazard.key].name+'」职责，请先为对应的组件分配职责。');
     for(const key of s.anchors)if(!matched(key).some(n=>n.id===key))errors.push('需保留题设端点「'+s.roles[key].name+'」。');
+    for(const t of s.triggers){
+      if(!d.triggers?.some(e=>e.enabled&&matched(t.from).some(n=>n.id===e.from)&&matched(t.to).some(n=>n.id===e.to)))
+        errors.push('缺少启用的事件线「'+s.roles[t.from].name+' → '+s.roles[t.to].name+'」。选择「事件」后连接两端。');
+    }
     for(const n of nodes){
       const r=s.roles[n.role];
+      if(r?.source&&!s.lanes.find(l=>l.key===r.key)?.triggered&&
+        (n.clock?.mode==='event'||d.triggers?.some(e=>e.to===n.id)))
+        errors.push('「'+r.name+'」是题设外部或定时输入。请移除接入它的事件线，恢复原到达时钟。');
       if(L.isSource(n)&&(!r?.source||n.id!==r.key))errors.push('评审只使用题设输入，移除额外的流量源。');
       if(n.p.windowMs&&L.tune(n).emit==='count'){
         const allowed=(s.id==='aggregate'&&n.role==='window')||(s.id==='short'&&n.role==='events');
@@ -6331,6 +7041,10 @@
         continue;
       }
       const a=L.tune(node),b=L.tune(tested);
+      for(const [k,title] of [['cpu','额外 CPU ms'],['ram','额外内存 MiB'],['volume','额外存储 MiB']]){
+        const x=node.extraLoad?.[k]??0,y=tested.extraLoad?.[k]??0;
+        if(x!==y)changes.push([node.name,title,x,y]);
+      }
       for(const [k,title] of Object.entries(labels)){
         const x=node.p[k]??a[k],y=tested.p[k]??b[k];
         if(Number.isFinite(x)&&Number.isFinite(y)&&x!==y)changes.push([node.name,title,x,y]);
@@ -6421,12 +7135,12 @@
         const pass=r.ok>0&&r.p95!=null&&r.p95<=budget&&r.loss<=loss&&backgroundLoss<=loss&&onTime>=slo&&r.review.pass;
         const lanes=r.review.lanes.map(l=>({key:l.key,name:l.name,ratio:l.ratio,sent:l.sent,good:l.good,p95:l.p95}));
         return {seed,sent:r.sent,failed:r.failed,open:r.open,endOpen:r.timeline[period-1].open,p95:r.p95,
-          throughput:r.throughput,loss:r.loss,onTime,backgroundLoss,pass,failures,lanes};
+          throughput:r.throughput,loss:r.loss,truncated:r.truncated||0,unclosed:r.unclosed||0,onTime,backgroundLoss,pass,failures,lanes};
       });
       const sum=k=>runs.reduce((s,r)=>s+r[k],0),max=k=>Math.max(...runs.map(r=>r[k]));
       const row={rate,sent:sum('sent'),failed:sum('failed'),open:sum('open'),endOpen:max('endOpen'),
         p95:runs.some(r=>r.p95==null)?null:max('p95'),throughput:sum('throughput')/repeats,
-        loss:max('loss'),onTime:Math.min(...runs.map(r=>r.onTime)),backgroundLoss:max('backgroundLoss'),
+        loss:max('loss'),onTime:Math.min(...runs.map(r=>r.onTime)),backgroundLoss:max('backgroundLoss'),truncated:max('truncated'),unclosed:max('unclosed'),
         failures:[...new Set(runs.flatMap(r=>r.failures))],pass:runs.every(r=>r.pass),runs};
       record.push(row);report(row);seen.set(rate,row.pass);
       return row.pass;
@@ -6551,9 +7265,8 @@
     b.roles.tick.bind=n=>{n.clock={mode:'pulse',every:evalSec,offset:0};};
     app('rule','规则评估',1,'alarm',{},'读取最新状态。连续超过 for 才触发下方的通知流。');
     wire('rule','tsdb',{access:'read',kb:.125,label:'最新窗口'});
-    flow('alarm','触发告警',1,2000,'router channel',{type:'event',clock:'pulse',every:60,triggered:true,once:['channel'],
+    flow('alarm','触发告警',1,2000,'router channel',{type:'event',once:['channel'],
       note:'只有规则进入 firing 状态并等完分组窗口，才开始一次或多次真实的通知调用。'});
-    b.signals=[['rule','alarm','触发并等待分组']];
     app('router','告警路由',.6,'custom',{},'按本题的服务或故障域分组，过滤被抑制或静默的目标。');
     app('channel','值班渠道',9,'notify',{lanes:4},'渠道确认表示通知交付。值班人员是否阅读需要人工验证。');
     anchor('channel');
@@ -6576,19 +7289,9 @@
     const incident=4000,limit=pick(45,38,30),affected=pick(4,80,500);
     // A target sampled just before the incident is observed one period
     // later. The latest completed ingest and evaluation are both required.
-    b.react=({key,begin,now,emit,journal:j})=>{
-      if(key==='src'&&begin>=incident+every*1000)j.sample??=now;
-      if(key==='tick'&&j.sample!=null&&begin>=j.sample){
-        j.pending??=now;j.firstEvaluation??=begin;
-        if(j.fire==null&&begin>=j.firstEvaluation+hold*1000){
-          j.fire=now;
-          const pages={service:1,zone:2,raw:affected,mute:0}[group];
-          j.requested=pages;
-          if(pages)emit('alarm',now+wait*1000,pages);
-        }
-      }
-      if(key==='alarm')j.received??=now;
-    };
+    b.trigger('rule','alarm',{label:'规则持续命中',origin:'tick',mode:'once',watch:'tsdb',watchMetric:'write',
+      watchOrigin:'src',afterMs:incident+every*1000,holdMs:hold*1000,delayMs:wait*1000,cancel:true,
+      copies:{service:1,zone:2,raw:affected,mute:0}[group]},['afterMs','holdMs','delayMs','copies'],{minHoldMs:4000});
     b.expect('故障到渠道确认','≤ '+limit+' 秒');
     b.expect('抖动与通知风暴','1–2 条，规则条件持续命中至少 4 秒');
     b.expect('样本完整与新鲜','周期 ≤ '+pick(15,15,10)+' 秒，覆盖本区全部序列，写入达到该轮按时目标');
@@ -6596,7 +7299,7 @@
     if(b.plus)b.expect('历史数据可查','至少 7 天热数据，先读热块再归档');
     if(b.pro)b.expect('监控本身失联','监控主机失效后仍有独立观测');
     test(({check,fact,event,result,lanes,laneRows,active,independent,node,tune,f,order})=>{
-      const j=result.journal;
+      const j=result.journal,actualHold=(j.hold??hold*1000)/1000,actualWait=(j.delay??wait*1000)/1000;
       const latency=j.received==null?null:(j.received-incident)/1000;
       const pages=lanes.alarm.counts.channel||0;
       const actual=lanes.src.delivered*samples*cells/Math.max(1,result.inputSeconds);
@@ -6614,12 +7317,12 @@
       const at=t=>t==null?'未发生':f(t/1000,3)+' s';
       event('4 s','故障开始','同一服务的 '+affected+' 个目标出现异常');
       event(at(j.sample),'发现异常样本','计入最不利的一次采集相位');
-      event(at(j.pending),'首次命中规则','进入 pending，等待持续 '+hold+' 秒');
-      event(at(j.fire),'规则触发','进入 firing，等待分组 '+wait+' 秒');
+      event(at(j.pending),'首次命中规则','进入 pending，等待持续 '+actualHold+' 秒');
+      event(at(j.fire),'规则触发','进入 firing，等待分组 '+actualWait+' 秒');
       event(at(j.received),'渠道确认',pages+' 条通知送达');
       check('故障到渠道确认',latency!=null&&latency<=limit,latency==null?'未收到':f(latency,3)+' 秒',
         '分开查看采样间隔、规则等待和通知排队。缩短评估间隔会增加时序库读量。','src tick rule channel');
-      check('抖动与通知风暴',pages>=1&&pages<=2&&hold>=4,pages+' 条 · for '+hold+' 秒',
+      check('抖动与通知风暴',pages>=1&&pages<=2&&actualHold>=4,pages+' 条 · for '+actualHold+' 秒',
         '先按服务或故障域分组，再保留足够的持续窗口。全局静默会漏掉根因。','rule router channel');
       const written=laneRows.find(l=>l.key==='src');
       check('样本完整与新鲜',every<=pick(15,15,10)&&tune('tsdb').series===series&&written.pass,
@@ -6680,6 +7383,7 @@
     const log=queue('log','回调缓冲','rabbit');log.optional=!alt;
     flow('reply','渠道回调',rate,350,alt?'verify log post':'verify post',
       {need:'verify post intent_write ledger_write',once:['ledger'],api:80});
+    b.trigger('rail','reply',{origin:'src',metric:'processed',label:'渠道处理后回调',delayMs:35});
     wire('post','intent',{access:'write',label:'核对凭据'});wire('post','ledger',{access:'write',label:'确认收入'});
     if(plus){
       flow('audit','对账批次',1,600,'reconcile intent',{clock:'pulse',every:3,type:'event',need:'reconcile intent_read ledger_read'});
@@ -6905,21 +7609,20 @@
     flow('query','成交查询',rate,120,'read trades',{need:'read trades_read'});
     app('read','成交检索',.9,'query');wire('read','trades',{access:'read'});
     if(plus){
-      flow('snap','快照时钟',1,400,'checkpoint disk',{type:'event',clock:'pulse',every:snap,need:'checkpoint disk_put',min:{disk_put:384}});
+      flow('snap','生成快照',1,400,'checkpoint disk',{type:'event',need:'checkpoint disk_put',min:{disk_put:384}});
       wire('checkpoint','disk',{access:'write'});
-      b.roles.snap.bind=n=>{n.clock={mode:'pulse',every:snap,offset:0};};
+      b.trigger('match','snap',{metric:'processed',label:'有变更才快照',mode:'window',windowMs:snap*1000},['windowMs'],{windowWork:{role:'checkpoint',perSecond:3}});
       app('checkpoint','簿与序号快照',3,'sync',{kb:384});
       part('disk','快照存储','s3',{},{action:'put'});
-      b.load('checkpoint',3/snap,64);
+      b.load('checkpoint',0,64);
     }
     b.load('match',priority==='fifo'?.025:.055,pro?256:32);
     b.load('risk',recover==='verified'?.1:0);
     b.seconds=15;b.hazard={key:'log',kind:pro?'one':'slow',factor:2};
-    b.signals=plus?[['match','checkpoint','一致序号快照']]:[];
     anchor('trades','ticker');
     b.expect('价格、时间和数量守恒','A 成交 4，B 成交 2，撤掉 3，X 剩 2');
     if(b.plus)b.expect('快照与可恢复日志','恢复后逐单余额、成交和撤销与中断前一致，日志分布到 3 台，重放估算 ≤ 2 秒');
-    test(({check,fact,event,node,tune,stat,active,order,a})=>{
+    test(({check,fact,event,node,tune,stat,active,order,a,d})=>{
       // Deliberately insert an earlier, more expensive ask. Price takes
       // precedence over time. Two asks at the best price test the tie break.
       const asks=[{id:'X',price:101,left:2},{id:'A',price:100,left:4},{id:'B',price:100,left:5}];
@@ -6959,7 +7662,8 @@
           }
         }
         const restored=replay.reduce((s,x)=>s+x.left,0);
-        const commands=Math.ceil(rate*1.15*snap),cost=commands*(match?.p.ms||0)/1000;
+        const interval=d.triggers?.find(e=>e.to==='snap'&&e.enabled)?.windowMs/1000||snap;
+        const commands=Math.ceil(rate*1.15*interval),cost=commands*(match?.p.ms||0)/1000;
         const durable=config.acks==='all'&&config.minISR>=2&&config.voters>=3&&
           new Set(a.plan.nodes.get(log?.id)?.usable.map(r=>r.host)).size>=3;
         fact('待重放上界',commands,'条','常态命令率 × 快照间隔，假设故障刚好发生在下次快照之前。');
@@ -7005,6 +7709,7 @@
     app('confirm','支付确认',1,'payment',{policy:'serial'});
     flow('pay','支付回调',rate,230,'confirm orders',{type:'event',need:'confirm orders_write stock_write'});
     wire('confirm','orders',{access:'write'});wire('confirm','stock',{access:'write'});
+    b.trigger('book','pay',{origin:'src',label:'预留成功后回调',delayMs:50});
     if(plus){
       flow('release','过期扫描',1,500,'reaper orders',{clock:'pulse',every:3,type:'event',need:'reaper orders_read stock_write'});
       app('reaper','释放过期保留',4,'sync',{policy:'serial'});
@@ -7920,6 +8625,7 @@
     if(plus){
       app('ack','合并回执',.55,'dedup');db('state','设备游标',100);
       flow('receipt','设备确认',rate*targets,150,'ack state',{type:'event',need:'ack state_write'});
+      b.trigger('push','receipt',{origin:'src',label:'设备收到新消息',delayMs:20});
     }
     b.scale='每条新消息 → '+targets+' 个在线设备';
     b.load('reconnect',cursor==='gap'?.2:.65,cursor==='gap'?48:4);
@@ -7980,6 +8686,8 @@
       wire('dispatch','mail',{label:'邮件副本'});
       db('receipt','回执与死信',100);app('settle','状态归并',.8,'dedup');
       flow('status','渠道回执',rate*2,140,'settle receipt',{type:'event',need:'settle receipt_write'});
+      b.trigger('push','status',{origin:'src',label:'推送回执',delayMs:15});
+      b.trigger('mail','status',{origin:'src',label:'邮件回执',delayMs:40});
     }
     b.hazard={key:'push',kind:pro?'one':'slow',factor:4};anchor('push');
     b.load('dispatch',retry==='lookup'?1.2:.45,preferences==='send'?4:0);
@@ -8214,7 +8922,7 @@
       flow('refresh','规则更新',1,500,'rules seen',{type:'event',clock:'pulse',every:3,need:'rules seen_write'});
       app('rules','来源许可检查',3,'auth');wire('rules','seen',{access:'write'});
     }
-    b.signals=[['parse','links','下一轮，去环后入队']];
+    b.trigger('parse','links',{origin:'src',metric:'processed',copies:2,label:'发现候选地址'});
     b.load('schedule',gap/10000,16);b.load('parse',key==='both'?2:.2,key==='both'?48:0);
     b.hazard={key:'fetch',kind:pro?'one':'slow'};anchor('pages','seen');
     b.expect('许可与公平性','C 不可达时暂停，B 不等待 A，A 相邻两次间隔 500–2,000 ms');

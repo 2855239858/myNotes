@@ -7,16 +7,16 @@ const tierNotes=['复现单链路实验','理解主流程和结果凭证','同�
 const sceneTiers=(level,key,classic=false)=>`<div class="arch-tiers" role="group" aria-label="难度">${[1,2,3,...(classic?[0]:[])].map(i=>
   `<button type="button" class="plain" data-${key}="${i}" title="${tierNotes[i]}" aria-pressed="${level===i}">${tierTitles[i]}</button>`).join('')}</div>`;
 const archName=(s,k)=>s.roles[k]?.name||k;
-const clockMode=n=>n.clock?.mode==='pulse'?'定时':n.clock?'均匀':L.modes[design.flow.mode];
+const clockMode=n=>n.clock?.mode==='event'?'事件':n.clock?.mode==='pulse'?'定时':n.clock?'均匀':L.modes[design.flow.mode];
 const clockRate=v=>v>0&&v<1?pretty(v,3):short(v);
 function clockLabel(n){
-  if(n.role==='alarm'&&design.arch?.id==='metrics')return '由规则触发';
+  if(n.clock?.mode==='event')return design.triggers?.some(e=>e.to===n.id&&e.enabled)?'由事件触发':'等待事件线';
   if(n.clock?.mode==='pulse')return n.clock.every+' s / '+pretty(n.p.rps)+' 次';
   return pretty(L.sourceRate(n),2)+' RPS';
 }
 function syncArchitecture(){
   const key=design.arch?design.arch.id+design.arch.level:'';
-  const roles=key?key+'-'+design.nodes.map(n=>n.id+'@'+n.role).join(','):'';
+  const roles=key?key+design.arch.plan+'-'+design.nodes.map(n=>n.id+'@'+n.role).join(',')+'/'+design.edges.length+'/'+design.triggers?.length:'';
   if(sceneKey!==key){
     flowKey=key&&phone.matches&&design.nodes.length>7&&design.edges.length?'src':'';
     sceneKey=key;
@@ -27,7 +27,11 @@ function syncArchitecture(){
   studio.classList.toggle('flow-focus',!!src);
   if(!src){flowKey='';flowFocus=null;focusPoints=null;return;}
   flowFocus=new Set([src.id]);
-  for(const id of flowFocus)for(const e of outEdges(id))flowFocus.add(e.to);
+  for(const id of flowFocus){
+    for(const e of outEdges(id))flowFocus.add(e.to);
+    for(const e of design.triggers||[])if(e.from===id)flowFocus.add(e.to);
+  }
+  for(const e of design.triggers||[])if(e.to===src.id)flowFocus.add(e.from);
   layoutFocus();
 }
 function focusFlow(key){
@@ -48,17 +52,7 @@ function paintFlowFocus(){
     wire.classList.toggle('out-of-flow',!!flowFocus&&(!flowFocus.has(edge.from)||!flowFocus.has(edge.to)));
   }
 }
-function signalLinks(){
-  if(!design.arch||flowKey)return '';
-  return (currentSpec().signals||[]).map(([start,end,what])=>{
-    const n=design.nodes.find(x=>x.role===start),m=design.nodes.find(x=>x.role===end);
-    if(!n||!m)return '';
-    const a=point(n),b=point(m),dir=Math.abs(b.x-a.x)>Math.abs(b.y-a.y)?'x':'y';
-    const sign=Math.sign(b[dir]-a[dir])||1,offset=(dir==='x'?size().w:size().h)/2;
-    a[dir]+=offset*sign;b[dir]-=offset*sign;
-    return `<g class="arch-signal"><title>${esc(n.name+' → '+m.name+' · '+what)}</title><path d="M${a.x} ${a.y} L${b.x} ${b.y}"/><circle cx="${b.x}" cy="${b.y}" r="5"/></g>`;
-  }).join('');
-}
+
 function architectureBar(pane){
   const s=currentSpec(),chapter=topicOf(s.id),r=result?.review;
   const old=pane.contains(document.activeElement)?document.activeElement:null;
@@ -90,11 +84,11 @@ function architectureBar(pane){
 }
 function roleLibrary(search){
   const s=currentSpec();if(!s)return '';
-  const rows=Object.values(s.roles).filter(r=>!r.source&&(!search||
+  const rows=Object.values(s.roles).filter(r=>(!r.source||!interview)&&(!search||
     [r.name,r.note,...r.types.map(t=>L.catalog[t].title)].join(' ').toLowerCase().includes(search)));
   if(!rows.length)return '';
   return `<details class="role-library" data-kind="arch" open><summary>${icon('next')}本题组件<small>${rows.length}</small></summary>
-    <p>带业务职责的预设，拖到画布即可部署。</p>
+    <p>输入、处理与交付节点。点击或拖入画布。</p>
     ${rows.map(r=>{
       const n=design.nodes.find(x=>x.role===r.key);
       const data=n?'data-arch-node="'+n.id+'"':'draggable="true" data-recipe="'+r.key+'" data-type="'+r.type+'"';
@@ -110,13 +104,13 @@ function roleFields(n){
   const list=Object.values(s.roles).filter(r=>r.types.includes(n.type)&&!r.source);
   const role=s.roles[n.role],hint=role?.note||'选择业务职责后，评审会检查这个步骤是否真的完成。组件名称只用于显示。';
   const select=!L.isSource(n)&&list.length?archOption('role','业务职责',{'':'通用组件',...Object.fromEntries(list.map(r=>[r.key,r.name]))},n.role||'',isAnchor(n.id)):'';
-  const effect=s.effects[n.role],extra=effect?[effect.cpu>0?'+'+pretty(effect.cpu,3)+' ms / 次':'',effect.ram?'+'+pretty(effect.ram,2)+' MiB 常驻':'',effect.volume?'+'+pretty(effect.volume,2)+' MiB 磁盘':'',effect.io?'每次写入另计 '+effect.io.ops+' 次 I/O · '+effect.io.bytes+' B':''].filter(Boolean):[];
+  const effect=n.extraLoad||s.effects[n.role],extra=effect?[effect.cpu>0?'+'+pretty(effect.cpu,3)+' ms / 次':'',effect.ram?'+'+pretty(effect.ram,2)+' MiB 常驻':'',effect.volume?'+'+pretty(effect.volume,2)+' MiB 磁盘':'',effect.io?'每次写入另计 '+effect.io.ops+' 次 I/O · '+effect.io.bytes+' B':''].filter(Boolean):[];
   const lane=s.lanes.find(l=>l.key===n.role);
   return `<section class="controls role-fields"><h3>${lane?'输入与交付':'架构职责'}
     <button class="plain" data-arch="decide">${icon('sliders')}设计取舍</button></h3>
     ${select}${lane?`<p class="role-rate">${clockLabel(n)} · ${lane.ms} ms 内交付</p>`:''}
     ${lane&&s.id==='metrics'&&n.role==='src'?tip('全局 '+pretty(s.sampleRate,2)+' 样本/s。每区处理 '+pretty(s.sampleRate/s.cells,2)+' 样本/s，画布按采集批次计数。'):''}
-    ${lane?.triggered?tip('紫色虚线表示规则满足条件后产生事件，无需手动连接。'):''}
+    ${lane?.triggered?tip('用紫色事件线连接触发方。点击虚线可以查看条件与运行记录。'):''}
     ${tip(esc(lane&&!role.note?s.headline:hint))}${extra.length?tip('当前方案每实例 '+extra.join(' · ')):''}
     ${n.type==='prometheus'&&n.role==='tsdb'?tip('活跃序列、每批样本、保留天数和采集周期由「设计取舍」统一计算。'):''}</section>`;
 }
@@ -128,14 +122,16 @@ function accessFields(e,to){
 }
 function clockFields(n){
   const role=currentSpec()?.roles[n.role];
-  if(role?.bind||role?.key==='alarm')return `<p class="tip">${esc(clockLabel(n))} · 单批 ${pretty(n.p.kb,3)} KiB。由案例联动计算。</p><button class="slim" data-arch="decide">调整输入与策略</button>`;
+  const incoming=(design.triggers||[]).filter(e=>e.to===n.id);
+  if(role?.bind&&!incoming.length&&n.clock?.mode!=='event')return `<p class="tip">${esc(clockLabel(n))} · 单批 ${pretty(n.p.kb,3)} KiB。由案例联动计算。</p><button class="slim" data-arch="decide">调整输入与策略</button>`;
   const periodic=n.clock;
   const field=(k,label,value,min,max)=>`<label class="field"><span>${label}</span><input type="number" min="${min}" max="${max}" step="1" value="${value}" aria-label="${label}" data-arch-field="${k}"></label>`;
-  return archOption('clock','到达时钟',{load:'跟随整体流量曲线',steady:'固定周期内均匀到达',pulse:'定时集中触发'},periodic?.mode||'load')+
+  return archOption('clock','到达时钟',{load:'跟随整体流量曲线',steady:'固定周期内均匀到达',pulse:'定时集中触发',event:'等待事件线'},periodic?.mode||'load',!!incoming.length)+
+    (periodic?.mode==='event'?tip(incoming.length?'仅由上面的事件线派发。删除全部事件线后可以改回独立输入。':'当前不会自行产生流量。用「事件」连接触发方，或切换到独立时钟。'):
     number(n.id,'rps',periodic?'每周期数量':design.flow.mode==='trace'?'分流权重':'基础请求率',periodic?'次':'/s')+
-    (periodic?field('every','周期（秒）',periodic.every,1,300)+(periodic.mode==='pulse'?field('offset','首次触发（秒）',periodic.offset,0,periodic.every-1):''):'')+
+    (periodic?field('every','周期（秒）',periodic.every,1,300)+(periodic.mode==='pulse'?field('offset','首次触发（秒）',periodic.offset,0,periodic.every-1):''):''))+
     number(n.id,'kb','单条大小','KiB',{min:.001})+
-    tip('独立时钟不跟随突发和爬坡。自定义逐秒总量按各入口的平均速率分配。');
+    (periodic?.mode==='event'?'':tip('独立时钟不跟随整体曲线。逐秒输入在跟随曲线的入口之间分配。'));
 }
 function connectingDefaults(from,to){
   const s=currentSpec();if(!s)return {};
@@ -150,7 +146,7 @@ function archEditField(el){
   if(!el.checkValidity()){el.reportValidity();return;}
   edit(d=>{
     const n=d.nodes.find(v=>v.id===id),e=d.edges.find(v=>v.id===id);
-    if(key==='access'){if(value)e.access=value;else delete e.access;return;}
+    if(key==='access'){if(value)e.access=value;else delete e.access;if(value!=='read')delete e.readMs;return;}
     if(key==='role'){
       const r=currentSpec()?.roles[value];
       if(!r)delete n.role;
@@ -171,22 +167,27 @@ function archEditField(el){
 
 // All canvas edges are also editable without aiming at tiny ports. Restrict
 // the destinations to valid downstream nodes and preserve serial order.
-function showConnections(start,notice=''){
-  if(!design.arch)return;
+function showConnections(start,notice='',event=false){
   if(flowFocus)focusFlow('');
   if(sheetKind==='interview')stopInterviewReview();
   const source=getNode(start)||getNode(selected)||design.nodes[0];
-  if(!source)return;
+  if(!source)return toast('请先在画布添加组件。');
   sceneSheet='wires';setMode('select');
-  openSheet('architecture','连接表 · '+currentSpec().title,`<section class="arch-wiring">
+  openSheet('architecture','连接表 · '+(currentSpec()?.title||design.name),`<section class="arch-wiring">
     <p>先选上游再选下游，连续添加时会自动跟到下一站。并行分支同时发出，串行分支按表中顺序执行。点连线名称可改读写操作、扇出和延迟。</p>
+    <div class="wire-kinds" role="group" aria-label="连接类型">
+      <button type="button" data-wire-type="data" aria-pressed="${!event}">${icon('connect')}数据连线</button>
+      <button type="button" data-wire-type="event" aria-pressed="${event}">${icon('bolt')}事件虚线</button>
+    </div>
+    ${event?'<p>触发后独立派发。以输入为目标时，它将只接收事件。完成后点击紫色连线修改条件。</p>':''}
     <form id="wire-builder">
       <label>上游组件<select name="start">${chooser(design.nodes.map(n=>[n.id,n.name]),source.id)}</select></label>
       <label>下游组件<select name="end" required></select></label>
-      <button class="solid" type="submit">${icon('connect')}添加连线</button>
+      <button class="solid" type="submit">${icon(event?'bolt':'connect')}${event?'添加事件线':'添加连线'}</button>
     </form>
     <p role="status" id="wire-feedback">${esc(notice)}</p>
-    <h3>已连接 · ${design.edges.length}</h3>
+    ${eventRows(true)}
+    <h3>数据连线 · ${design.edges.length}</h3>
     ${design.nodes.map(n=>{
       const out=outEdges(n.id);
       if(!out.length)return '';
@@ -203,7 +204,7 @@ function showConnections(start,notice=''){
   function options(){
     const exclude=new Set([from.value]);
     for(const id of exclude)for(const e of design.edges)if(e.to===id)exclude.add(e.from);
-    const rows=design.nodes.filter(n=>!L.isSource(n)&&!exclude.has(n.id)&&
+    const rows=design.nodes.filter(n=>event||!L.isSource(n)&&!exclude.has(n.id)&&
       !outEdges(from.value).some(e=>e.to===n.id)).map(n=>[n.id,n.name]);
     to.innerHTML=rows.length?chooser(rows,rows[0][0]):'<option value="">没有可选的下游</option>';
     form.querySelector('button').disabled=!rows.length;
@@ -211,8 +212,15 @@ function showConnections(start,notice=''){
   from.onchange=options;options();
   form.onsubmit=e=>{
     e.preventDefault();
-    const a=from.value,b=to.value,id=unique('e');
+    const a=from.value,b=to.value,id=unique(event?'v':'e');
     if(!b)return;
+    if(event){
+      const link=eventPreset(a,b,id)||L.Events.make(id,a,b);
+      if(edit(d=>L.Events.connect(d,link),{selection:id,pane:'node'}))
+        showConnections(a,'已添加事件线 '+getNode(a).name+' → '+getNode(b).name+'。点击下方事件线修改条件。',true);
+      else feedback.textContent='事件线无效，请检查两端及条件。';
+      return;
+    }
     const opts=connectingDefaults(a,b);
     if(edit(d=>d.edges.push(L.makeEdge(id,a,b,opts)),{selection:id,pane:'node'})){
       showConnections(b,'已连接 '+getNode(a).name+' → '+getNode(b).name+'。');
@@ -228,6 +236,7 @@ function showConnections(start,notice=''){
   };
   box.onclick=e=>{
     const x=e.target.closest('button')?.dataset;if(!x)return;
+    if(x.wireType)return showConnections(from.value,'',x.wireType==='event');
     if(x.wireDone!=null){
       closeSheet();hidePanels();
       ($('#case-bar [data-arch-wire]')||$('#case-bar [data-arch="decide"]'))?.focus({preventScroll:true});return;
@@ -239,6 +248,7 @@ function showConnections(start,notice=''){
     if(x.wireMove||x.wireDrop){
       const edge=getEdge(x.wireMove||x.wireDrop);
       if(edit(d=>{
+        if(getTrigger(edge.id)){d.triggers=d.triggers.filter(e=>e.id!==edge.id);return;}
         const i=d.edges.findIndex(v=>v.id===edge.id);
         if(x.wireMove){
           const j=d.edges.findLastIndex((v,k)=>k<i&&v.from===edge.from);
@@ -246,7 +256,7 @@ function showConnections(start,notice=''){
         }else d.edges.splice(i,1);
       },{selection:edge.from})){
         const scroll=sheet.scrollTop;
-        showConnections(edge.from,x.wireMove?'调用已提前。':'已断开，可在画布撤销。');
+        showConnections(edge.from,x.wireMove?'调用已提前。':'已断开，可在画布撤销。',event);
         sheet.scrollTop=scroll;
         const next=$('[data-wire-detail="'+edge.id+'"]')||$('[data-wire-policy="'+edge.from+'"]')||
           $('#wire-builder [name=start]');
@@ -264,7 +274,8 @@ function layoutFocus(){
   focusPoints=null;
   if(!flowFocus||flowFocus.size<2)return;
   const subset={nodes:design.nodes.filter(n=>flowFocus.has(n.id)).map(n=>({...n})),
-    edges:design.edges.filter(e=>flowFocus.has(e.from)&&flowFocus.has(e.to))};
+    edges:design.edges.filter(e=>flowFocus.has(e.from)&&flowFocus.has(e.to)),
+    triggers:design.triggers?.filter(e=>flowFocus.has(e.from)&&flowFocus.has(e.to))};
   Arch.arrange(subset);
   focusPoints=new Map(subset.nodes.map(n=>[n.id,n]));
 }
@@ -297,6 +308,7 @@ function sceneChange(level,variant='a'){
   if(change(next,{selection:'src',pane:'node',fit:true})){
     if(preview&&exercise?.study===id){
       const url=new URL(location.href);url.searchParams.set('tier',level);
+      if(url.searchParams.has('build')){url.searchParams.delete('build');url.searchParams.set('example','study-'+id);}
       if(variant==='b')url.searchParams.set('plan',variant);else url.searchParams.delete('plan');
       setDrillUrl(url);
     }
@@ -436,6 +448,7 @@ function roundDetails(r,options={}){
   return `<section class="arch-outcomes">${outageCard(r.incident)}
     ${failed.length&&reveal?`<h3>需要先检查的地方 · ${failed.length}</h3>${failed.map(c=>safetyCard(c,!reference,true)).join('')}`:''}
     <h3>业务证据</h3>${roundFacts(r)}
+    ${roundEventReport(r,!reference)}
     <h3>逐流验收 <small>${perCell?'单个分区 · ':''}点击展开确认与交付</small></h3>
     ${r.lanes.map(l=>laneCard(l,!reference,reveal)).join('')}
     <h3>${design.arch?.id==='metrics'?'告警事件时间线':'固定反例推演'}</h3>
@@ -471,7 +484,7 @@ function trialPicker(s){
     ${cards}<div id="single-result" role="status"></div></section>`:'';
 }
 function decisionForm(s){
-  return `${trialPicker(s)}<form id="architecture-form">
+  return `${decisionOverrides()}${trialPicker(s)}<form id="architecture-form">
     <h3>自行调整参数</h3>
     <p class="arch-note">保留当前拓扑、部署和故障，应用后可撤销。</p>
     <div class="arch-decisions">${decisionFields(s).map(f=>{
@@ -504,7 +517,7 @@ function trialDesign(i){
 function applyDecisions(next){
   if(!next)return;
   if(result)captureBaseline();
-  if(change(next,{fit:autoFit})){closeSheet();toast('已应用到全部相关工作流，可撤销。');}
+  if(change(next,{fit:autoFit})){closeSheet();toast(decisionOverrides()?'已应用，事件线的手动设置保持不变。':'已应用到相关工作流，可撤销。');}
 }
 function trySettings(trial=null){
   const single=trial!=null;

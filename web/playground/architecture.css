@@ -46,8 +46,6 @@
 .role-rate{font-weight:600;color:var(--accent);font-size:13px;margin:5px 0}
 #viewport .block.outcome-warning .node-face{border-color:var(--hot);box-shadow:0 0 0 2px var(--hot)}
 #viewport .block.outcome-warning.chosen .node-face{box-shadow:0 0 0 2px var(--accent),0 0 0 5px var(--hot)}
-#lines .arch-signal{stroke:var(--violet);stroke-width:2;fill:var(--violet);opacity:.8;pointer-events:stroke}
-#lines .arch-signal path{stroke-dasharray:6 5;fill:none}
 #viewport.arch-mini .node-text strong{font-size:18px;letter-spacing:-.02em}
 #viewport.arch-mini .node-text small{font-size:13px}
 #viewport.arch-mini .node-top{gap:5px}

@@ -201,7 +201,7 @@ function runSimulation(animate=false) {
     runButton.innerHTML=icon('stop')+'<span>停止计算</span>';runButton.setAttribute('aria-label','停止计算');
   }
   runJob('simulate',{},data=>{
-    result=data;stopPlay();$('#run-state').textContent='';
+    result=data;refreshEvents();stopPlay();$('#run-state').textContent='';
     $('#notice').hidden=true;$('#readout').hidden=false;
     $('#report').disabled=$('#baseline').disabled=false;
     $('#trace-open').disabled=!result.sent;

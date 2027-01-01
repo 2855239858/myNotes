@@ -26,6 +26,7 @@ const matchesField=(v,scope,owner,key)=>v.targets.some(t=>t.scope===scope&&t.own
 const goalLabels={p95:'响应时间目标',slo:'最低按时成功率',success:'最低成功率',budget:'成本上限',hourly:'主机时价',
   isolate:'跨机隔离',strong:'最新读',ordered:'同键有序',durable:'持久性'};
 const settingLabels={
+  clock:'到达时钟',metric:'观察指标',watchMetric:'前置条件',enabled:'启用事件',access:'访问操作',delayMs:'分组等待',windowMs:'窗口长度',maxDepth:'最多派生代数',maxEvents:'本线派发上限',
   type:'技术选型',copies:'实例数',ms:'处理耗时',lanes:'并发',rps:'基础请求率',hit:'命中率',kb:'单条大小',scanMs:'实测扫描均值',
   factor:'峰值倍数',trace:'逐秒请求数',seconds:'输入时长',drain:'停发后等待',mbps:'链路带宽',
   scan:'全表扫描',write:'写入比例',writeMs:'写入耗时',hot:'同键争用',readMB:'单实例带宽',rowBytes:'每行读取',rows:'扫描行数',
@@ -43,7 +44,7 @@ function locationText(t){
   if(scope==='goal')return '目标 · '+goalLabels[key];
   const edge=getEdge(owner),n=getNode(owner);
   const name=edge?edgeName(edge):hintName(n);
-  const field=scope==='tune'?L.fields(n)[key].name:key==='ms'&&n&&L.familyOf(n)==='db'?'单次点查':
+  const field=getTrigger(owner)&&key==='copies'?'每次派发数量':scope==='tune'?L.fields(n)[key].name:key==='ms'&&n&&L.familyOf(n)==='db'?'单次点查':
     scope==='part'&&key==='kb'&&!L.isSource(n)?'输出大小':settingLabels[key]||key;
   return (name?name+' · ':scope==='flow'?'输入 · ':'')+field;
 }
@@ -61,7 +62,7 @@ function settingValue({scope,owner,key}){
   if(key==='fault')return L.faults[value];
   if(key==='policy')return L.policies[value];
   if(typeof value!=='number')return '';
-  const unit={ms:' ms',scanMs:' ms',writeMs:' ms',hit:'%',write:'%',scan:'%',error:'%',hot:'%',kb:' KiB',factor:'×',
+  const unit={delayMs:' ms',windowMs:' ms',maxDepth:' 代',maxEvents:' 次',ms:' ms',scanMs:' ms',writeMs:' ms',hit:'%',write:'%',scan:'%',error:'%',hot:'%',kb:' KiB',factor:'×',
     rows:' 行',rowBytes:' B',seconds:' s',drain:' s',down:' s',at:' s',readMB:' MiB/s',mbps:' Mbit/s'};
   return pretty(value,5)+(unit[key]||'');
 }
@@ -122,6 +123,8 @@ function locateSetting(path){
     }else if(scope==='output')el=fields.querySelector('[data-action=link]');
     else if(scope==='tune')el=fields.querySelector('[data-tune="'+key+'"]');
     else if(scope==='flow'&&key==='trace')el=$('#trace');
+    else if(scope==='edge'&&getTrigger(owner))el=fields.querySelector('[data-event-field="'+key+'"]');
+    else if(key==='clock')el=fields.querySelector('[data-arch-field="clock"]');
     else el=fields.querySelector('[data-owner="'+owner+'"][data-edit="'+key+'"]');
   }
   if(!el)return;
@@ -213,6 +216,8 @@ function paintInspector(){
   else if(node||edge)before?.insertAdjacentHTML('afterend',reminderStrip(list,filter));
   markControls(fields,list,(v,el)=>{
     const x=el.dataset;
+    if(x.eventField)return matchesField(v,'edge',selected,x.eventField);
+    if(x.archField==='clock')return matchesField(v,'part',selected,'clock');
     if(x.tune)return matchesField(v,'tune',x.for,x.tune);
     if(x.place)return matchesField(v,'place',x.place,'place');
     if(x.action==='link')return matchesField(v,'output',selected,'output');
@@ -262,7 +267,7 @@ function paintHints(){
   }
 }
 function setHints(value){
-  hintsOn=value;
+  hintsOn=value;refreshEvents();
   if(design.arch)updateExercise();
   document.body.dataset.hints=value?'on':'off';
   try{localStorage.setItem(hintKey,value?'on':'off');}catch{/* The switch works without storage. */}

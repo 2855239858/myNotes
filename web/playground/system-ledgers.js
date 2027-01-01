@@ -36,6 +36,7 @@
     const log=queue('log','回调缓冲','rabbit');log.optional=!alt;
     flow('reply','渠道回调',rate,350,alt?'verify log post':'verify post',
       {need:'verify post intent_write ledger_write',once:['ledger'],api:80});
+    b.trigger('rail','reply',{origin:'src',metric:'processed',label:'渠道处理后回调',delayMs:35});
     wire('post','intent',{access:'write',label:'核对凭据'});wire('post','ledger',{access:'write',label:'确认收入'});
     if(plus){
       flow('audit','对账批次',1,600,'reconcile intent',{clock:'pulse',every:3,type:'event',need:'reconcile intent_read ledger_read'});

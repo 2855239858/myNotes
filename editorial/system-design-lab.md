@@ -1,6 +1,6 @@
 # 系统设计实验室维护记录
 
-[在线画布](https://notes.yunchuan.dev/system-design-lab.html) · [案例、模型与校准](https://notes.yunchuan.dev/system-design-research.html) · [源文件](../web/playground/)
+[在线画布](https://notes.yunchuan.dev/system-design-lab.html) · [案例、模型与校准](https://notes.yunchuan.dev/system-design-research.html) · [源文件](../web/playground/) · [事件连线、全部入口与从零复建](event-components.md)
 
 ## 设计目标与数据依据
 
@@ -160,4 +160,4 @@
 
 本次升级的[模型回归](../tests/deployment.test.cjs)与[浏览器验收](../tests/deployment_browser.py)和已有测试一起执行。技术交叉复核另跑了 9,300 组随机回放，覆盖 426,337 个入口请求，含 1,492 组收发两端同时停机。核对 CPU、存储、入口和消息计数。此项用于发现守恒或时序错误，不能证明真实产品的吞吐或故障概率。
 
-按[本地验证](../README.md#本地验证)构建和测试。若使用本机安装的 Chrome，可为实验室测试设置 `LAB_CHROME`。中文 Windows 环境可设置 `PYTHONUTF8=1`。浏览器中的模拟有输入、待处理事件和调用次数上限，超出会提示调整。图必须无环，重试次数有界，不模拟真实选主、磁盘故障、网络协议栈或分布式一致性。
+按[本地验证](../README.md#本地验证)构建和测试。若使用本机安装的 Chrome，可为实验室测试设置 `LAB_CHROME`。中文 Windows 环境可设置 `PYTHONUTF8=1`。浏览器中的模拟有输入、待处理事件和调用次数上限，超出会提示调整。普通调用图必须无环，事件反馈受派生代数和次数约束，重试次数有界，不模拟真实选主、磁盘故障、网络协议栈或分布式一致性。

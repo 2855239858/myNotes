@@ -42,21 +42,20 @@
     flow('query','成交查询',rate,120,'read trades',{need:'read trades_read'});
     app('read','成交检索',.9,'query');wire('read','trades',{access:'read'});
     if(plus){
-      flow('snap','快照时钟',1,400,'checkpoint disk',{type:'event',clock:'pulse',every:snap,need:'checkpoint disk_put',min:{disk_put:384}});
+      flow('snap','生成快照',1,400,'checkpoint disk',{type:'event',need:'checkpoint disk_put',min:{disk_put:384}});
       wire('checkpoint','disk',{access:'write'});
-      b.roles.snap.bind=n=>{n.clock={mode:'pulse',every:snap,offset:0};};
+      b.trigger('match','snap',{metric:'processed',label:'有变更才快照',mode:'window',windowMs:snap*1000},['windowMs'],{windowWork:{role:'checkpoint',perSecond:3}});
       app('checkpoint','簿与序号快照',3,'sync',{kb:384});
       part('disk','快照存储','s3',{},{action:'put'});
-      b.load('checkpoint',3/snap,64);
+      b.load('checkpoint',0,64);
     }
     b.load('match',priority==='fifo'?.025:.055,pro?256:32);
     b.load('risk',recover==='verified'?.1:0);
     b.seconds=15;b.hazard={key:'log',kind:pro?'one':'slow',factor:2};
-    b.signals=plus?[['match','checkpoint','一致序号快照']]:[];
     anchor('trades','ticker');
     b.expect('价格、时间和数量守恒','A 成交 4，B 成交 2，撤掉 3，X 剩 2');
     if(b.plus)b.expect('快照与可恢复日志','恢复后逐单余额、成交和撤销与中断前一致，日志分布到 3 台，重放估算 ≤ 2 秒');
-    test(({check,fact,event,node,tune,stat,active,order,a})=>{
+    test(({check,fact,event,node,tune,stat,active,order,a,d})=>{
       // Deliberately insert an earlier, more expensive ask. Price takes
       // precedence over time. Two asks at the best price test the tie break.
       const asks=[{id:'X',price:101,left:2},{id:'A',price:100,left:4},{id:'B',price:100,left:5}];
@@ -96,7 +95,8 @@
           }
         }
         const restored=replay.reduce((s,x)=>s+x.left,0);
-        const commands=Math.ceil(rate*1.15*snap),cost=commands*(match?.p.ms||0)/1000;
+        const interval=d.triggers?.find(e=>e.to==='snap'&&e.enabled)?.windowMs/1000||snap;
+        const commands=Math.ceil(rate*1.15*interval),cost=commands*(match?.p.ms||0)/1000;
         const durable=config.acks==='all'&&config.minISR>=2&&config.voters>=3&&
           new Set(a.plan.nodes.get(log?.id)?.usable.map(r=>r.host)).size>=3;
         fact('待重放上界',commands,'条','常态命令率 × 快照间隔，假设故障刚好发生在下次快照之前。');
@@ -142,6 +142,7 @@
     app('confirm','支付确认',1,'payment',{policy:'serial'});
     flow('pay','支付回调',rate,230,'confirm orders',{type:'event',need:'confirm orders_write stock_write'});
     wire('confirm','orders',{access:'write'});wire('confirm','stock',{access:'write'});
+    b.trigger('book','pay',{origin:'src',label:'预留成功后回调',delayMs:50});
     if(plus){
       flow('release','过期扫描',1,500,'reaper orders',{clock:'pulse',every:3,type:'event',need:'reaper orders_read stock_write'});
       app('reaper','释放过期保留',4,'sync',{policy:'serial'});

@@ -24,6 +24,7 @@ function showProjects() {
       <span><b>${name}</b><small>${desc}</small></span></button>`;
   }).join('');
   openSheet('examples','示例与设计',`<div class="label-action"><strong>${esc(design.name)}</strong><button data-action="rename-project">${icon('edit')}重命名</button></div>
+    <button data-action="assembly" class="slim">${icon('layout')}从零搭建 · 案例组件与事件</button>
     ${exampleCollections()}<div class="examples">${items}</div>
     <a href="system-design-research.html#cases" target="_blank" rel="noopener">从 40 篇架构案例进入对照实验 ${icon('external')}</a>
     <p class="tip">载入示例会替换当前画布，可用撤销返回。需要长期保留多个方案时，请分别导出 JSON。</p>
@@ -51,10 +52,13 @@ function showHelp() {
     <p>在「商品详情查询」中，缓存未命中才会查 MySQL。先保留基线，把全表扫描从 3% 改到 1%，再看 P95 和失败率。预测一下，只加商品服务的实例会有效吗？</p>
     <button class="solid" data-action="lesson">${icon('play')}载入实验并固定基线</button>
     <p>想找变化的临界点，选中组件或连线，点「参数对比」。同一轮只改一个参数，可一次对比 2 至 7 个值。选「应用」才会更新画布。</p>
+    <h3>事件与普通连线</h3>
+    <p>按 E 或点击「事件」，依次选触发方和接收方，也可以拖输出圆点。紫色虚线发起独立请求，点击虚线可以设置条件、暂停、修改两端或删除。按 C 连普通数据线。组件库的「连接表」支持键盘操作。</p>
+    <p>选择「从零搭建」可逐项放置案例组件、配置服务器和连接。<a href="system-design-research.html#event-method" target="_blank" rel="noopener">查看采样、分组等待和反馈示例</a></p>
     <h3>自己拼一套系统</h3>
     <ol><li>点顶部设计名选择空白画布。从组件库点击或拖入流量源、服务和存储。</li>
     <li>从一个组件的输出圆点拖到下一个组件。也可进入连线模式后依次点选两个组件。连线可编辑数据、大小、带宽、延迟和调用次数。</li>
-    <li>选择节点配置参数。分支可以并行等待全部返回、串行依次调用或按权重分流。画布只允许有向无环图，重试可在消息队列配置。</li>
+    <li>选择节点配置参数。分支可以并行等待全部返回、串行依次调用或按权重分流。普通数据线不能成环。要把结果送回上游，可用事件线并限制派发次数和代数。消息队列支持有限重试。</li>
     <li>选择「输入流量」或点画布空白处切换波形。自定义支持逐秒请求数和单列 CSV。修改后自动重算，运行按钮能逐秒回放。</li>
     <li>在「故障注入」选择下线范围和恢复时刻。点击图表某一秒检查节点，再点同一秒回到汇总。</li></ol>
     <h3>比较技术与部署</h3>
@@ -64,7 +68,7 @@ function showHelp() {
     <h3>读图与保存</h3>
     <p>节点左下为总到达次数除以输入秒数，右下为最高一秒的并发使用率。回放时两项都对应当前秒。橙色「瓶颈」来自理想稳态估算，详细报告列出实际模拟中的损失和等待。</p>
     <p>每个入口请求只结算一次。入口延迟包含各必需分支。启用「入队成功就返回上游」后，该分支计时到入队为止，后台交付另计。组件预设用于学习，页面不连接真实服务。草稿只存本浏览器，导出 JSON 可跨设备恢复。</p>
-    <p class="keys">V 选择　H 平移　C 连线　F 适应画布　Delete 删除　Ctrl / ⌘ Z 撤销　Esc 取消</p>
+    <p class="keys">V 选择　H 平移　C 数据线　E 事件线　F 适应画布　Delete 删除　Ctrl / ⌘ Z 撤销　Esc 取消</p>
     <a target="_blank" rel="noopener" href="system-design-research.html">查看 40 篇架构案例、计算方法和实测校准 ${icon('external')}</a></div>`);
 }
 function showMore() {
@@ -83,7 +87,9 @@ function showMore() {
 const table=(head,rows)=>`<div class="table-wrap" tabindex="0"><table><thead><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(cells=>`<tr>${cells.map(cell=>`<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 const clickName=(id,name)=>`<button class="plain pick" data-pick="${id}">${esc(name)}${icon('next')}</button>`;
 function diagnosis() {
-  const b=analysis.bottleneck,n=getNode(b.id);
+  const b=analysis.bottleneck;
+  if(!b)return tip('没有可静态估算的普通调用路径，请查看事件派发和接收方的实测结果。');
+  const n=getNode(b.id);
   let advice='';
   if(!n)advice='增大链路带宽，或缩小传递的数据量。';
   else if(b.kind==='读写带宽')advice='先试减少扫描行数、读取字节或扫描比例，再尝试提高单实例带宽。只加处理并发可能无法改善。';
@@ -96,6 +102,7 @@ function diagnosis() {
   const losses=design.nodes.map(n=>[n,result?.nodes[n.id]]).filter(([,s])=>s?.dropped).sort((a,b)=>b[1].dropped-a[1].dropped);
   const reason=L.reasons;
   return `<div class="explain"><h3>${esc(b.name)} · ${b.kind}</h3>
+    ${design.triggers?.length?tip('此处静态估算不含事件派发。事件线请看下方实测计数。'):''}
     <p>${analysis.windowed?'按稳态极限附近的窗口合并比例，':''}每个入口请求预计触发 ${pretty(b.ratio,5)} 次访问。该处上限约 ${pretty(b.local,1)} 次/秒，换算为入口约 <strong>${pretty(b.cap,1)} RPS</strong>。设置的峰值 ${pretty(analysis.peak)} RPS${over?' 高于该上限，持续过久会积压。':' 在上限内，随机波动、故障和排队仍会影响延迟。'}</p>
     ${result?.throughput>b.cap?'<p>短时成功吞吐超过了稳态上限。上限假设长期维持完整的请求组合，短时抽样和较慢路径的拒绝会改变成功样本的组成。请同时看失败与未完成。</p>':''}
     ${losses.length?`<p>${losses.map(([node,s])=>esc(node.name)+' 的本地失败中，'+Object.entries(s.faults).filter(([,v])=>v).map(([k,v])=>reason[k]+' '+pretty(v)+' 次').join('，')).join('。')}。</p>`:''}
@@ -155,6 +162,7 @@ function showReport() {
     ${tip('本地失败包含拒绝和中断。处理结束包含发生模拟错误的操作。重试和多分支可能令组件计数大于入口数。平均处理含共享 I/O 与热点锁等待，不含后续分支。')}
     ${detail?'<ul>'+detail+'</ul>':''}
     ${brokers.length?'<h3>消息交接</h3>'+table(['队列','入队','已确认','未确认','峰值未确认','计划重试','重试耗尽'],brokers):''}
+    ${eventRows()}
     <h3>链路传输</h3>${table(['路径','数据','调用','提交量 MiB','传输中断','平均等带宽','最长等带宽'],linkRows)}
     <div class="inline-buttons"><button data-action="trace" ${r.sent?'':'disabled'}>${icon('route')}追踪请求</button><button data-action="csv">${icon('download')}逐秒 CSV</button>
     <button data-action="capacity">${icon('gauge')}测容量</button>
@@ -194,11 +202,12 @@ function showCapacity() {
     Object.assign(previousGoal,{budget:g.p95,slo:g.slo,loss:Number((100-g.success).toFixed(8))});
   }
   const data=analysis.bounds.map(b=>[clickName(b.id,b.name),b.kind,pretty(b.ratio,4),pretty(b.local,1),pretty(b.cap,1)]);
-  openSheet('capacity','容量测试',`<div class="capacity-start"><span>${spec?'原比例静态估算 · 合计':'理想稳态上限'}</span><strong>${pretty(analysis.bottleneck.cap,0)} <small>RPS</small></strong>
-    ${hintsOn?'<span>受限于 '+esc(analysis.bottleneck.name)+' · '+analysis.bottleneck.kind+'</span>':''}</div>
+  openSheet('capacity','容量测试',`<div class="capacity-start"><span>${spec?'原比例静态估算 · 合计':'理想稳态上限'}</span><strong>${pretty(analysis.bottleneck?.cap,0)} <small>RPS</small></strong>
+    ${hintsOn&&analysis.bottleneck?'<span>受限于 '+esc(analysis.bottleneck.name)+' · '+analysis.bottleneck.kind+'</span>':''}</div>
+    ${design.triggers?.length?'<p>静态估算只含外部与定时输入的普通调用路径。事件线按实测派发计入，合计到达包括派生请求。触发保护限额或排空截断的档位判为未通过。</p>':''}
     ${spec?`<p>只放大${esc(scalable.map(n=>'「'+n.name+'」').join('、')||'跟随流量曲线的入口')}，保持它们的相对比例。独立时钟和事件触发规则保持原样。${spec.cells>1?'按单一分区模拟。':''}</p>
     <p>目标列是可放大的业务 RPS，合计到达包含固定时钟。顶部估算假设所有入口同比放大，仅作原配置参考。本次平稳压测关闭计划故障，逐档核对每条流的交付、业务约束和下方全局目标。建议每档输入至少 ${spec.seconds} 秒，过短会漏掉定时任务。</p>`:
-    '<p>保留各入口比例和业务参数，切换为平稳流量并关闭计划故障。以总览中的目标为起点，寻找能通过的最高档位。调整下方目标仅影响容量测试。</p>'}
+    '<p>按比例调整跟随流量曲线的入口，独立时钟保持原速。切换为平稳流量并关闭计划故障。以总览中的目标为起点，寻找能通过的最高档位。调整下方目标仅影响容量测试。</p>'}
     <p class="tip">P95 只看成功响应。按时成功还要求全部发出请求中，有足够比例在同一时限内返回成功。填 0 可关闭这项检查。</p>
     ${hasAsync?'<p class="explain">P95 衡量入口响应。对入队就返回的分支，另算后台消息的重试耗尽和未确认比例。两个比例都要满足设定上限。</p>':''}
     <form id="sweep-form">
@@ -222,8 +231,8 @@ function showCapacity() {
     if(!Number.isInteger(previousGoal.period))return;
     const records=[];
     const draw=()=>{
-      $('#sweep-table').innerHTML=table([spec?'业务目标 RPS':'目标 RPS',spec?'合计到达 RPS':'到达 RPS','成功 RPS','P95','按时成功','失败及未完成',...(hasAsync?['后台失败及未确认']:[]),'停发未结算',...(spec?['业务验收']:[]),'判定'],records.map(r=>[
-        pretty(r.rate),pretty(r.sent/(previousGoal.period*r.runs.length)),pretty(r.throughput),timeText(r.p95),percent(r.onTime,3),percent(r.loss,3),...(hasAsync?[percent(r.backgroundLoss,3)]:[]),pretty(r.endOpen),
+      $('#sweep-table').innerHTML=table([spec?'业务目标 RPS':'目标 RPS',spec?'合计到达 RPS':'到达 RPS','成功 RPS','P95','按时成功','失败及未完成',...(hasAsync?['后台失败及未确认']:[]),'停发未结算',...(design.triggers?.length?['事件截断 / 未结窗']:[]),...(spec?['业务验收']:[]),'判定'],records.map(r=>[
+        pretty(r.rate),pretty(r.sent/(previousGoal.period*r.runs.length)),pretty(r.throughput),timeText(r.p95),percent(r.onTime,3),percent(r.loss,3),...(hasAsync?[percent(r.backgroundLoss,3)]:[]),pretty(r.endOpen),...(design.triggers?.length?[pretty(r.truncated)+' / '+pretty(r.unclosed)]:[]),
         ...(spec?[r.failures.length?esc(r.failures.slice(0,2).join('、'))+(r.failures.length>2?'…':''):'符合']:[]),
         r.pass?'<b class="good">通过</b>':'<span class="bad">'+(r.over?'超过上限':'未通过')+'</span>']));
     };

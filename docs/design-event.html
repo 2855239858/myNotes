@@ -7,7 +7,7 @@
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
 <link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-4c6cfd9490807514.js"></script>
+<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -43,6 +43,7 @@
 <li><strong>两种程序各取所需</strong>统计程序从自己的订阅读到 E7，给 P5 所在的一分钟加一。风控程序从另一份订阅读到 E7，检查这台设备有没有异常频繁地点击。</li>
 </ol></div>
 <p>“给 P5 加一”是发给某个程序的命令。“P5 被点击了”是许多程序都能使用的事实。<strong>事件是内容，队列负责交接，处理程序决定这条记录的用途。</strong> 画布左侧的“业务事件”负责产生输入。若要保留历史，让明天加入的新程序也能重读今天的点击，可以接入 <a href="design-kafka.html">Kafka</a>，再按补算需要设置保留期限。</p>
+<p>在<a href="system-design-lab.html?example=empty">自由画布</a>上，「业务事件」默认主动生成请求，「事件输入」默认等待上游。先用普通线连好处理流程，再按 E，点选触发方和事件输入。点紫色虚线就能设定「消息已入队」或「消费者已确认」。让消费者停机，对照这两条线分别触发了多少次。<a href="system-design-research.html#event-method">查看一次告警如何被派发</a>。</p>
 <h2 id="先给一条点击取三个名字">先给一条点击取三个名字</h2>
 <p>现在让第三步的回复丢失。网页只记录了一次点击，队列先后收到两批数据，报表却在相邻两分钟各计了一次。把传输日志排成一条时间线。</p>
 <ul>

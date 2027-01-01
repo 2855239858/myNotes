@@ -14,6 +14,7 @@ function drawPalette() {
         <button class="plain part-preview" data-tech="${c.type}" aria-label="预览与对比 ${esc(c.title)}" title="预览与同类对比">${icon('info')}</button></div>`).join('')}
     </details>`;
   }).join('')||(`<p class="empty-filter">没有匹配的组件<br><button data-action="clear-filter">清空搜索</button></p>`);
+  if(!search||'事件 触发 event 从零搭建 案例组件 连接表'.includes(search))$('#library').insertAdjacentHTML('afterbegin',eventTools());
   $('#component-count').textContent=num;
 }
 function initPalette() {
@@ -24,6 +25,11 @@ function initPalette() {
     if(e.target.open)openGroups.add(e.target.dataset.kind);else openGroups.delete(e.target.dataset.kind);
   },true);
   library.addEventListener('dragstart',e=>{
+    if(e.target.closest('[data-action=event-source]')){
+      e.dataTransfer.setData('application/x-design-node','event');
+      e.dataTransfer.setData('application/x-event-only','yes');
+      e.dataTransfer.effectAllowed='copy';return;
+    }
     const item=e.target.closest('[data-type]');if(!item)return;
     e.dataTransfer.setData('application/x-design-node',item.dataset.type);
     if(item.dataset.recipe)e.dataTransfer.setData('application/x-arch-role',item.dataset.recipe);
@@ -108,7 +114,7 @@ function outputSettings(n) {
     selectOpt(n.id,'policy','分支方式',L.policies)+
     tip(n.p.policy==='parallel'?'所有分支同时开始，等待全部结束。':n.p.policy==='serial'?'按下方顺序依次调用，失败后停止。':'每次只选一路。在连线上修改相对权重。')+
     text+`<button class="slim" data-action="link">${icon('connect')}连接新下游</button>`+
-    (design.arch?`<button class="slim" data-arch-wire="${n.id}">${icon('layout')}在连接表中编辑</button>`:''),list.length>1);
+    `<button class="slim" data-arch-wire="${n.id}">${icon('layout')}在连接表中编辑</button>`,list.length>1);
 }
 function headerFor(n) {
   const c=L.catalog[n.type];
@@ -145,7 +151,7 @@ function nodeFields(n) {
   const p=n.p,id=n.id,kind=L.familyOf(n);
   const variants=Object.fromEntries(Object.values(L.catalog).filter(c=>c.family===kind).map(c=>[c.type,c.title]));
   const c=analysis.plan.nodes.get(id);
-  let body=headerFor(n)+selectionActions(n)+roleFields(n);
+  let body=headerFor(n)+selectionActions(n)+roleFields(n)+eventConnections(n);
   if(L.isSource(n))return body+sourceFields(n)+tuneFields(n)+outputSettings(n);
   let basic='';
   if(Object.keys(variants).length>1)basic+=selectOpt(id,'type','技术选型',variants,n.type);
@@ -185,16 +191,17 @@ function nodeFields(n) {
   if(kind==='store'||n.type==='click')body+=section('存储开销',(n.type==='click'?number(id,'rows','扫描行数','行')+number(id,'rowBytes','每行读取','B'):'')+
     number(id,'readMB','单实例带宽','MiB/s')+tip(n.type==='click'?'每行只统计查询读取的列。':'本次操作的数据量由上游传入，用文件大小模拟完整读写。'));
   if(p.units)body+=section('查询开销',number(id,'units','单次查询工作量','倍')+tip('总耗时按工作量线性放大，多分片检索可另建并行分支。'));
-  return body+tuneFields(n)+faults(n)+moreFields('common','排队与波动',number(id,'queue','等待上限','条')+
+  return body+tuneFields(n)+workloadFields(n)+faults(n)+moreFields('common','排队与波动',number(id,'queue','等待上限','条')+
     number(id,'cv','耗时变异系数','%')+number(id,'error','处理错误率','%')+
     tip('等待上限是整组共享队列，设为 0 表示无空闲槽就拒绝。变异系数是标准差与平均值之比。'))+outputSettings(n);
 }
 function edgeFields(e) {
+  if(getTrigger(e.id))return eventFields(e);
   const n=getNode(e.from),to=getNode(e.to),p=n.p,id=e.id;
   const label=L.outName(n,e),info=analysis.links.get(id),order=outEdges(n.id),index=order.indexOf(e);
   return `<div class="component-head"><span class="emblem teal">${icon('connect')}</span><div><h3>数据连线</h3><small>${esc(n.name)} → ${esc(to.name)}</small></div>
     <button class="plain" data-action="remove" aria-label="删除连线" title="删除连线">${icon('trash')}</button></div>`+
-    accessFields(e,to)+section(trialLink('传递数据'),textField(id,'label','数据名称',label)+number(id,'kb','单条大小','KiB')+
+    accessFields(e,to)+readWorkField(e,to)+section(trialLink('传递数据'),textField(id,'label','数据名称',label)+number(id,'kb','单条大小','KiB')+
       tip(`0 表示沿用上游，当前平均为 <span id="edge-size">${pretty(info.kb,3)}</span> KiB。大小影响链路与对象存储耗时，名称只作标注。`)+
       number(id,'calls','每次调用次数','',{step:true})+selectOpt(n.id,'policy','上游分支',L.policies)+
       (p.policy==='split'?number(id,'weight','相对权重')+tip('按权重随机选一路。权重为 0 时不再分配。'):
@@ -217,13 +224,13 @@ function flowFields() {
   const curve=selectOpt('flow','mode','流量模式',L.modes)+
     (trace?`<label class="trace"><span>逐秒总请求数</span><textarea id="trace" rows="4" maxlength="6000">${f.trace.join(', ')}</textarea></label>
       <div class="inline-buttons"><button data-action="trace-load">导入 CSV</button><button class="solid" data-action="trace-apply">应用序列</button></div><input type="file" id="trace-file" accept=".csv,.txt" hidden>`+
-      tip('每秒一个总数，用逗号、空格或换行分隔，最多 300 秒。导入后默认等间隔到达。'):
+      tip('每秒一个跟随曲线的入口合计，独立时钟和事件派发另计。用逗号、空格或换行分隔，最多 300 秒。导入后默认等间隔到达。'):
       number('flow','seconds','输入时长','s')+
       (f.mode!=='steady'?number('flow','factor','峰值倍数','×'):'')+
       (spike?number('flow','begin','突发开始','s'):'')+
       (spike||f.mode==='wave'?number('flow','length',spike?'持续时长':'波动周期','s',{min:spike?1:2}):''))+
     selectOpt('flow','arrival','到达间隔',L.keys.arrival);
-  return '<div id="flow-preview">'+flowGraph()+'</div>'+
+  return '<div id="flow-preview">'+flowGraph()+'</div>'+(design.triggers?.length?tip('上图只估算外部和定时输入。事件派发量请查看实测结果。'):'')+
     section('流量曲线',curve+tip(f.arrival==='fixed'?'固定每秒总数，同一秒内均匀到达。':'按泊松过程独立到达，每秒实际数量有随机波动。'))+
     section(trace?'入口相对权重':'输入与时钟',src.map(n=>n.clock?`<button class="row-link plain" data-pick="${n.id}">${esc(n.name)} · ${clockLabel(n)}${icon('next')}</button>`:number(n.id,'rps',esc(n.name),trace?'':'/s')).join('')||tip('请先添加流量源。'))+
     section('观察窗口',number('flow','drain','停发后最多等待','s')+number('flow','seed','随机种子')+
@@ -235,7 +242,7 @@ function renderFields(reset=false) {
   for(const btn of all('.inspector-head [data-tab]')) {
     const node=btn.dataset.tab==='node';
     btn.setAttribute('aria-pressed',String(btn.dataset.tab===tab));
-    if(node)btn.textContent=e?'连线参数':'组件参数';
+    if(node)btn.textContent=getTrigger(selected)?'事件参数':e?'连线参数':'组件参数';
   }
   fields.innerHTML=tab==='flow'?flowFields():n?nodeFields(n):e?edgeFields(e):
     `<div class="pick-hint">${icon('cursor')}<h3>选择组件或连线</h3><p>选中后可调整处理方式、数据流与故障。</p><button data-tab="flow">设置输入流量</button></div>`;
@@ -248,7 +255,9 @@ function renderFields(reset=false) {
 }
 function replaceType(d,id,type) {
   const before=getNode(id),next=L.substitute(d,id,type);
-  if(before?.on?.length&&!next.on?.length)toast('目标技术与原部署不兼容，已使用默认环境。');
+  if(d.triggers?.some(e=>!e.enabled&&getTrigger(e.id)?.enabled))
+    toast('原事件条件与新技术不兼容，相关事件线已暂停。请点虚线修改条件。',true);
+  else if(before?.on?.length&&!next.on?.length)toast('目标技术与原部署不兼容，已使用默认环境。');
 }
 function setFlowMode(f,mode) {
   f.mode=mode;

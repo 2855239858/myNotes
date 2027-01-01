@@ -16,13 +16,13 @@
     s3:'s3 minio',kafka:bus,rabbit:'rabbit kafka sqs pubsub',sqs:'sqs pubsub kafka rabbit',
     pubsub:'pubsub sqs kafka rabbit',flink:'flink spark',spark:'spark flink'
   };
-  const specOf=d=>d.arch&&blueprint(d.arch.id,d.arch.level,d.arch.settings);
+  const specOf=d=>d.arch&&blueprint(d.arch.id,d.arch.level,d.arch.settings,d.arch.plan==='b');
   function blueprint(id,level,settings={},alt=false) {
     assert(typeof id==='string'&&own(lessons,id)&&[1,2,3].includes(level),'无效的架构案例或难度。');
     assert(settings&&typeof settings==='object'&&!Array.isArray(settings),'架构决策格式错误');
-    const roles=Object.create(null),lanes=[],edges=[],controls=[],effects={},anchors=[];
+    const roles=Object.create(null),lanes=[],edges=[],triggers=[],controls=[],effects={},anchors=[];
     const pick=(a,b,c)=>[a,b,c][level-1];
-    const spec={id,level,pick,alt,plus:level>1,pro:level===3,controls,roles,lanes,edges,anchors,effects,
+    const spec={id,level,pick,alt,plus:level>1,pro:level===3,controls,roles,lanes,edges,triggers,anchors,effects,
       settings:{},title:L.interviews[id].title,cells:1,unit:'业务请求',seconds:12,boost:pick(1.5,2,2.5),
       goal:pick(97,98,99),recover:pick(90,93,95),criteria:[],probes:[],assets:[],hosts:[]};
     function field(f){
@@ -90,13 +90,20 @@
       load(key);
       effects[key].io={when,ops,bytes};
     }
+    function trigger(from,to,options={},sync=[],contract={}){
+      const lane=lanes.find(l=>l.key===to);
+      assert(roles[from]&&lane,'事件起点或接收流程不存在');
+      lane.triggered=true;lane.clock='event';lane.every=1;
+      roles[to].clock=L.Events.clock();
+      triggers.push({from,to,...options,sync,contract});
+    }
     function anchor(...keys){anchors.push(...keys);}
     function expect(title,target){spec.criteria.push({title,target});}
     function test(fn){spec.probes.push(fn);}
     function host(keys,name,params){
       spec.hosts.push({keys:split(keys),h:L.host('hPool'+(spec.hosts.length+1),'server',name,params)});
     }
-    Object.assign(spec,{choose,num,part,app,db,queue,wire,line,flow,load,io,anchor,expect,test,host});
+    Object.assign(spec,{choose,num,part,app,db,queue,wire,line,flow,load,io,trigger,anchor,expect,test,host});
     lessons[id](spec);
     for(const control of controls)control.note||=spec.guidance?.[control.key];
     // Order only the dependencies the business needs. Parallel branches
@@ -134,14 +141,22 @@
         return d;
       }
     }
-    const {out,order}=L.graph(d),rows=new Map(),cols=[];
+    // Prefer left-to-right dispatch paths when possible. Feedback is
+    // perfectly valid for events and does not block layout of the data DAG.
+    const layout={nodes:d.nodes,edges:[...d.edges]};
+    for(const e of d.triggers||[]){
+      const seen=new Set([e.to]);
+      for(const id of seen)for(const a of layout.edges)if(id===a.from)seen.add(a.to);
+      if(!seen.has(e.from)&&!layout.edges.some(a=>a.from===e.from&&a.to===e.to))layout.edges.push(e);
+    }
+    const {out,order}=L.graph(layout,true),rows=new Map(),cols=[];
     for(const n of order){
       const col=rows.get(n.id)||0;
       (cols[col]??=[]).push(n);
       for(const e of out.get(n.id))rows.set(e.to,Math.max(rows.get(e.to)||0,col+1));
     }
     const parents=new Map(order.map(n=>[n.id,[]])),index=new Map();
-    for(const e of d.edges)parents.get(e.to).push(e.from);
+    for(const e of layout.edges)parents.get(e.to).push(e.from);
     for(const [x,col] of cols.entries()){
       const pos=n=>{const p=parents.get(n.id);return p.reduce((a,k)=>a+index.get(k),0)/Math.max(1,p.length);};
       col.sort((a,b)=>pos(a)-pos(b));
@@ -152,13 +167,62 @@
     }
     return d;
   }
+  // These operations back both the assembly checklist and the free-hand
+  // editor. No hidden edges, hosts or answer graph live in a blank design.
+  function blankFor(id,level=2,plan='a'){
+    const s=blueprint(id,level,{},plan==='b');
+    return L.validate({format:'myNotes-system-design',version:1,name:s.title+' · '+levels[level],
+      flow:{...L.profile(),mode:'spike',seconds:s.seconds,begin:Math.floor(s.seconds/3),
+        length:Math.ceil(s.seconds/4),factor:s.boost,arrival:'fixed',drain:Math.max(10,s.drain||0)},
+      arch:{version:1,id,level,plan:s.alt?'b':'a',settings:{...s.settings}},nodes:[],edges:[],triggers:[]});
+  }
+  function assignHost(d,n,s=specOf(d)){
+    const pool=s.hosts.find(p=>p.keys.includes(n.role));
+    if(!pool||n.on?.length)return;
+    if(!d.hosts?.some(h=>h.id===pool.h.id))(d.hosts??=[]).push(copy(pool.h));
+    n.on=[pool.h.id];
+  }
+  function steps(d,s=specOf(d)){
+    const role=key=>d.nodes.find(n=>n.role===key);
+    const parts=Object.values(s.roles).filter(r=>!r.optional).map(r=>({kind:'part',key:r.key,name:r.name,
+      host:s.hosts.find(p=>p.keys.includes(r.key))?.h.name,type:r.type,found:role(r.key)?.id,ready:true}));
+    function step(ref,i,event){
+      const a=role(ref.from),b=role(ref.to);
+      const found=a&&b&&(event?d.triggers||[]:d.edges).find(e=>e.from===a.id&&e.to===b.id);
+      const ready=!!(a&&b&&(!event||triggerFor(d,ref,'v1')));
+      return {kind:event?'event':'wire',key:i,ref,name:s.roles[ref.from].name+' → '+s.roles[ref.to].name,
+        from:a?.id,to:b?.id,ready,found:found?.id};
+    }
+    return [...parts,...s.edges.map((e,i)=>step(e,i,false)),...s.triggers.map((e,i)=>step(e,i,true))];
+  }
+  function addStep(d,step,s=specOf(d)){
+    assert(step.ready&&!step.found,'请先放置上游、下游及前置组件，并检查是否已连接。');
+    const used=id=>[...d.nodes,...d.edges,...(d.triggers||[])].some(v=>v.id===id);
+    let id=step.key;
+    if(step.kind==='part'){
+      assert(!used(id),'已有其他组件占用这个标识');
+      const n=recipe(s.roles[id]);assignHost(d,n,s);d.nodes.push(n);
+    }else{
+      const event=step.kind==='event',prefix=event?'v':'e';
+      let i=step.key+1;while(used(prefix+i))i++;
+      id=prefix+i;
+      if(event)L.Events.connect(d,triggerFor(d,step.ref,id));
+      else{
+        const {from,to,...opts}=step.ref;
+        const link=L.makeEdge(id,step.from,step.to,opts);
+        const role=id=>d.nodes.find(n=>n.id===id)?.role;
+        const at=d.edges.findIndex(e=>e.from===step.from&&
+          s.edges.findIndex(v=>v.from===from&&v.to===role(e.to))>step.key);
+        if(at<0)d.edges.push(link);else d.edges.splice(at,0,link);
+      }
+    }
+    arrange(d);
+    return id;
+  }
   function designFor(id,level=2,variant='a'){
     const s=blueprint(id,level,{},variant==='b');
     const blank=variant==='start';
-    const flow={...L.profile(),mode:'spike',seconds:s.seconds,begin:Math.floor(s.seconds/3),
-      length:Math.ceil(s.seconds/4),factor:s.boost,arrival:'fixed',drain:Math.max(10,s.drain||0)};
-    const d={format:'myNotes-system-design',version:1,name:s.title+' · '+levels[level],flow,
-      arch:{version:1,id,level,settings:{...s.settings}},nodes:[],edges:[]};
+    const d=blankFor(id,level,variant);
     for(const r of Object.values(s.roles)){
       if(blank?!s.anchors.includes(r.key):r.optional)continue;
       const n=recipe(r);
@@ -173,9 +237,127 @@
       }
       if(s.hosts.length)d.hosts=s.hosts.map(p=>p.h);
       for(const {h,keys} of s.hosts)for(const n of d.nodes)if(keys.includes(n.id))n.on=[h.id];
+      d.triggers=legacyTriggers(d);
       arrange(d);
     }
     return L.validate(d);
+  }
+  function triggerFor(d,ref,id,from,to){
+    const idFor=role=>d.nodes.find(n=>n.role===role)?.id;
+    const {sync,contract,...rest}=ref;
+    const link=L.Events.make(id,from||idFor(ref.from),to||idFor(ref.to),{...rest,
+      from:from||idFor(ref.from),to:to||idFor(ref.to)});
+    for(const k of ['origin','watch','watchOrigin'])if(link[k])link[k]=idFor(link[k]);
+    if(!link.from||!link.to||['origin','watch','watchOrigin'].some(k=>ref[k]&&!link[k]))return null;
+    const cost=contract?.windowWork;
+    if(cost){
+      link.windowNode=idFor(cost.role);
+      if(!link.windowNode)return null;
+      link.windowCpu=cost.perSecond;
+    }
+    if(sync?.length)link.sync=Object.fromEntries(sync.map(k=>[k,link[k]]));
+    return link;
+  }
+  function legacyTriggers(d){
+    const s=specOf(d),taken=new Set([...d.nodes,...d.edges].map(n=>n.id));
+    return s.triggers.map((ref,i)=>{
+      let index=i+1;
+      while(taken.has('v'+index))index++;
+      taken.add('v'+index);
+      return triggerFor(d,ref,'v'+index);
+    }).filter(Boolean);
+  }
+  // Remember the last template value. A manual edit detaches just that field
+  // until the learner explicitly reapplies the event preset.
+  function syncTrigger(d,raw,e,s){
+    if(!s||!raw.sync)return;
+    const role=id=>d.nodes.find(n=>n.id===id)?.role;
+    const ref=s.triggers.find(t=>t.from===role(e.from)&&t.to===role(e.to));
+    for(const k of ref?.sync||[]){
+      if(!own(raw.sync,k)||e[k]!==raw.sync[k])continue;
+      (e.sync??={})[k]=e[k]=ref[k];
+    }
+  }
+  // Only the rubric needs the reference cost. The live run reads the
+  // editable coefficient and target on the event link itself.
+  function eventWorkFloors(d,s){
+    const floors=new Map();
+    for(const ref of s.triggers){
+      const rule=ref.contract?.windowWork;
+      if(!rule)continue;
+      const id=k=>d.nodes.find(n=>n.role===k)?.id;
+      const e=d.triggers?.find(e=>e.enabled&&e.mode==='window'&&e.from===id(ref.from)&&e.to===id(ref.to));
+      if(e)floors.set(rule.role,rule.perSecond*1000/e.windowMs);
+    }
+    return floors;
+  }
+  function eventJournal(d,result){
+    const s=specOf(d);
+    // This compatibility view is read-only. No assessment can create
+    // work, change clocks, or otherwise mutate the simulation.
+    const journal={};let first=Infinity;
+    for(const ref of s.triggers){
+      const edges=d.triggers?.filter(e=>e.enabled&&d.nodes.some(n=>n.id===e.from&&n.role===ref.from)&&
+        d.nodes.some(n=>n.id===e.to&&n.role===ref.to))||[];
+      for(const e of edges){
+        const r=result.events?.[e.id];
+        if(!r)continue;
+        journal.requested=(journal.requested||0)+r.planned;
+        const at=r.firstSuccess??(r.firstDispatch??Infinity)+1e9;
+        if(at>first)continue;
+        first=at;
+        Object.assign(journal,{sample:r.firstGate,pending:r.firstMatch,firstEvaluation:r.firstEvaluation,
+          fire:r.firstFire,received:result.lanes[ref.to]?.firstDelivery,delay:e.delayMs,hold:e.holdMs});
+      }
+    }
+    return journal;
+  }
+  function workload(raw,n,d,source){
+    const effect=source?copy(source):{};
+    if(source?.read){
+      effect.read={default:source.read.default};
+      for(const item of d.nodes)if(item.role&&own(source.read,item.role))effect.read[item.id]=source.read[item.role];
+    }
+    if(own(raw,'work')){
+      assert(!L.isSource(n)&&raw.work&&typeof raw.work==='object'&&!Array.isArray(raw.work),'额外开销仅用于处理组件。');
+      const work=n.work={};
+      for(const [k,hi] of [['cpu',3600000],['ram',1e9],['volume',1e12],['readMs',3600000]])if(own(raw.work,k)){
+        const v=raw.work[k];assert(Number.isFinite(v)&&v>=0&&v<=hi,'无效的额外开销 · '+k);
+        work[k]=v;
+        if(k==='readMs'){
+          assert(n.type==='prometheus','专用读取成本仅用于时序库。');
+          effect.read={default:v};
+        }else effect[k]=v;
+      }
+      if(own(raw.work,'io')){
+        const io=raw.work.io;
+        assert(io&&['write','read','scan','put','get','publish'].includes(io.when)&&
+          [io.ops,io.bytes].every(v=>Number.isFinite(v)&&v>=0&&v<=1e9),'每次操作的额外 I/O 无效。');
+        effect.io=work.io={when:io.when,ops:io.ops,bytes:io.bytes};
+      }
+    }
+    if(Object.keys(effect).length)Object.defineProperty(n,'extraLoad',{value:{cpu:0,ram:0,volume:0,...effect}});
+  }
+  // Bake live work costs, clocks and placement into an ordinary canvas. No
+  // case id, source names or grading roles are needed to replay the traffic.
+  function portable(design){
+    const d=L.validate(design),next=copy(d);
+    delete next.arch;
+    for(const [i,n] of next.nodes.entries()){
+      const cost=d.nodes[i].extraLoad;
+      if(cost){
+        const {read,baseCpu,...work}=cost;
+        if(baseCpu!=null)work.cpu=baseCpu;
+        n.work=work;
+        if(read){
+          n.work.readMs=read.default;
+          for(const e of [...next.edges,...(next.triggers||[])])if(e.to===n.id&&e.access==='read')e.readMs??=read[e.from]??read.default;
+        }
+      }
+      delete n.role;
+    }
+    for(const e of next.triggers||[])delete e.sync;
+    return L.validate(next);
   }
   function supportsAccess(n,op){
     const family=L.familyOf(n);
@@ -187,14 +369,15 @@
     if(own(original,'arch')){
       const a=original.arch;
       assert(a&&a.version===1&&a.settings,'未知的架构练习版本');
-      s=blueprint(a.id,a.level,a.settings);
-      d.arch={version:1,id:s.id,level:s.level,settings:{...s.settings}};
+      assert(a.plan==null||['a','b'].includes(a.plan),'未知的参考版本');
+      s=blueprint(a.id,a.level,a.settings,a.plan==='b');
+      d.arch={version:1,id:s.id,level:s.level,plan:s.alt?'b':'a',settings:{...s.settings}};
     }
     for(const [i,n] of d.nodes.entries()){
       const raw=original.nodes[i];
       if(own(raw,'clock')){
         const c=raw.clock;
-        assert(L.isSource(n)&&c&&['steady','pulse'].includes(c.mode)&&Number.isInteger(c.every)&&
+        assert(L.isSource(n)&&c&&['steady','pulse','event'].includes(c.mode)&&Number.isInteger(c.every)&&
           c.every>=1&&c.every<=300&&Number.isInteger(c.offset)&&c.offset>=0&&c.offset<c.every,
           '独立时钟仅用于流量源，周期 1–300 秒，起始偏移需小于周期。');
         n.clock={mode:c.mode,every:c.every,offset:c.offset};
@@ -203,17 +386,28 @@
         const r=s?.roles[raw.role];
         assert(typeof raw.role==='string'&&r&&r.types.includes(n.type),'职责与技术不兼容。请先调整职责或选择兼容技术。');
         n.role=r.key;
-        const effect=s.effects[r.key];
-        if(effect)Object.defineProperty(n,'extraLoad',{value:effect});
-        if(r.bind)r.bind(n);
+        if(r.bind){
+          const dormant=n.clock?.mode==='event';
+          r.bind(n);if(dormant)n.clock=L.Events.clock();
+        }
       }
     }
+    for(const [i,n] of d.nodes.entries())workload(original.nodes[i],n,d,s?.effects[n.role]);
     for(const [i,e] of d.edges.entries()){
       const op=original.edges[i].access;
       if(op!=null){
         const target=d.nodes.find(n=>n.id===e.to);
         assert(target&&supportsAccess(target,op),'连线目标不支持这种读写操作。全表扫描只适用于数据库。');
         e.access=op;
+      }
+      const readMs=original.edges[i].readMs;
+      if(readMs!=null){
+        const n=d.nodes.find(n=>n.id===e.to);
+        assert(op==='read'&&n.type==='prometheus'&&Number.isFinite(readMs)&&readMs>=0&&readMs<=3600000,
+          '按来源计算读取的开销仅用于时序库的读取连接。');
+        e.readMs=readMs;
+        if(!n.extraLoad?.read)assert(false,'请先在时序库上启用专用读取成本。');
+        n.extraLoad.read[e.from]=readMs;
       }
     }
   }
@@ -242,7 +436,7 @@
     }
     return L.validate(next);
   }
-  const A={lessons,levels,decisionFields,revise,supportsAccess,split,blueprint,specOf,recipe,arrange,designFor,extend,copy,
+  const A={lessons,levels,decisionFields,revise,supportsAccess,split,blueprint,specOf,recipe,arrange,designFor,blankFor,assignHost,steps,addStep,extend,copy,triggerFor,legacyTriggers,syncTrigger,eventWorkFloors,eventJournal,portable,
     define(id,build){assert(own(L.interviews,id)&&!lessons[id],'重复的架构案例 '+id);lessons[id]=build;}};
   L.Arch=A;
 })();

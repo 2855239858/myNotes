@@ -57,6 +57,7 @@
         <button class="plain mode" data-mode="select" aria-pressed="true" title="选择与移动  V" aria-label="选择"><i data-icon="cursor"></i></button>
         <button class="plain mode" data-mode="hand" aria-pressed="false" title="平移画布  H" aria-label="平移画布"><i data-icon="hand"></i></button>
         <button class="plain mode" data-mode="connect" aria-pressed="false" title="依次点选起点和终点  C" aria-label="连线"><i data-icon="connect"></i></button>
+        <button class="plain mode event-mode" data-mode="event" aria-pressed="false" title="触发事件，依次选触发方和接收方  E" aria-label="事件"><i data-icon="bolt"></i><span>事件</span></button>
         <i class="vline"></i>
         <button class="plain" id="undo" disabled title="撤销  Ctrl / ⌘ Z" aria-label="撤销"><i data-icon="undo"></i></button>
         <button class="plain" id="redo" disabled title="重做  Ctrl / ⌘ Shift Z" aria-label="重做"><i data-icon="redo"></i></button>
@@ -69,9 +70,9 @@
       </div>
     </div>
     <div id="case-bar" tabindex="-1" hidden></div>
-    <div id="viewport" tabindex="0" aria-label="架构画布。拖动节点，或用 C 键开始连线。按 F 适应屏幕。">
+    <div id="viewport" tabindex="0" aria-label="架构画布。拖动节点，按 C 连普通线，按 E 连事件线，按 F 适应屏幕。">
       <div id="world">
-        <svg id="lines" xmlns="http://www.w3.org/2000/svg" width="1" height="1" aria-label="数据流连线"></svg>
+        <svg id="lines" xmlns="http://www.w3.org/2000/svg" width="1" height="1" aria-label="数据流和事件连线"></svg>
         <div id="cards"></div>
       </div>
       <div id="blank" class="floating" hidden></div>
