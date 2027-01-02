@@ -6,8 +6,8 @@
 <meta name="description" content="Prometheus 是监控和告警系统。应用把运行情况表示成数字，Prometheus 定期采集并按时间保存这些数字。开发者可以查看变化趋势，也可以制定规则，在故障持续时发出告警。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -75,8 +75,10 @@
 </tr>
 </tbody>
 </table></div>
-<p>右栏的三 KiB 是本次假设。在隔离环境逐批增加具有代表性的序列，保持查询负载稳定，记录进程内存、最近仍在写入的数据区（Head）里有多少条序列及垃圾回收前后的差值，才能得到更合适的系数。还要为查询临时分配、块压缩、索引、记录近期写入以便崩溃恢复的预写日志（WAL）和进程重启时的回放留空间。</p>
-<p>把保留期从十五天缩到五天，可以让稳定状态的历史数据下降约三分之二。活跃标签没有消失，内存压力可能仍在。反过来，缩掉维度会失去相应的定位能力。删除区域标签之前要先确认值班团队能否判断故障只发生在某个区域。</p>
+<p>假设现在有 15 万条活跃序列。原来每 15 秒采一次，每秒平均收到 1 万个样本。改成每分钟采一次，每秒只剩 2,500 个样本。可这 15 万条序列还都在更新，Prometheus 仍得记住每条序列的标签和近期数据。所以磁盘每天少写了许多样本，内存却未必跟着降到四分之一。</p>
+<p>表里每条序列占 3 KiB 是为了演算方便。想换成自己服务的数字，可以保持查询量不变，分批增加序列。每批稳定后，对照进程内存和近期数据区（Head）的活跃序列数，比较垃圾回收后还多占了多少内存。再单独观察复杂查询、数据块压缩和重启回放时的峰值。索引和用于崩溃恢复的预写日志（WAL）也得留磁盘空间。</p>
+<p>把保留期从十五天缩到五天，等旧数据过期后，历史样本占的空间大约能省下三分之二。想减少活跃序列，得看能否合并某些分组。假设一个实例按请求来源，把北京、上海、广州分别记成三条序列。改成只报三地合计，就能从三条减到一条。可下次只有一个城市出错，值班的人还能一眼看出来吗？</p>
+<p>再换一种情况。每个实例只在一个区域运行，序列里同时记了实例编号和部署区域。只要实例编号还在，去掉部署区域也合并不了任何两条序列。</p>
 <h2 id="新的-pod-出现以后谁去看它">新的 Pod 出现以后，谁去看它</h2>
 <p>在 Kubernetes 中，一个运行应用的 Pod 可能随时被替换，地址也会变。可以配置<a href="https://prometheus.io/docs/prometheus/latest/configuration/configuration/#kubernetes_sd_config">服务发现与重标记</a>，发现候选目标，再按命名空间、端口和预期用途筛选。线上排查要逐层追问。目标有没有被发现？是否被重标记规则丢弃？地址能否访问？返回的数据里有没有所需的指标？</p>
 <p>已知目标这次抓取成功，<code>up</code> 记为 1，失败则记为 0。一次成功抓取只能说明采集通路可用，订单接口仍可能在报错。但某个目标从发现结果彻底消失后，查询可能只剩其他正常实例。此时还要核对期望副本数、实际抓取数量和关键序列缺失。用独立的外部探针从用户入口走一次，可以防止只在同一个监控故障域内互相证明健康。</p>

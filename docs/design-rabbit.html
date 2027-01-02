@@ -6,8 +6,8 @@
 <meta name="description" content="RabbitMQ 是接收、分发和暂存消息的服务器。退货系统可以先把打印任务交给它，合适的仓库工位有空时再处理。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -61,8 +61,9 @@
 <p><a href="https://www.rabbitmq.com/docs/4.2/consumer-prefetch">RabbitMQ 4.2 的预取规则</a>说明了常见设置怎样分别应用到每个消费者。四个独立进程各跑一个消费者、各预取一条，与一个进程里的一个消费者预取四条，都可能持有四条未确认投递，但进程故障时需要接手的工作数量和分布并不相同。更高的预取对短任务有助于保持执行位置忙碌。长短任务混杂时，忙工位提前拿走一长串任务，又会让新加入的空闲工位等不到活。</p>
 <h2 id="三份仲裁副本还需要多少内存">三份仲裁副本还需要多少内存</h2>
 <p>若要让待办消息在一台机器失效后仍能恢复，可以选择仲裁队列，也就是由多台 RabbitMQ 服务器共同维护、由多数成员同意写入的队列。按 <a href="https://www.rabbitmq.com/docs/4.2/quorum-queues">RabbitMQ 4.2 仲裁队列文档</a>，三个成员中的一个离线，另外两个仍能形成多数。若掉线的是负责协调的首领，选举期间仍会有等待。三个成员若都依赖同一台宿主机，断电会把它们一起带走。</p>
-<p>积压一百万条、每条 1 KiB，三份消息体约 2.86 GiB。代理还要在内存中维护查找记录的索引，每条每份至少 32 字节，单份索引就要约 30.5 MiB。</p>
-<p>为提高故障后恢复能力，同一节点上的仲裁队列共用预写日志，先记下操作，再整理到后续文件。4.2 文档给出的日志文件默认上限是 512 MiB，建议节点内存至少为有效上限的三倍，实际应结合吞吐再留余量。</p>
+<p>假设有一百万张标签在等打印，每条消息 1 KiB，一共存三份。三个副本的消息体加起来约 2.86 GiB。这个数能告诉你单台机器要配多大内存吗？</p>
+<p>先看<strong>每个副本</strong>。为了找到每条消息，仲裁队列在内存里还要维护索引。一条至少占 32 字节，一百万条就是约 30.5 MiB。即使把标签内容压缩一半，索引里仍然有一百万条记录。</p>
+<p>再看<strong>整台机器</strong>。同一节点上的仲裁队列共用一份预写日志（WAL），先记下操作，随后再整理到各自的文件。4.2 版的日志文件上限默认是 512 MiB，相应的内存表也可能长到这么大。旧表未必马上释放，官方建议每个节点至少留出实际日志上限三倍的内存。按默认值算是 1.5 GiB，写得快、队列多时还得实测峰值。</p>
 <p>若代理开始阻塞发布，查看<a href="https://www.rabbitmq.com/docs/4.2/memory">内存水位规则</a>以及磁盘延迟。<a href="https://www.rabbitmq.com/blog/2020/04/21/quorum-queues-and-why-disks-matter">RabbitMQ 团队的磁盘对照实验</a>在单队列、单发布者、单消费者和约 1 KB 消息下观察到不同盘型的差异，改成四个队列后相对表现也变了。直接拿一组历史压测值填成每个队列的固定速度，会忽略写入批次、积压和消费者是否跟得上。</p>
 <h2 id="在画布量出一次提前返回隐藏的等待">在画布量出一次提前返回隐藏的等待</h2>
 <p>连接业务事件、RabbitMQ 和后台 Worker。每秒 120 条，每条 1 KiB，平稳等间隔发送 10 秒。队列设为三个实例的 Quorum，启用入队成功就返回上游，消费者数填 1。Worker 一个实例、并发 4、平均 20 毫秒。两处耗时变异系数设为零，其余保持默认。</p>

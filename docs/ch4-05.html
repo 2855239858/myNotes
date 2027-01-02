@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>一次等待，只有一份时间预算 · myNotes</title>
+<title>只等 100 ms，为什么过了 175 ms 才超时？ · myNotes</title>
 <meta name="description" content="§4.3.1–4.3.4 · Clocks / durations / time points / timeouts">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script><script defer src="assets/ch4-dbca68ed609e23d4.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script><script defer src="assets/ch4-f3b63f0113090958.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -23,117 +23,159 @@
 <div class="wrap reading">
 <details class="chapter-rail" open>
 <summary>第四章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
-<nav aria-label="章节主线"><a href="chapter4.html">章节导读</a><a href="ch4-01.html"><span class="ordinal">01</span>条件变量到底在等什么？</a><a href="ch4-04.html"><span class="ordinal">04</span>一次性结果、异常与多个等待者</a><a href="ch4-05.html" aria-current="page"><span class="ordinal">05</span>一次等待，只有一份时间预算</a><a href="ch4-09.html"><span class="ordinal">09</span>一笔请求，三条完成路径</a></nav>
+<nav aria-label="章节主线"><a href="chapter4.html">章节导读</a><a href="ch4-01.html"><span class="ordinal">01</span>条件变量把线程唤醒后，为什么还要再检查一次？</a><a href="ch4-04.html"><span class="ordinal">04</span>回报到了，怎样把结果交给等它的人？</a><a href="ch4-05.html" aria-current="page"><span class="ordinal">05</span>只等 100 ms，为什么过了 175 ms 才超时？</a><a href="ch4-09.html"><span class="ordinal">09</span>撤单请求超时了，迟到的确认怎么处理？</a></nav>
 <nav aria-label="本章资料" class="rail-end"><a href="chapter4.html#catalog-4"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
 <a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
 <a href="labs.html#labs-4"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
 <a href="chapter4-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#431-选对时钟">§4.3.1 选对时钟</a><a href="#432-duration-是带单位的计数">§4.3.2 duration 是带单位的计数</a><a href="#433-time_point-是时钟上的位置">§4.3.3 time_point 是时钟上的位置</a><a href="#434-相对时间与绝对截止时间">§4.3.4 相对时间与绝对截止时间</a></nav></details>
-<main id="main" class="reader" data-chapter="4" data-read="一次等待，只有一份时间预算">
-<header class="reader-head"><div class="kicker">第四章 / 主线 3/4 · 专题 05 · <a href="chapter4.html#group-03">异步结果与截止时间</a></div><h1>一次等待，只有一份时间预算</h1>
+<main id="main" class="reader" data-chapter="4" data-read="只等 100 ms，为什么过了 175 ms 才超时？">
+<header class="reader-head"><div class="kicker">第四章 / 主线 3/4 · 专题 05 · <a href="chapter4.html#group-03">异步结果与截止时间</a></div><h1>只等 100 ms，为什么过了 175 ms 才超时？</h1>
 <p class="subtitle">§4.3.1–4.3.4 · Clocks / durations / time points / timeouts</p></header>
-<div class="prose"><p>假设 <code>R1</code> 在队列里等了 35 ms，编码和发送又用了 20 ms。假如接着写 <code>f.wait_for(100ms)</code>，正常调度下最早也要到第 155 ms 才会把这段等待判为超时。调用方给的是<strong>从入口开始的 100 ms</strong>。第 55 ms 应该只剩下 45 ms。</p>
-<p>这一篇先选计时方式，再把这份预算穿过多次等待。</p>
+<div class="prose"><p>调用者说“撤单最多等 100 ms”。网关收到 <code>R1</code> 后，先排队 35 ms，编码和发送又用了 20 ms。现在才调用 <code>f.wait_for(100ms)</code> 等答复。要是对方一直没回，哪怕每一步计时都分毫不差，等这次调用报告超时也已经是第 155 ms 了。</p>
+<p>问题出在这 100 ms 从哪儿算起。调用者从进网关那一刻开始算，代码却从发完请求才开始算。<strong>接到请求就算好截止时刻，后面每次等待都用它</strong>，到了第 55 ms 就只剩 45 ms。</p>
+<p>还有一种更隐蔽的情况。没有排队和发送，光是等同一个条件，100 ms 也能变成 175 ms。想直接看这笔账，可以跳到<a href="#434-相对时间与绝对截止时间">最后一节</a>。</p>
 <h2 id="431-选对时钟">§4.3.1　选对时钟</h2>
+<p>日志里想知道“今天几点收到订单”，排查超时想知道“收到订单后过了多久”。如果系统刚刚校过时，直接拿两个钟面读数相减，算出来的耗时甚至可能是负数。C++ 的 <code>std::chrono</code> 为这些用途提供了不同的时钟。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
 <th>时钟</th>
-<th>语义</th>
-<th>适用场景</th>
+<th>它有什么特点</th>
+<th>我会用在哪儿</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td>system_clock</td>
-<td>系统的日历时间，校时可能使读数跳变</td>
-<td>日志时间、按现实日期触发</td>
+<td><code>system_clock</code></td>
+<td>反映系统的日历时间，校时可能让读数跳变</td>
+<td>写日志，或者等到某个日期和时间</td>
 </tr>
 <tr class="even">
-<td>steady_clock</td>
-<td>单调，适合测时间间隔</td>
-<td>延迟、重试预算、超时</td>
+<td><code>steady_clock</code></td>
+<td>随时间稳定前进，不会往回走</td>
+<td>算耗时、控制重试和等待期限</td>
 </tr>
 <tr class="odd">
-<td>high_resolution_clock</td>
-<td>实现提供的高分辨率时钟，可能是其他时钟的别名</td>
-<td>先核实 is_steady 和实测开销</td>
+<td><code>high_resolution_clock</code></td>
+<td>标称计时单位很细，可能就是前两种时钟之一的别名</td>
+<td>先看 <code>is_steady</code>，再测读取开销和实际精度</td>
 </tr>
 </tbody>
 </table></div>
-<p>Clock::now() 返回该时钟的 time_point。period 是 tick 的标称单位，分辨率、读取精度、线程被重新调度的延迟是三件不同的事。传入纳秒并不保证纳秒级返回。steady_clock 的起点未规定，不适合直接存成交易时间戳或发给另一台机器比较。</p>
+<p><code>Clock::now()</code> 取得这个时钟上的一个时刻。时钟的 <code>period</code> 说明一个计时单位有多长。即使单位小到纳秒，也不能推出两次读取就能分辨 1 ns 的差别，更不能保证一个睡着的线程能在指定的纳秒重新运行。</p>
+<p><code>steady_clock</code> 的起点由实现决定。用它在本进程里测经过了多久很合适，把它的原始读数发给另一台机器直接相减却没有可移植的依据。要关联跨机器的日志，得另行约定时间基准和可接受的时钟误差。</p>
 <h2 id="432-duration-是带单位的计数">§4.3.2　duration 是带单位的计数</h2>
+<p><code>duration</code> 表示一段时间。先看下面几行 C++17 代码，省略头文件。每次转换后，试着说出结果的数字和单位。</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> <span class="kw">namespace</span> <span class="bu">std::</span>chrono<span class="op">;</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> <span class="kw">namespace</span> <span class="bu">std::</span>chrono_literals<span class="op">;</span>       <span class="co">// C++14</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> budget <span class="op">=</span> <span class="dv">1</span><span class="bu">s</span> <span class="op">+</span> <span class="dv">250</span><span class="bu">ms</span><span class="op">;</span>                  <span class="co">// 1250ms</span></span>
 <span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> whole <span class="op">=</span> duration_cast<span class="op">&lt;</span>seconds<span class="op">&gt;(</span>budget<span class="op">);</span> <span class="co">// 1s，向零截断</span></span>
 <span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>duration<span class="op">&lt;</span><span class="dt">double</span><span class="op">&gt;</span> precise <span class="op">=</span> budget<span class="op">;</span>          <span class="co">// 1.25s</span></span>
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> up <span class="op">=</span> ceil<span class="op">&lt;</span>seconds<span class="op">&gt;(</span>budget<span class="op">);</span>            <span class="co">// C++17，2s</span></span></code></pre></div>
-<p><code>duration&lt;Rep, Period&gt;</code> 的 Period 是每个 tick 占多少秒，count() 只返回 tick 数。整数秒转毫秒可隐式完成，反向可能丢精度，通常需显式转换。C++17 还有 floor、ceil 与 round。若剩余 0.7 ms 被截断成 0 ms，循环可能变成忙轮询。</p>
+<p><code>duration&lt;Rep, Period&gt;</code> 里的 <code>Rep</code> 是存数字的类型，<code>Period</code> 说明每个单位占多少秒。<code>count()</code> 只取数字。例如 <code>budget.count()</code> 得到 1250，单位是毫秒。<code>precise.count()</code> 得到 1.25，单位是秒。它们表示的时长相同。</p>
+<p>整数秒转成整数毫秒通常可以直接赋值。反过来有可能丢掉小数，得明确想怎样取整。上面的 <code>duration_cast</code> 向零截断，1250 ms 只留下 1 秒。C++17 还可以用 <code>floor</code> 向下取整、<code>ceil</code> 向上取整、<code>round</code> 取最近的整数。</p>
+<p>这对等待有实际影响。若还剩 0.7 ms，先转成整数毫秒就会得到 0。再把这个数交给 <code>wait_for</code>，线程可能不停地检查又立刻返回，白白耗掉最后这段时间。能直接传更细的时长或原来的截止时刻，就不必先丢掉精度。</p>
 <h2 id="433-time_point-是时钟上的位置">§4.3.3　time_point 是时钟上的位置</h2>
+<p>100 ms 有多长和 100 ms 后是哪一刻，在 C++ 里对应两种类型。前者是 <code>duration</code>，后者叫 <code>time_point</code>。把前者加到起点上，就得到整次请求共用的截止时刻。</p>
 <div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Clock <span class="op">=</span> <span class="bu">std::</span>chrono::steady_clock<span class="op">;</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> start <span class="op">=</span> Clock<span class="op">::</span>now<span class="op">();</span></span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> deadline <span class="op">=</span> start <span class="op">+</span> <span class="bu">std::</span>chrono::milliseconds<span class="op">{</span><span class="dv">100</span><span class="op">};</span></span>
 <span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> remaining <span class="op">=</span> deadline <span class="op">-</span> Clock<span class="op">::</span>now<span class="op">();</span></span></code></pre></div>
-<p>时间点加时长得到新时间点，同一时钟上两个时间点相减得到时长。不要把两个不同时钟的 time_since_epoch().count() 相减。传给下游前检查预算是否已耗尽，让队列等待、锁等待、计算和网络步骤共用一份预算。</p>
+<p><code>start</code> 和 <code>deadline</code> 都是时刻，<code>remaining</code> 是两个时刻相减得到的时长。假设算最后一行时已经过去 55 ms，结果就是 45 ms。若算出来小于或等于零，就该按到期规则处理。把时刻换成 <code>time_since_epoch().count()</code> 这样的裸数字再运算，容易丢掉时钟和单位信息，尤其不要从两个不同时钟各取一个数直接相减。</p>
+<p>实际写接口时，可以把 <code>deadline</code> 连同请求一起传给排队、发报和等回报的函数。即使前面某一步耗时超出了估算，后面的函数也能看出还剩多少时间。这个办法不会自动中断一段已经在运行的计算。</p>
 <h2 id="434-相对时间与绝对截止时间">§4.3.4　相对时间与绝对截止时间</h2>
+<p><code>wait_for</code> 表示从现在起再等多长时间，<code>wait_until</code> 表示等到哪个时刻。看一段容易出错的循环。假定调用方已经用 <code>lock</code> 锁住保护 <code>done</code> 的互斥量，每次醒来都要检查 <code>done</code> 是否为真。</p>
 <div class="sourceCode" id="cb3"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co">// 反例，每次醒来但条件仍为假，都会拿到全新的预算</span></span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="cf">while</span> <span class="op">(!</span>done<span class="op">)</span> <span class="op">{</span></span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>cv<span class="op">.</span>wait_for<span class="op">(</span>lock<span class="op">,</span> <span class="dv">100</span><span class="bu">ms</span><span class="op">)</span> <span class="op">==</span> <span class="bu">std::</span>cv_status::timeout<span class="op">)</span></span>
 <span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> done<span class="op">;</span> <span class="co">// 已重新持锁，最后检查一次</span></span>
 <span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
-<p>把实验设为 100 ms、唤醒 3 次。模拟器在第 25、50、75 ms 各唤醒一次，每次检查时业务条件都没满足。先猜最后一次等待会停在第 100 ms 还是第 175 ms，再把唤醒次数调到零对照。</p>
-<div class="lab4" id="budgetlab">
-<b>时间线　/　条件一直为假</b>
-<label>初始预算 <output id="limitVal"></output><input id="limit" type="range" min="50" max="250" step="10" value="100"></label>
-<label>预算内提前唤醒 <output id="countVal"></output><input id="count" type="range" min="0" max="6" value="3"></label>
-<div id="chart" aria-live="polite"></div>
-<p>假设唤醒均匀分布在初始预算内，最后一次唤醒后没有新事件。竖线标记提前唤醒，忽略调度和重锁成本。</p>
-<button id="again">恢复默认</button>
-</div>
-
-
-<p>一次谓词等待可以直接写 <code>cv.wait_for(lock, 100ms, pred)</code>，它内部不会因虚假唤醒无限重置预算。跨多个操作或自行循环时使用同一截止点。</p>
-<div class="sourceCode" id="cb4"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="co">// deadline 是入口处算好的截止时间，不能在这里重新计算</span></span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock lock<span class="op">(</span>m<span class="op">);</span></span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="dt">bool</span> ok <span class="op">=</span> cv<span class="op">.</span>wait_until<span class="op">(</span>lock<span class="op">,</span> deadline<span class="op">,</span> <span class="op">[&amp;]</span> <span class="op">{</span> <span class="cf">return</span> done<span class="op">;</span> <span class="op">});</span></span></code></pre></div>
-<p>返回值说明最后一次持锁检查的结果，不能证明 done 一定在截止前变真。若业务要求严格判断事件是否按时发生，应在事件提交时记录可信时间，并定义边界相等如何裁决。普通 mutex 的初次加锁、等待后的重锁都可能超出预算。</p>
+<p>单看每次调用，它都只要求再等 100 ms。把它们连起来算呢？假设从第 0 ms 开始等，分别在第 25、50、75 ms 提前醒来，此后再没动静。每次检查 <code>done</code> 都是 <code>false</code>，先忽略调度、加锁和执行代码的耗时。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
-<th>等待对象</th>
-<th>相对 / 绝对接口</th>
-<th>返回值含义</th>
+<th>何时准备继续等</th>
+<th>每次重给 100 ms，预计等到</th>
+<th>始终沿用原期限，预计等到</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td>当前线程</td>
-<td>sleep_for / sleep_until</td>
-<td>睡眠，没有业务条件</td>
+<td>0 ms</td>
+<td>100 ms</td>
+<td>100 ms</td>
 </tr>
 <tr class="even">
-<td>定时 mutex、相应 unique_lock</td>
-<td>try_lock_for / try_lock_until</td>
-<td>bool 表示是否真的持锁，可能虚假失败</td>
+<td>25 ms</td>
+<td>125 ms</td>
+<td>100 ms</td>
 </tr>
 <tr class="odd">
-<td>shared_timed_mutex 的读侧</td>
-<td>try_lock_shared_for / try_lock_shared_until</td>
-<td>是否获得共享所有权</td>
+<td>50 ms</td>
+<td>150 ms</td>
+<td>100 ms</td>
 </tr>
 <tr class="even">
-<td>condition_variable、condition_variable_any</td>
-<td>wait_for / wait_until</td>
-<td>无谓词返回 timeout 或 no_timeout，有谓词返回最终谓词值</td>
-</tr>
-<tr class="odd">
-<td>future、shared_future</td>
-<td>wait_for / wait_until</td>
-<td>ready、timeout、deferred</td>
+<td>75 ms</td>
+<td>175 ms</td>
+<td>100 ms</td>
 </tr>
 </tbody>
 </table></div>
-<p>下面把三种 future 状态分开处理。示例的 f 是有效的 <code>future&lt;int&gt;</code>，假设延迟任务允许在当前线程执行。若此线程是事件循环，应当改为转交给其他执行者，或在提交时就明确要求后台执行。</p>
+<p>最后一次醒来，明明只剩 25 ms，循环却又给了 100 ms。于是左边一共等了 <code>75 + 100 = 175 ms</code>，多出 75 ms。试着把下面的唤醒次数调到零，两种写法又会得到同一个数。只测一次无人干扰的超时，很容易漏掉这个错误。</p>
+<div class="lab4" id="budgetlab">
+<b>每次都提前醒来，还要等多久？</b>
+<label>一共打算等 <output id="limitVal"></output><input id="limit" type="range" min="50" max="250" step="10" value="100"></label>
+<label>期间提前唤醒 <output id="countVal"></output><input id="count" type="range" min="0" max="6" value="3"></label>
+<div id="chart" aria-live="polite"></div>
+<p>每条竖线表示提前醒来一次。唤醒均匀分布在原定的等待时间内，之后不再唤醒。条件始终没满足，这里忽略调度、重新加锁和检查条件的耗时。</p>
+<button id="again">恢复默认</button>
+</div>
+
+
+<p>只等一个条件时，直接写 <code>cv.wait_for(lock, 100ms, pred)</code> 就可以。带谓词的版本把这一次调用中的多次检查算在同一段时长里。若还要算上前面的排队、发报，或者自己写循环，就沿用入口处算好的 <code>deadline</code>。下面两行替换原来的加锁和循环，<code>m</code> 仍是保护 <code>done</code> 的那把锁。</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="co">// deadline 是入口处算好的截止时间，不能在这里重新计算</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock lock<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="dt">bool</span> ok <span class="op">=</span> cv<span class="op">.</span>wait_until<span class="op">(</span>lock<span class="op">,</span> deadline<span class="op">,</span> <span class="op">[&amp;]</span> <span class="op">{</span> <span class="cf">return</span> done<span class="op">;</span> <span class="op">});</span></span></code></pre></div>
+<p><code>ok</code> 表示最后一次持锁检查时 <code>done</code> 的值。<strong>它能告诉你现在做好了没有，却说不出是哪一刻做好的。</strong> 假设期限在第 100 ms 到达，另一个线程还拿着锁，第 101 ms 才把 <code>done</code> 改成 <code>true</code>，第 102 ms 解锁。等待者随后拿回锁，最后检查时仍能得到 <code>true</code>。</p>
+<p>要裁定回报是否准时，先约定看网络收到报文的时刻，还是订单更新完成的时刻，在相应位置记录时间，并说清恰好等于期限怎么算。普通互斥量第一次加锁和醒来后重新加锁都可能耽搁。只凭等待函数的返回时间，无法还原消息到达的时间。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>我在等什么</th>
+<th>相对时长和截止时刻的写法</th>
+<th>拿到的结果</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>当前线程休息一会儿</td>
+<td><code>sleep_for</code> 和 <code>sleep_until</code></td>
+<td>不检查业务条件</td>
+</tr>
+<tr class="even">
+<td>定时互斥量或管理它的 <code>unique_lock</code></td>
+<td><code>try_lock_for</code> 和 <code>try_lock_until</code></td>
+<td>成功表示已经持锁，失败不能证明这段时间锁一直被占着</td>
+</tr>
+<tr class="odd">
+<td><code>shared_timed_mutex</code> 的读锁</td>
+<td><code>try_lock_shared_for</code> 和 <code>try_lock_shared_until</code></td>
+<td>是否取得共享锁</td>
+</tr>
+<tr class="even">
+<td><code>condition_variable</code> 或 <code>condition_variable_any</code></td>
+<td><code>wait_for</code> 和 <code>wait_until</code></td>
+<td>不带谓词返回 <code>timeout</code> 或 <code>no_timeout</code>，带谓词返回最后一次检查的真假</td>
+</tr>
+<tr class="odd">
+<td><code>future</code> 或 <code>shared_future</code></td>
+<td><code>wait_for</code> 和 <code>wait_until</code></td>
+<td><code>ready</code>、<code>timeout</code> 或 <code>deferred</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>还有一个容易写漏的分支。下例里的 <code>f</code> 是有效的 <code>future&lt;int&gt;</code>。用 <code>0ms</code> 只看当前状态时，除了“可取”和“还没好”，还可能遇到“等人来执行”。这里假设允许当前线程亲自做这项工作，省略了业务函数。</p>
 <div class="sourceCode" id="cb5"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="cf">switch</span> <span class="op">(</span>f<span class="op">.</span>wait_for<span class="op">(</span><span class="dv">0</span><span class="bu">ms</span><span class="op">))</span> <span class="op">{</span></span>
 <span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="cf">case</span> <span class="bu">std::</span>future_status::ready<span class="op">:</span></span>
 <span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>    consume<span class="op">(</span>f<span class="op">.</span>get<span class="op">());</span>  <span class="co">// 仍可能抛出任务中保存的异常</span></span>
@@ -145,10 +187,11 @@
 <span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>    do_other_work<span class="op">();</span>   <span class="co">// 保留 f，稍后再观察</span></span>
 <span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>    <span class="cf">break</span><span class="op">;</span></span>
 <span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
-<p><strong>超时只结束这次等待。</strong> future 的生产者可能仍在工作，迟来的回报仍需处理。特别是最后一个 async 句柄的析构可能继续等待。若要取消计算，需要单独定义协作停止、资源回收以及已经发出的请求如何对账。</p>
+<p>如果当前线程得不停地收网络消息，就不能让 <code>deferred</code> 分支里的长任务把它占住。可以改由别的线程取值，或从一开始就安排后台执行。</p>
+<p>最后，<code>timeout</code> 只表示这一次没等到。后台任务可能还在算，已发出的撤单也不会被自动收回。即使直接离开函数，最后一个由异步启动产生的 <code>future</code> 析构时还可能等线程退出。若希望到期后调用方先走，要另行安排谁请求后台停止、谁等它结束，以及谁继续处理迟到的回报。</p>
 <p>参考 · <a href="https://eel.is/c++draft/time">chrono 时间库</a> · <a href="https://eel.is/c++draft/thread.req.timing">定时等待的标准要求</a></p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="ch4-04.html">← 04</a><a href="chapter4.html#catalog-4">专题目录</a><a href="ch4-06.html">06 →</a></nav></div>
-<nav class="page-turns" aria-label="继续阅读"><a href="ch4-04.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>一次性结果、异常与多个等待者</a><a href="ch4-09.html"><small>下一篇主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>一笔请求，三条完成路径</a></nav></main></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="ch4-04.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>回报到了，怎样把结果交给等它的人？</a><a href="ch4-09.html"><small>下一篇主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>撤单请求超时了，迟到的确认怎么处理？</a></nav></main></div>
 <footer class="site-foot"><div class="wrap">
 <a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
 <a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>

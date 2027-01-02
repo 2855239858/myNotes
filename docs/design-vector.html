@@ -6,8 +6,8 @@
 <meta name="description" content="向量检索按一组数字之间的相似程度找内容。让模型把语义相近的文本放到相近的位置，系统就有机会用“账号进不去”找回“登录失败排查”。结果是否有效，还要另行判断。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -57,9 +57,9 @@
 <p>这八篇也可能全都没有解答用户问题。再给一批真实问题标注哪些片段能提供有效证据，计算有用证据出现在哪个位置。产品编码、错误码或政策编号适合同时试验精确词项匹配。混合检索要在同一批查询上比较合并前后新增的正确答案、额外时延和误召回。</p>
 <p>换模型时保留新旧索引并行回填，查询也要走对应模型。即便两者都输出 768 维，坐标所表示的语义未必一致。按问题类型对新旧结果做抽样对照，等增量更新追平再切流。回滚时要一起切回查询编码和匹配的索引。</p>
 <h2 id="一百万条向量内存和磁盘分别算">一百万条向量，内存和磁盘分别算</h2>
-<p>一百万条 768 维 Float32 向量，每维四字节，向量本体约 <code>1,000,000 × 768 × 4 ÷ 1,048,576 ≈ 2,930</code> MiB。这里 1 MiB 等于 1,048,576 字节。</p>
-<p>按照 <a href="https://qdrant.tech/documentation/capacity-planning/">Qdrant 容量指南</a>的图开销估算，再给每条向量预留 m × 2 × 4 × 1.2 字节。取 m 为 16，图约占 146.5 MiB。这个小计还没有放进过滤索引、业务字段和合并期间的临时副本。</p>
-<p>把每个坐标从四字节的浮点数近似成一字节的整数，常叫标量量化。这样可以少占内存，代价是原本很接近的两个点可能交换次序。若还要把候选拿回原始向量上重新打分，磁盘可能要同时存两种表示。<a href="https://qdrant.tech/documentation/guides/quantization/">量化文档</a>中的超额取回和重打分正是为此服务。重排只能改善已经进入候选的次序，无法凭空找回早已被漏掉的片段。</p>
+<p>一台服务器有 3 GiB 内存，能把一百万条 768 维向量全放进去吗？先只算坐标。每条有 768 个数，若用 Float32，一个数占四字节，一条正好 3 KiB。一百万条就是 <code>1,000,000 × 3 ÷ 1,024 ≈ 2,930</code> MiB。看上去还能剩 142 MiB。</p>
+<p>别忘了还有一张记录邻居关系的图。按 <a href="https://qdrant.tech/documentation/capacity-planning/">Qdrant 容量指南</a>的估法，每条向量还要给图留 <code>m × 2 × 4 × 1.2</code> 字节。取 <code>m = 16</code>，一百万条合计约 146.5 MiB。刚才剩下的 142 MiB，连这张图都放不下。操作系统、过滤索引、业务字段和合并时的临时副本还没算。</p>
+<p>如果让内存里的每个数只占一字节呢？把四字节浮点数近似成一字节整数，是一种标量量化。向量本身的内存变为原来的四分之一，两个距离接近的候选却可能交换名次。可以按<a href="https://qdrant.tech/documentation/guides/quantization/">量化文档</a>的思路，多取一些候选，再拿出原向量给它们重新打分。下面的实验把两种表示都存到磁盘，所以你会看到内存省下来了，磁盘反而用得更多。真正相关的片段要是连候选都没进，重排也救不回来。</p>
 <h2 id="在画布上做一次会失败的部署">在画布上做一次会失败的部署</h2>
 <p>把 HTTP 请求连到向量检索。用一台四核、3,072 MiB 内存、系统预留 512 MiB 的普通服务器承载一个实例。入口每秒 100 次、每次 2 KiB、等间隔平稳运行 10 秒，停发后等待 5 秒，随机种子 42。向量维数 768，每副本一百万条，其他条件保留默认。</p>
 <div class="scroll"><table>

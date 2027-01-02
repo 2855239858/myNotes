@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>一次倒计时与多轮会合 · myNotes</title>
+<title>用 latch 等一次，用 barrier 等每一轮 · myNotes</title>
 <meta name="description" content="§4.4.7–4.4.10 · Latch / barrier / flex_barrier">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -23,54 +23,59 @@
 <div class="wrap reading">
 <details class="chapter-rail" open>
 <summary>第四章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
-<nav aria-label="章节主线"><a href="chapter4.html">章节导读</a><a href="ch4-01.html"><span class="ordinal">01</span>条件变量到底在等什么？</a><a href="ch4-04.html"><span class="ordinal">04</span>一次性结果、异常与多个等待者</a><a href="ch4-05.html"><span class="ordinal">05</span>一次等待，只有一份时间预算</a><a href="ch4-09.html"><span class="ordinal">09</span>一笔请求，三条完成路径</a><span class="rail-label">正在查阅</span><a href="ch4-08.html" aria-current="page">一次倒计时与多轮会合</a></nav>
+<nav aria-label="章节主线"><a href="chapter4.html">章节导读</a><a href="ch4-01.html"><span class="ordinal">01</span>条件变量把线程唤醒后，为什么还要再检查一次？</a><a href="ch4-04.html"><span class="ordinal">04</span>回报到了，怎样把结果交给等它的人？</a><a href="ch4-05.html"><span class="ordinal">05</span>只等 100 ms，为什么过了 175 ms 才超时？</a><a href="ch4-09.html"><span class="ordinal">09</span>撤单请求超时了，迟到的确认怎么处理？</a><span class="rail-label">正在查阅</span><a href="ch4-08.html" aria-current="page">用 latch 等一次，用 barrier 等每一轮</a></nav>
 <nav aria-label="本章资料" class="rail-end"><a href="chapter4.html#catalog-4"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
 <a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
 <a href="labs.html#labs-4"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
 <a href="chapter4-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#447-先把书里的实验接口和当前标准分开">§4.4.7 先把书里的实验接口和当前标准分开</a><a href="#448-latch-的计数归零只有一次">§4.4.8 latch 的计数归零只有一次</a><a href="#449-barrier-将计算划分成阶段">§4.4.9 barrier 将计算划分成阶段</a><a href="#4410-参与者会改变怎么办">§4.4.10 参与者会改变怎么办？</a></nav></details>
-<main id="main" class="reader" data-chapter="4" data-read="一次倒计时与多轮会合">
-<header class="reader-head"><div class="kicker">第四章 / 拓展 · 专题 08 · <a href="chapter4.html#group-06">任务依赖与协作</a></div><h1>一次倒计时与多轮会合</h1>
+<main id="main" class="reader" data-chapter="4" data-read="用 latch 等一次，用 barrier 等每一轮">
+<header class="reader-head"><div class="kicker">第四章 / 拓展 · 专题 08 · <a href="chapter4.html#group-06">任务依赖与协作</a></div><h1>用 latch 等一次，用 barrier 等每一轮</h1>
 <p class="subtitle">§4.4.7–4.4.10 · Latch / barrier / flex_barrier</p></header>
-<div class="prose"><p>网关启动时，各分片要先装载路由配置。运行后，每轮对账要等各分片交齐本轮统计。第一次只需把“未完成的装载数”减到零，第二次却要反复计算，还得保证旧数据没读完时下一轮不能覆盖。</p>
-<p>这里处理的是启动与批量对账。单笔 <code>R1</code> 只有一个最终答复，为它等待所有分片会让最慢的一片决定每笔订单的延迟。</p>
+<div class="prose"><p>交易网关启动时，三个工作线程各读一份配置。主线程得等三份都读完，才能决定能否接收新请求。等这一次就够了，配置读完之后不用反复报到。</p>
+<p>再看每天要做很多轮的对账。还是三个线程，每轮各算一个数，写进数组里自己负责的位置。第一轮写 1、2、3，第二轮写 2、4、6。大家都写完第一轮后，谁来保证总数 6 已经记好，跑得快的人才会开始改第二轮的数字？</p>
+<p>第一件事可以用一次性的计数器 <code>latch</code>。第二件事要反复约好在哪里等、等齐之后做什么，可以用<strong>屏障</strong> <code>barrier</code>。单笔撤单 <code>R1</code> 只要等自己的答复，没有必要让每一笔请求都停下来等最慢的对账线程。</p>
 <h2 id="447-先把书里的实验接口和当前标准分开">§4.4.7　先把书里的实验接口和当前标准分开</h2>
+<p>原书讨论的是并发技术规范 Concurrency TS 中的实验类型。下面的 C++ 代码用标准库正式提供的接口，<strong>需要 C++20</strong>，省略头文件和外围函数。若照书敲代码发现名字不同，先对照这张表。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
-<th>原书 Concurrency TS</th>
-<th>标准 C++20</th>
-<th>迁移注意</th>
+<th>书中的实验类型</th>
+<th>C++20 标准库</th>
+<th>需要改什么</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td>experimental::latch</td>
-<td>std::latch，头文件 <code>&lt;latch&gt;</code></td>
-<td>实验版 count_down_and_wait 对应标准版 arrive_and_wait</td>
+<td><code>experimental::latch</code></td>
+<td><code>&lt;latch&gt;</code> 中的 <code>std::latch</code></td>
+<td>既报告又等待的操作从 <code>count_down_and_wait</code> 改为 <code>arrive_and_wait</code></td>
 </tr>
 <tr class="even">
-<td>experimental::barrier</td>
-<td>std::barrier，头文件 <code>&lt;barrier&gt;</code></td>
-<td>标准版还支持完成函数及拆分 arrive 和 wait</td>
+<td><code>experimental::barrier</code></td>
+<td><code>&lt;barrier&gt;</code> 中的 <code>std::barrier</code></td>
+<td>可以指定每轮结束时运行的函数，也可以拆开“到达”和“等待”</td>
 </tr>
 <tr class="odd">
-<td>experimental::flex_barrier</td>
-<td>无同名标准类型</td>
-<td>完成函数的返回值不能任意重设下一轮人数</td>
+<td><code>experimental::flex_barrier</code></td>
+<td>没有同名标准类型</td>
+<td>标准版不能用函数返回值随意指定下一轮有多少人</td>
 </tr>
 </tbody>
 </table></div>
 <h2 id="448-latch-的计数归零只有一次">§4.4.8　latch 的计数归零只有一次</h2>
+<p>先把配置简化成两个整数。<code>loaded{2}</code> 表示还差两份工作，两个线程各做一份，主线程只等结果。这里用 C++20 的 <code>std::jthread</code> 管理工作线程。如果它离开作用域时还关联着一个可等待的线程，就会请求停止并等待它退出。</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>latch loaded<span class="op">{</span><span class="dv">2</span><span class="op">};</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>array<span class="op">&lt;</span><span class="dt">int</span><span class="op">,</span> <span class="dv">2</span><span class="op">&gt;</span> data<span class="op">{};</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>jthread a<span class="op">([&amp;]</span> <span class="op">{</span> data<span class="op">[</span><span class="dv">0</span><span class="op">]</span> <span class="op">=</span> <span class="dv">12</span><span class="op">;</span> loaded<span class="op">.</span>count_down<span class="op">();</span> <span class="op">});</span></span>
 <span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>jthread b<span class="op">([&amp;]</span> <span class="op">{</span> data<span class="op">[</span><span class="dv">1</span><span class="op">]</span> <span class="op">=</span> <span class="dv">30</span><span class="op">;</span> loaded<span class="op">.</span>count_down<span class="op">();</span> <span class="op">});</span></span>
 <span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>loaded<span class="op">.</span>wait<span class="op">();</span></span>
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="ot">assert</span><span class="op">(</span>data<span class="op">[</span><span class="dv">0</span><span class="op">]</span> <span class="op">+</span> data<span class="op">[</span><span class="dv">1</span><span class="op">]</span> <span class="op">==</span> <span class="dv">42</span><span class="op">);</span></span></code></pre></div>
-<p>count_down 报告完成后立即继续，wait 只等待，不消耗计数。arrive_and_wait 既报告又等待。计数可以代表任务数量，同一线程可分次递减，但不能减到负数，也不能重置。归零使先前写入对成功等待者可见，例中两个线程写不同元素。若两个线程同时修改同一个普通 int，事后的 latch 无法修复数据竞争。</p>
-<p>若初始化会失败，每个任务仍要报告完成，并另存值或异常。只在成功路径倒计时会让主线程永久阻塞。latch 到零也不表示工作线程已经退出。</p>
+<p>假设线程 b 先写下 30，调用 <code>count_down()</code> 把计数从 2 减到 1。它可以继续做自己的事，主线程却还得等。线程 a 写下 12，计数减到 0。主线程从 <code>loaded.wait()</code> 返回，就能读这两个数并检查和是否为 42。如果两人早已做完，主线程后来才调用 <code>wait()</code>，也会直接通过。</p>
+<p>这三个接口容易记混。<code>count_down()</code> 只报告做完了一份，<code>wait()</code> 只等计数归零，<code>arrive_and_wait()</code> 先报告再等。计数可以按任务数设，同一个线程做完两份工作也能分两次报告。不能把计数减到负数，想再等一批任务，得新建一个 <code>latch</code>。</p>
+<p>这里能安全读到 42，有两个原因。两个工作线程分别写 <code>data[0]</code> 和 <code>data[1]</code>，不会相互覆盖。它们又都先写好数据再减计数，等计数归零的主线程能看到这些写入。若改成两个线程同时对同一个普通整数做加法，即使事后等两人都到齐，之前的数据竞争也已经发生了。</p>
+<p>实际加载配置还可能失败。每个任务都要把成功的值或失败的原因留在自己负责的位置，然后报告结束。只在成功时减计数，一份配置读坏，主线程就可能永远在等。计数归零后还得逐个查结果，不能直接宣布启动成功。也别急着销毁线程仍要用的对象，<code>count_down()</code> 只表示这一步做完，线程可能还在运行。</p>
 <h2 id="449-barrier-将计算划分成阶段">§4.4.9　barrier 将计算划分成阶段</h2>
-<p>假设三个线程各自更新一个槽位，需要在每轮结尾汇总，并在下一轮复用这些槽位。让完成函数在参与者都到达后做汇总。</p>
+<p>现在回到三人求和。每一轮叫一个<strong>阶段</strong>。三人各写自己的位置，然后调用 <code>arrive_and_wait()</code>。让屏障在本轮到齐时执行一次汇总函数，完成后再放大家去写下一轮。下例上半段的数组和屏障由三个线程共用，循环是每个工作线程各自运行的部分。</p>
 <div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>array<span class="op">&lt;</span><span class="dt">int</span><span class="op">,</span> <span class="dv">3</span><span class="op">&gt;</span> slot<span class="op">{};</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>array<span class="op">&lt;</span><span class="dt">int</span><span class="op">,</span> <span class="dv">2</span><span class="op">&gt;</span> sums<span class="op">{};</span></span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>size_t phase <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
@@ -82,16 +87,40 @@
 <span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    slot<span class="op">[</span>i<span class="op">]</span> <span class="op">=</span> <span class="op">(</span>round <span class="op">+</span> <span class="dv">1</span><span class="op">)</span> <span class="op">*</span> <span class="op">(</span>i <span class="op">+</span> <span class="dv">1</span><span class="op">);</span></span>
 <span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>    boundary<span class="op">.</span>arrive_and_wait<span class="op">();</span></span>
 <span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
-<p>每轮到达前的写入对完成步骤可见，完成步骤结束先于被释放的等待者继续执行。完成函数要满足不抛异常要求，避免阻塞，并且不要依赖固定的执行线程。标准版可先 arrive 获取 token，做不依赖本阶段结果的工作，再 wait(std::move(token))。</p>
-<p><strong>一道屏障够吗？</strong> 若汇总放在屏障之后由一个普通 worker 读取共享槽，其他线程可能已经开始覆盖下一轮数据。可把汇总移入完成函数，或在读取结束后再设一道屏障，也可使用双缓冲。若各线程在下一轮依然需要读取上一轮槽位，同样要保护读取窗口。</p>
-<p><strong>到齐之后，总额一定对吗？</strong> 若两个分片截取数据的业务时间不同，屏障只能让两份结果同时可读，不能把它们变成同一时刻的快照。例如左边还按“待撤 45 股”统计，右边已把同样的 45 股归入“已撤”。对账要额外约定批次边界、截止序号和迟到回报的处理方式。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>轮次</th>
+<th>三个线程写入 <code>slot</code></th>
+<th>到齐后汇总函数做什么</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>第一轮</td>
+<td>1、2、3</td>
+<td>本次使用下标 0，结束后 <code>sums[0]</code> 为 6，<code>phase</code> 为 1</td>
+</tr>
+<tr class="even">
+<td>第二轮</td>
+<td>2、4、6</td>
+<td>本次使用下标 1，结束后 <code>sums[1]</code> 为 12，<code>phase</code> 为 2</td>
+</tr>
+</tbody>
+</table></div>
+<p>从一次写入往后追。线程把 3 写到 <code>slot[2]</code>，再报告到达。汇总函数能看到这次写入。函数读完三个数并写好总和，这一轮的等待者才会从屏障返回，下一轮才能用 6 覆盖那个 3。这里不需要指定由哪个线程执行汇总，也别假定总是某个固定线程。完成函数必须保证不抛异常，所以示例标了 <code>noexcept</code>。若它要做很慢的 I/O，其他人也得等。</p>
+<p>如果到达以后还有些独立的事能做，可以先用 <code>arrive()</code> 报到，保存返回的 <code>token</code>，稍后再用 <code>wait(std::move(token))</code> 等本轮完成。中间别去覆盖本轮汇总还要读的数据。</p>
+<p><strong>把加法挪到屏障后面，交给线程 0 做，行不行？</strong> 大家一起通过以后，线程 2 可以立即把 3 改成 6，线程 0 却可能还没读完第一次的三个数。两个线程没有同步地读写同一个普通整数，会发生数据竞争，不能指望只是偶尔算错一个数。把加法留在完成函数里最直接。若必须在放行后读取，可以读完再等第二道屏障，或轮流用两块缓冲区，确保旧读者用完后才覆盖。</p>
+<p><strong>算术没错，总账就一定对吗？</strong> 设一个分片取的是撤单确认之前的有效量 45，另一个分片取的是确认之后的已撤销量 45。两个线程准时到齐，仍然把同一批股票算了两遍。对账前还要约定统计到哪个业务序号、哪些记录属于这一轮、迟到的回报放在哪轮更正。</p>
 <h2 id="4410-参与者会改变怎么办">§4.4.10　参与者会改变怎么办？</h2>
-<p>实验版 flex_barrier 允许在阶段结束时返回下一轮参与策略。返回 −1 沿用参与集合，否则按返回的新数量组织后续一轮。C++20 std::barrier 的完成步骤不能用同样方式增加计数。</p>
-<p><code>arrive_and_drop()</code> 为本阶段贡献一次到达，同时减少后续阶段的预期计数。适合永久退出的参与者。若任务数每轮任意增减，可在阶段之间由协调者安全地更换同步对象，或改用按轮次计数的任务调度。旧参与者离开之前不能销毁屏障。</p>
-<p><strong>工程检查</strong>　某个 worker 提前 return、发生异常或没被线程池调度时，其他参与者还能到齐吗？一个只有两个 worker 的池里，三个都要抵达才放行的阻塞任务可能永远无法完成。std::latch 和 std::barrier 本身也没有标准的定时等待或强制打破接口。</p>
-<p><a href="ch4-phases.cpp" download>下载 C++20 两轮汇总示例</a> · <a href="https://eel.is/c++draft/thread.latch">latch 规范</a> · <a href="https://eel.is/c++draft/thread.barrier">barrier 规范</a> · <a href="https://en.cppreference.com/w/cpp/experimental/flex_barrier">实验版 flex_barrier</a></p>
+<p>假定这一轮开始时有三个人，其中一人从下轮起不再参加。让他完成本轮写入后调用 <code>arrive_and_drop()</code>。这次调用算本轮的一次到达，以后每轮只等两人。他不必再等本轮放行，另两人仍要按约定报到。<strong>汇总函数也得一起改</strong>，若它下轮仍把三个位置全加上，退出者留下的旧值还会被算进去。</p>
+<p>书里的实验版 <code>flex_barrier</code> 允许结束函数返回 −1 沿用原来的参与者，或返回非负数指定新的数量。返回 0 后这个对象只能销毁。C++20 的 <code>std::barrier</code> 没有用返回值增加人数的机制。每轮人数都可能增加或减少时，可以等大家安全离开旧屏障后，为下一轮新建一个，或者让协调线程按批次收集结果。</p>
+<p>还有个很难从循环本身看出来的故障。三个任务都要到齐才放行，线程池却只有两个工作线程。前两个任务都在等，第三个根本没机会运行。线程提前返回或创建失败，也会让人永远到不齐。<code>std::latch</code> 和 <code>std::barrier</code> 本身都没有定时等待或强制解除所有等待的标准接口。</p>
+<p>打开<a href="ch4-phases.cpp" download>两轮汇总示例</a>，看看为什么有 <code>loaded</code> 还要另设一个 <code>start</code>。已经创建的线程先停在 <code>start.wait()</code>，等主线程把人找齐。若第三个线程创建失败，主线程先设 <code>abort</code> 再放行，前两个看见标记就退出，不会去等那个永远来不了的第三人。</p>
+<p>留意 <code>catch</code> 里为什么直接 <code>return 1</code>。局部变量按构造的相反顺序销毁，<code>workers</code> 里的 <code>jthread</code> 会先等各自的线程结束，此时 <code>abort</code> 和 <code>start</code> 都还在。若从 <code>main</code> 再抛一个无人捕获的异常，<a href="https://eel.is/c++draft/except.terminate">标准不保证</a>程序终止前会销毁这些局部变量。正常运行时，主线程会显式等三人退出，再核对两次总和。</p>
+<p>参考 · <a href="https://eel.is/c++draft/thread.latch">latch 规范</a> · <a href="https://eel.is/c++draft/thread.barrier">barrier 规范</a> · <a href="https://en.cppreference.com/w/cpp/experimental/flex_barrier">实验版 flex_barrier</a></p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="ch4-07.html">← 07</a><a href="chapter4.html#catalog-4">专题目录</a><a href="ch4-09.html">09 →</a></nav></div>
-<nav class="page-turns" aria-label="继续阅读"><a href="ch4-07.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>任务完成后，下一步由谁执行？</a><a href="ch4-09.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>一笔请求，三条完成路径</a></nav></main></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="ch4-07.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>等所有任务完成，还是先用最早返回的结果？</a><a href="ch4-09.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>撤单请求超时了，迟到的确认怎么处理？</a></nav></main></div>
 <footer class="site-foot"><div class="wrap">
 <a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
 <a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>

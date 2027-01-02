@@ -64,7 +64,11 @@
 
 排查时看[流式查询进度](https://spark.apache.org/docs/4.0.1/streaming/apis-on-dataframes-and-datasets.html#monitoring-streaming-queries)里的输入行数、处理速率、各阶段时间和状态统计。再对照外部写入的提交时间。仅看平均行速率，可能漏掉一个总在最后完成的分区。
 
-内存也要按执行进程计算，[Spark 4.0.1 配置](https://spark.apache.org/docs/4.0.1/configuration.html)中常规 JVM 执行器默认堆为 1 GiB，在 YARN 或 Kubernetes 上，默认额外内存按堆的一成和 384 MiB 取较大值。非 JVM 作业与显式堆外配置要另外核对。
+如果第 83 批总有一个任务跑到一半就失败，先看看运行它的进程。Spark 把负责执行这些任务的进程叫作执行器。假设容器因为执行器内存超限而把它停了，你会从哪里查起？
+
+给 Java 堆配了 1 GiB，整个容器也只给 1 GiB，够吗？JVM 自己和本地库还要用内存。按 [Spark 4.0.1 的配置](https://spark.apache.org/docs/4.0.1/configuration.html)，在 YARN 或 Kubernetes 上跑普通 JVM 作业时，默认堆大小是 1 GiB。额外内存默认取堆大小的 10% 和 384 MiB 中较大的那个。这里 10% 只有约 102 MiB，所以选 384 MiB，两项加起来就有 1,408 MiB。
+
+这是一个执行器的额度。在同一台机器上放四个，光这两项就要留 5.5 GiB。若另配了堆外内存或 PySpark 内存，也要算进去。Kubernetes 上非 JVM 作业默认用的比例也会不同。
 
 ## 画布能验证的两种下游压力
 

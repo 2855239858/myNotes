@@ -6,8 +6,8 @@
 <meta name="description" content="MongoDB 是把相关字段存进一份文档的数据库。商店可以把鞋的尺码、材质和少量评论预览放在一起，一次读取就能展示商品卡片。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -63,7 +63,8 @@
 <p>顾客刚写完就看不到 C81，先按原始编号查评论，别只看详情预览。需要读到自己刚写的内容，可以按<a href="https://www.mongodb.com/docs/manual/core/read-isolation-consistency-recency/">因果一致性文档</a>在同一个因果一致会话里使用多数读和多数写，让后续读取追上先前写入。即便能读到 C81，审核还没通过、摘要没刷新或页面还在用旧缓存，都可能让它暂时不出现在 R8 上。</p>
 <h2 id="怎样分清内存扫描和复制带来的延迟">怎样分清内存、扫描和复制带来的延迟</h2>
 <p>用 <a href="https://www.mongodb.com/docs/manual/reference/explain-results/">查询执行统计</a>比较返回三条评论时检查的索引键和文档数量，再按分片拆开。如果某个商品每次只返回三条却检查数万份文档，先看条件和排序能否共用索引。</p>
-<p>若检查数量没变，读盘却增加，再检查工作集。按 <a href="https://www.mongodb.com/docs/manual/core/wiredtiger/">WiredTiger 内部缓存说明</a>，常见默认值取 0.256 GB 和可用内存扣除 1 GB 后一半的较大者。还要留内存给文件系统缓存、连接和其他进程，多实例混部时需核对各自能看到的内存限制。</p>
+<p>如果检查的文档数量没变，读盘却多了，想想最近大家在看哪些商品。昨天的请求翻来覆去只查 R8，今天却分散到几万种商品上。每次检查的文档可以同样多，整段时间里要反复用到的文档和索引却多了许多。这一批数据就是工作集。</p>
+<p><a href="https://www.mongodb.com/docs/manual/core/wiredtiger/">WiredTiger 的内部缓存</a>默认在 0.256 GB 和 <code>(可用内存 − 1 GB) ÷ 2</code> 里取较大值。举例说，实例能看到 8 GB 内存，算下来就是 3.5 GB。还要留空间给文件系统缓存、连接和其他进程。若一台机器上有多个实例，要分别看它们各自能看到多少内存，也要把它们的用量加起来。</p>
 <p>在空白画布把网页请求直接接到一个 MongoDB 组件。用平稳流量，固定间隔每秒写入 60 次，持续 10 秒。写入比例设为 100%，扫描比例和耗时变异系数设为零，复制确认往返暂填 1 毫秒。实例数和投票数据节点都填 3。创建两组自建服务器，A 组两台，B 组一台，让这个组件同时选中两组，三个实例各占一台。</p>
 <p>只在 A 组设置故障，开始时刻为第 2 秒，停机时长 2 秒。先在「第几台停机」填 1，只关一台，多数确认仍能完成。再改为 0，表示让 A 组两台一起停机。此时共 600 次写入里有 120 次因副本不足被拒。只改成主节点确认重跑，这 120 次依然被拒。比较有多数存活时两种确认方式的延迟，再想想为什么减少等待救不了只剩一台的局面。</p>
 <p>画布模拟三个都存数据的投票成员，失去多数就让主节点立即退位。改成主节点确认能省掉等待复制的时间，却不能凭空恢复一个有资格持续接收写入的主节点。画布没有真实的检测间隔、选举、回滚、文档尺寸上限或分片迁移。用生成的大商品在测试库验证数组边界，再回放同一商品的集中写入，才能检验前面的分片方案。</p>

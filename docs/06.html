@@ -6,8 +6,8 @@
 <meta name="description" content="§3.3.2 · Protecting rarely updated data structures">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -27,12 +27,13 @@
 <nav aria-label="本章资料" class="rail-end"><a href="chapter3.html#catalog-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 22 篇专题</a>
 <a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
 <a href="labs.html#labs-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
-<a href="chapter3-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#shared_mutex-一定更快吗">shared_mutex 一定更快吗？</a><a href="#writer-starvation">Writer starvation</a><a href="#升级锁时为什么需要重新检查">升级锁时为什么需要重新检查？</a><a href="#同时读源对象写目标对象">同时读源对象、写目标对象</a></nav></details>
+<a href="chapter3-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#shared_mutex-一定更快吗">shared_mutex 一定更快吗？</a><a href="#写线程为什么一直拿不到锁">写线程为什么一直拿不到锁？</a><a href="#升级锁时为什么需要重新检查">升级锁时为什么需要重新检查？</a><a href="#同时读源对象写目标对象">同时读源对象、写目标对象</a></nav></details>
 <main id="main" class="reader" data-chapter="3" data-read="读写锁与缓存更新">
 <header class="reader-head"><div class="kicker">第三章 / 拓展 · 专题 06 · <a href="chapter3.html#group-05">初始化、读写锁与锁选型</a></div><h1>读写锁与缓存更新</h1>
 <p class="subtitle">§3.3.2 · Protecting rarely updated data structures</p></header>
-<div class="prose"><p>交易网关连接前先查接入地址。DNS 缓存命中时，多个线程只读地址，可以并行。未命中要去解析并填入条目，就会遇到一个新问题。<strong>解析要花时间，放开读锁后，如何知道别人有没有抢先填入？</strong></p>
-<p>用 <code>shared_mutex</code> 组织读写。查询路径通过 <code>shared_lock</code> 取得共享访问，写路径通过 <code>unique_lock</code> 独占访问。</p>
+<div class="prose"><p>线程 A 去 DNS 缓存查一个域名，没找到。它放开锁，向 DNS 服务器发出查询。20 ms 后拿到地址，正准备填进去，发现线程 B 也查了同一个域名，已经把结果写进去了。该保留谁的结果？</p>
+<p>先把最常用的两步写出来。缓存命中时，几个线程可以同时查表。真正要改表时，只能让一个线程动手。</p>
+<p>下面用的是 C++17 的 <code>std::shared_mutex</code>。查表的 <code>shared_lock</code> 拿共享锁，更新时的 <code>unique_lock</code> 拿独占锁。两者管的是同一个 <code>m</code>。</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> DNSCache <span class="op">{</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">mutable</span> <span class="bu">std::</span>shared_mutex m<span class="op">;</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>map<span class="op">&lt;</span><span class="bu">std::</span>string<span class="op">,</span> Entry<span class="op">&gt;</span> entries<span class="op">;</span></span>
@@ -48,10 +49,12 @@
 <span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>        entries<span class="op">.</span>insert_or_assign<span class="op">(</span>domain<span class="op">,</span> e<span class="op">);</span></span>
 <span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span></code></pre></div>
-<p>mutable 允许 const 查询改变锁的内部状态，保持业务对象的逻辑常量性。返回条目的副本，避免解锁后引用失效。读路径不要用可能插入元素的 map::operator[]。</p>
+<p><code>find</code> 声明为 <code>const</code>，它不改缓存内容。加锁仍要修改 <code>m</code> 的状态，所以 <code>m</code> 要写成 <code>mutable</code>。返回时复制一份 <code>Entry</code>，这样就算写者随后删除这个条目，读者也不用再去表里找它了。</p>
+<p>为什么查表用 <code>find</code>，不用 <code>entries[domain]</code>？因为 <code>operator[]</code> 遇到不存在的键会插入一条默认记录，读者就变成写者了。</p>
 <h2 id="shared_mutex-一定更快吗">shared_mutex 一定更快吗？</h2>
-<p>假设每个 Reader 只读取一个整数，实际工作可能比维护读者计数还便宜。常见读写锁需要记录活跃读者和等待写者。即使业务数据只读，各个核心仍可能要修改同一个读者计数。</p>
-<p>当不同核心轮流取得该缓存行的写权限时，会产生缓存一致性流量（cache line bouncing）。若竞争的是同一计数器，属于 true sharing。耗时较长且能并行的搜索，更可能抵消这些成本。</p>
+<p>假设查表只需要读一个整数。两个线程虽然能同时读这个数，却可能都要先去更新读写锁内部的“当前读者数”。有的实现还要记录正在排队的写者。</p>
+<p>如果两个线程跑在不同的核心上，存放读者计数的那条缓存行就要在两个核之间来回转移写权限（cache line bouncing）。大家改的是同一个计数器，这属于真正的共享（true sharing）。光维护这个数，可能就比查表本身还费时。</p>
+<p>反过来，如果每次查询都要遍历一大批记录，让读者并行才更有机会把加锁成本赚回来。可以按下面几种情况挑一个起点。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
@@ -62,11 +65,11 @@
 <tbody>
 <tr class="odd">
 <td>临界区很短、写入频繁</td>
-<td>mutex</td>
+<td><code>mutex</code></td>
 </tr>
 <tr class="even">
 <td>大量耗时读操作</td>
-<td>shared_mutex</td>
+<td><code>shared_mutex</code></td>
 </tr>
 <tr class="odd">
 <td>很少更新的配置</td>
@@ -74,19 +77,21 @@
 </tr>
 <tr class="even">
 <td>线程之间无需共享结果</td>
-<td>thread_local</td>
+<td><code>thread_local</code></td>
 </tr>
 <tr class="odd">
 <td>独立的简单计数</td>
-<td>atomic</td>
+<td><code>atomic</code></td>
 </tr>
 </tbody>
 </table></div>
-<p>测试时改变核心数、读写比例和临界区长度，既看吞吐量，也看写线程的 P95、P99 等待时间。</p>
-<h2 id="writer-starvation">Writer starvation</h2>
-<p>读者优先时，新 Reader 不断进入可能使 Writer 长期等待。写者优先则可能拖延 Reader。标准没有规定固定公平策略，也不保证 FIFO。读模式兼容并不意味着新读者一定能越过排队的写者。</p>
+<p>做对比时，可以先固定数据和读写比例，只增加核心数。再固定核心数，分别改变写请求的比例和每次查询的工作量。除了每秒完成多少次查询，还要记录写者排队的时间，特别是最慢的 5% 和 1%（看 P95 和 P99）。</p>
+<h2 id="写线程为什么一直拿不到锁"><span id="writer-starvation">写线程为什么一直拿不到锁？</span></h2>
+<p>假设始终有读者在查表，更新地址的线程已经等了两秒。新的查询还能进去吗？</p>
+<p>有的实现允许新读者继续进来。旧读者还没走完，新读者又到了。写线程要等所有读者都走了才能更新地址，可等了半天，一次这样的机会也没有。这就叫<strong>写者饥饿</strong>（writer starvation）。优先照顾写者又可能拖慢读者。标准没有规定先来先服务，也不能假定新读者一定能绕过已经排队的写者。</p>
 <h2 id="升级锁时为什么需要重新检查">升级锁时为什么需要重新检查？</h2>
-<p>持有 shared_mutex 的共享锁时再尝试获取同一把锁的独占所有权，违反前置条件。标准没有原子升级或降级接口。</p>
+<p>回到开头那次 DNS 查询。拿着读锁等 DNS 答复会拖住写者，拿着读锁再去锁同一个 <code>shared_mutex</code> 的独占模式又违反了使用条件。标准库不提供把这两步合成一步的升级操作，也不能原子地降级。</p>
+<p>这里约定，缓存中原本没有这一项时，谁先填进去就用谁的。</p>
 <div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>shared_lock read<span class="op">(</span>m<span class="op">);</span></span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>entries<span class="op">.</span>find<span class="op">(</span>key<span class="op">)</span> <span class="op">!=</span> entries<span class="op">.</span>end<span class="op">())</span> <span class="cf">return</span><span class="op">;</span></span>
@@ -94,13 +99,15 @@
 <span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> candidate <span class="op">=</span> resolve<span class="op">(</span>key<span class="op">);</span></span>
 <span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock write<span class="op">(</span>m<span class="op">);</span></span>
 <span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>entries<span class="op">.</span>try_emplace<span class="op">(</span>key<span class="op">,</span> <span class="bu">std::</span>move<span class="op">(</span>candidate<span class="op">));</span></span></code></pre></div>
-<p>读锁释放后，另一个线程可能已经完成插入。try_emplace 在独占锁内重新判断是否存在，保留先到的结果。这允许重复查询。若 <code>resolve</code> 有不可重复的副作用，需要另行协调同一个 key 的进行中操作。</p>
-<p>再走一步。若某个地址已过期，A 在锁外发起刷新，B 先取得更新的地址。A 完成后直接 <code>insert_or_assign</code>，反而可能把地址改旧。这时需要在首次读取时记住条目的版本，取得写锁后同时检查键和版本。<code>try_emplace</code> 解决“原来没有，现在已有”的冲突，不能代替版本检查。</p>
+<p>一开始的 <code>find</code> 只是决定要不要发起 DNS 查询。最终能不能填入，要看拿到写锁之后的 <code>try_emplace</code>。B 如果已经填好，A 就保留 B 的结果。</p>
+<p>A 和 B 还是各查了一次 DNS。如果同一个域名在同一时刻只能发起一次解析，可以按域名记录谁正在查，让后来的线程等它的结果。</p>
+<p>还有一种情况更棘手。缓存里已经有地址，只是过期了。A 和 B 都拿着版本 7 去刷新，B 先回来，把地址更新到版本 8。A 带着旧结果回来就执行 <code>insert_or_assign</code>，又会把新地址覆盖掉。这里得记住读到的版本号，重新加写锁后确认同一个键仍是版本 7，才能写回。只检查键在不在已经不够了。</p>
 <h2 id="同时读源对象写目标对象">同时读源对象、写目标对象</h2>
+<p>假设要把一张缓存表里的记录复制到另一张表。来源只读，目标要写。如果两个线程刚好向相反方向复制，可以把两边的锁管理器都交给 <code>std::lock</code>。</p>
 <div class="sourceCode" id="cb3"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>shared_lock src<span class="op">(</span>source_mutex<span class="op">,</span> <span class="bu">std::</span>defer_lock<span class="op">);</span></span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock dst<span class="op">(</span>target_mutex<span class="op">,</span> <span class="bu">std::</span>defer_lock<span class="op">);</span></span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>lock<span class="op">(</span>src<span class="op">,</span> dst<span class="op">);</span></span></code></pre></div>
-<p>两个底层 mutex 必须不同。算法调用两个管理器的 lock 时，一个转发到 lock_shared，另一个转发到独占 lock。</p>
+<p><code>src.lock()</code> 最终调的是 <code>source_mutex.lock_shared()</code>，<code>dst.lock()</code> 调的是 <code>target_mutex.lock()</code>。两个底层互斥量必须不同。如果两张表其实是同一个对象，要先单独处理这种情况。</p>
 <p>延伸阅读 · <a href="https://en.cppreference.com/w/cpp/thread/shared_mutex">shared_mutex</a></p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="05.html">← 05</a><a href="chapter3.html#catalog-3">专题目录</a><a href="07.html">07 →</a></nav></div>
 <nav class="page-turns" aria-label="继续阅读"><a href="05.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>线程安全的延迟初始化</a><a href="07.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>不可变快照</a></nav></main></div>

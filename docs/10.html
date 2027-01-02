@@ -6,8 +6,8 @@
 <meta name="description" content="硬件原理 · Cache coherence">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script><script defer src="assets/labs-710378211e683fba.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script><script defer src="assets/labs-2183bc14c4782b84.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -31,44 +31,47 @@
 <main id="main" class="reader" data-chapter="3" data-read="缓存一致性与 MESI">
 <header class="reader-head"><div class="kicker">第三章 / 拓展 · 专题 10 · <a href="chapter3.html#group-10">缓存、竞争与调度</a></div><h1>缓存一致性与 MESI</h1>
 <p class="subtitle">硬件原理 · Cache coherence</p></header>
-<div class="prose"><p>网关给每个请求累加一次计数。即使把全局锁换成一个原子计数器，更新仍可能在几个核心之间来回争用。先看一条缓存行（cache line）要付出的代价。</p>
-<p>两个核心都读到 x = 42。核心 0 加一，拿到整行的写权限。等这次写在一致性协议中生效后，核心 1 还能沿用原来那份 42 吗？依次点击“读 0”“读 1”“写 0”。观察另一个核心的副本是立即变成 43，还是先失去有效性。</p>
+<div class="prose"><p>网关每处理一个请求就把计数器加一。一个线程写得很快，换成两个线程各跑在一个核心上，反而慢了。计数器都换成原子变量了，怎么还要排队？</p>
+<p>CPU 读一个整数时，通常会顺带把它附近的一小块数据放进缓存。这一块叫<strong>缓存行</strong>（cache line）。两个核心都可以留着同一行的副本。但在下面的 MESI 模型里，一个核心要修改其中的数，得先拿到整行的独占写权限。</p>
+<p>假设计数器 <code>x</code> 初值是 42。依次点“读 0”“读 1”，两个核心手里就各有一份 42。接着点“写 0”，让核 0 把它加到 43。先猜猜核 1 会显示什么。是直接变成 43，还是不能再用手里的那份 42？</p>
 <div id="lab" data-page="10"><noscript>启用 JavaScript 进行交互实验，或继续阅读下方推导。</noscript></div>
 
 <h2 id="四种状态">四种状态</h2>
+<p>看核 1 的状态。写入后它变成了 I。这个字母告诉核 1，下次要读时得重新取得有效数据。MESI 这个名字就来自下表四个状态的首字母，每个状态描述一个核心手里的<strong>这一行</strong>。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
 <th>状态</th>
-<th>本地副本</th>
-<th>写入前需要做什么</th>
+<th>这份缓存能用吗</th>
+<th>想写入时要做什么</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td>M · Modified</td>
-<td>独占且脏，主存可能过期</td>
-<td>已有写权限</td>
+<td>M · Modified，已修改</td>
+<td>能。只有本核持有有效副本，内存里的值可能还是旧的</td>
+<td>可以直接写</td>
 </tr>
 <tr class="even">
-<td>E · Exclusive</td>
-<td>独占且干净</td>
-<td>本地转为 M</td>
+<td>E · Exclusive，独占</td>
+<td>能。只有本核持有有效副本，内容与内存一致</td>
+<td>在本核把状态改为 M</td>
 </tr>
 <tr class="odd">
-<td>S · Shared</td>
-<td>干净，可能有其他副本</td>
-<td>取得独占权，让其他副本失效</td>
+<td>S · Shared，共享</td>
+<td>能。内容与内存一致，其他核心也可能有副本</td>
+<td>先取得独占权，让其他副本失效</td>
 </tr>
 <tr class="even">
-<td>I · Invalid</td>
-<td>不可用</td>
-<td>请求有效数据与写权限</td>
+<td>I · Invalid，失效</td>
+<td>不能</td>
+<td>先取得有效数据和写权限</td>
 </tr>
 </tbody>
 </table></div>
-<p>典型处理器有私有 L1、L2 和共享末级缓存，具体层级依微架构而异。核心 1 读取核心 0 修改过的行时，可以从其他缓存取得最新数据，无须每次绕道 DRAM。</p>
+<p>文档里说的“脏”通常指缓存中的修改还没有写回内存，“干净”表示两者内容一致。下次核 1 要读 43 时，数据可以来自另一个核心的缓存，不必每次都去访问主存（DRAM）。具体走哪条路取决于处理器的缓存层级和实现。</p>
 <h2 id="手推一次状态转换">手推一次状态转换</h2>
+<p>点“播放示例”会从两边都没有有效副本的 I / I 开始。除了刚才的三步，核 1 还会再读一次，再写一次。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
@@ -105,9 +108,11 @@
 </tr>
 </tbody>
 </table></div>
-<p>这里从 I/I 出发，假设没有驱逐、预取、第三个核心，也省略协议的过渡状态。现代处理器还可能使用 MESIF 或 MOESI。图中展示的是一次可能的硬件过程，不能据此让两条 C++ 线程无同步地修改普通整数。</p>
+<p>这里忽略了缓存行被换出、处理器提前取数、第三个核心参与和协议切换中的临时状态。真实处理器还可能采用 MESIF、MOESI 等协议。这个实验用来解释多个核心为什么会争用一条缓存行，不能用它证明两个 C++ 线程可以不加同步地写同一个普通整数。</p>
 <h2 id="为什么还需要内存模型">为什么还需要内存模型？</h2>
-<p>一致性协议协调同一地址的写入，内存模型还要说明不同地址的操作能以什么顺序被观察。假设两个原子变量初值均为 0，线程 A 先写 data=42，再写 ready=1。如果四次访问全是 relaxed，B 看到 ready=1 后仍可能读到 data=0。要用 <code>ready</code> 发布其他内容，得在语言层面证明同步关系，详见第 19 篇。若核心 0 和核心 1 各改一份独立的计数，仍可能有相同的失效过程。下一篇检查两个变量是不是落在同一行。</p>
+<p>上面一直追着同一个 <code>x</code>。换成两个位置，问题就变了。假设 <code>data</code> 和 <code>ready</code> 都是原子变量，初值均为 0。A 先写 <code>data = 42</code>，再写 <code>ready = 1</code>。B 读到 <code>ready == 1</code>，能放心地取 <code>data</code> 吗？</p>
+<p>如果这四次访问都用 <code>relaxed</code>，C++ 仍允许 B 读到 <code>data == 0</code>。每个位置各自保持一致，并不能保证 B 会按你期望的顺序看见两个位置的变化。怎样用 <code>ready</code> 通知另一线程数据已经写好，见<a href="19.html">第 19 篇</a>。</p>
+<p>如果只想让两个线程加计数时别互相拖慢，给它们各分配一个计数器行不行？<a href="11.html">下一篇</a>会看到，这还得看两个计数器在内存里挨得有多近。</p>
 <p>参考 · <a href="https://eel.is/c++draft/atomics.order">C++ 原子操作顺序</a></p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="09.html">← 09</a><a href="chapter3.html#catalog-3">专题目录</a><a href="11.html">11 →</a></nav></div>
 <nav class="page-turns" aria-label="继续阅读"><a href="09.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>Mutex 与锁管理器速查</a><a href="11.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>缓存行争用与伪共享</a></nav></main></div>

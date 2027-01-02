@@ -6,8 +6,8 @@
 <meta name="description" content="§3.2.1、3.2.6、3.2.8 · RAII 与临界区 · lock_guard / unique_lock / scoped_lock">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -31,22 +31,55 @@
 <main id="main" class="reader" data-chapter="3" data-read="选用锁管理器">
 <header class="reader-head"><div class="kicker">第三章 / 主线 2/4 · 专题 02 · <a href="chapter3.html#group-01">锁与接口设计</a></div><h1>选用锁管理器</h1>
 <p class="subtitle">§3.2.1、3.2.6、3.2.8 · RAII 与临界区 · lock_guard / unique_lock / scoped_lock</p></header>
-<div class="prose"><p>为订单登记待撤、等待收件箱非空、同时修改订单与账户，三段代码都要加锁。选管理器前，先在每段代码上标出要拿几把锁、何时放开、谁负责最终解锁。</p>
-<p>只在一个作用域持有一把锁，用 <code>lock_guard</code>。同时获取多把锁，用 <code>scoped_lock</code>。需要等待条件、提前释放或转移管理责任，用 <code>unique_lock</code>。读写锁的共享访问使用 <code>shared_lock</code>。</p>
+<div class="prose"><p>只给订单记一个“待撤”标记，几行代码就能做完。等收件箱里出现新消息，可能要等上几秒，期间还得让别人往里放东西。这两段代码都要加锁，可锁该在哪一刻放开，差别很大。</p>
+<p>锁管理器是一个帮你安排加锁和解锁的对象。选择时，沿着代码看一遍锁从哪里拿到、在哪里放开，通常就够了。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>这段代码需要做什么</th>
+<th>可以选谁</th>
+<th>为什么</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>给订单登记一次撤单请求</td>
+<td><code>lock_guard</code></td>
+<td>进作用域加锁，出去就解锁</td>
+</tr>
+<tr class="even">
+<td>一起修改订单和账户</td>
+<td><code>scoped_lock</code></td>
+<td>一次协调多把锁，离开作用域时一起释放</td>
+</tr>
+<tr class="odd">
+<td>等消息、提前放锁或把锁交还给调用者</td>
+<td><code>unique_lock</code></td>
+<td>记得自己管哪把锁，也允许中途解锁再锁</td>
+</tr>
+<tr class="even">
+<td>多个线程同时查一份只读数据</td>
+<td><code>shared_lock</code></td>
+<td>配合读写锁，让多个读者同时进入</td>
+</tr>
+</tbody>
+</table></div>
 <h2 id="加锁时机由构造方式决定">加锁时机由构造方式决定</h2>
-<p>下列各行是独立示例，假设 m 是普通 mutex。</p>
+<p>这四行是四种不同的用法。假设 <code>m</code> 是一个 <code>std::mutex</code>，每次只看一行。</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock a<span class="op">(</span>m<span class="op">);</span>                    <span class="co">// 阻塞获取</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock b<span class="op">(</span>m<span class="op">,</span> <span class="bu">std::</span>defer_lock<span class="op">);</span>   <span class="co">// 只关联，稍后 b.lock()</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock c<span class="op">(</span>m<span class="op">,</span> <span class="bu">std::</span>try_to_lock<span class="op">);</span>  <span class="co">// 尝试一次，用 if (c) 检查</span></span>
 <span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock d<span class="op">(</span>m<span class="op">,</span> <span class="bu">std::</span>adopt_lock<span class="op">);</span>   <span class="co">// 当前线程必须已持有这把锁</span></span></code></pre></div>
-<p>三个标签分别是 defer_lock_t、try_to_lock_t 和 adopt_lock_t 的对象。用 <code>adopt_lock</code> 前必须自己确保所有权，违反前置条件是未定义行为。不要让两个管理器同时负责同一次获取。</p>
+<p>最容易混淆的是第一行和最后一行。第一行会调用 <code>m.lock()</code>。最后一行的 <code>adopt_lock</code> 告诉管理器“我已经锁好了，请在退出时帮我解锁”。当前线程根本没拿到锁就这样写，行为未定义。同一次加锁也只能交给一个管理器负责。</p>
+<p>如果在编译错误里看见 <code>defer_lock_t</code>、<code>try_to_lock_t</code> 或 <code>adopt_lock_t</code>，它们正是上面三个标签各自的类型。</p>
 <h2 id="关联和持有是两个状态">关联和持有是两个状态</h2>
+<p>执行 <code>a.unlock()</code> 后，<code>a</code> 还能不能再调用 <code>lock()</code>？能，因为它还记着 <code>m</code>。要确认这个区别，可以分别看两个成员函数。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
-<th>状态</th>
-<th>mutex()</th>
-<th>owns_lock()</th>
+<th>此刻的状态</th>
+<th><code>mutex()</code> 指向谁</th>
+<th><code>owns_lock()</code> 是否持锁</th>
 </tr>
 </thead>
 <tbody>
@@ -67,19 +100,23 @@
 </tr>
 </tbody>
 </table></div>
-<p><code>operator bool()</code> 等价于 owns_lock()。对两个不同的管理器做移动赋值，目标原本持有的锁会被释放，赋值后目标接管源的管理状态。<code>swap</code> 只交换管理状态，不会让底层锁自动解开。</p>
+<p>因此，上面第三行写 <code>if (c)</code>，问的是这次尝试有没有拿到锁，等价于 <code>c.owns_lock()</code>。</p>
+<p>假设 <code>a</code> 和 <code>b</code> 分别拿着不同的锁。执行完 <code>a = std::move(b)</code>，<code>a</code> 原来拿着的锁已经释放，<code>a</code> 接手了 <code>b</code> 的锁，<code>b</code> 则变成空的管理器。若改用 <code>a.swap(b)</code>，两个管理器只交换各自负责的锁，两把锁都没被放开。</p>
 <h2 id="限时等待">限时等待</h2>
-<div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> <span class="kw">namespace</span> <span class="bu">std::</span>chrono_literals<span class="op">;</span></span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>timed_mutex m<span class="op">;</span></span>
-<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock lock<span class="op">(</span>m<span class="op">,</span> <span class="dv">100</span><span class="bu">ms</span><span class="op">);</span></span>
-<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>lock<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    use_data<span class="op">();</span></span>
-<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span> <span class="cf">else</span> <span class="op">{</span></span>
-<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    handle_timeout<span class="op">();</span></span>
-<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
-<p><code>try_lock_for(100ms)</code> 使用相对时长，<code>try_lock_until(deadline)</code> 使用绝对时间点。若调用方给撤单的总预算为 100 ms，前面已经排队 35 ms，这里就不能再申请全新的 100 ms。需要稳定计时时可用 steady_clock。线程调度可能使实际返回晚于期限。获取失败只说明本次没有拿到锁，不能把它报告成“订单不可撤”。明确区分锁忙、预算耗尽和业务拒绝，可以避免用错误的重试策略。</p>
+<p>下面给一次加锁留 100 ms，用能限时等待的 <code>std::timed_mutex</code>。所有访问这份数据的请求都要传入<strong>同一把</strong>锁。如果在 <code>process</code> 里临时建一把，每次调用都能锁住自己的那把，彼此根本拦不住。</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> process<span class="op">(</span><span class="bu">std::</span>timed_mutex<span class="op">&amp;</span> m<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">using</span> <span class="kw">namespace</span> <span class="bu">std::</span>chrono_literals<span class="op">;</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>unique_lock lock<span class="op">(</span>m<span class="op">,</span> <span class="dv">100</span><span class="bu">ms</span><span class="op">);</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>lock<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>        use_data<span class="op">();</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span> <span class="cf">else</span> <span class="op">{</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>        handle_timeout<span class="op">();</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><code>try_lock_for(100ms)</code> 的意思是“从现在算起再等 100 ms”，<code>try_lock_until(deadline)</code> 的意思是“等到指定时刻”。如果整个撤单请求只有 100 ms，排队已经用掉 35 ms，留给加锁的时间最多只剩 65 ms。可以用 <code>steady_clock</code> 在入口算好截止时间，后面每一步都传这个时间点。实际返回还可能受调度影响而晚一些。</p>
+<p>没拿到锁时，程序可能连订单都没看见。此时能告诉调用者的是“来不及检查”，不能说“这张订单不允许撤销”。两种答复会让调用者采取完全不同的下一步。</p>
 <h2 id="临界区应该有多大">临界区应该有多大？</h2>
-<p>粗粒度锁便于维护跨字段不变量，细粒度锁能减少无关操作之间的竞争，但会增加加锁次数和锁顺序依赖。一个实用办法是先复制输入，解锁计算，再验证版本。</p>
+<p>拿着订单锁算风险，其他线程就得等你算完。把计算移到锁外，别人可以继续处理成交，但你算出来的结果可能已经过时。可以给输入加一个版本号，用它判断结果还能不能写回。</p>
 <div class="sourceCode" id="cb3"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock lock<span class="op">(</span>m<span class="op">);</span></span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> input <span class="op">=</span> data<span class="op">;</span></span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> version <span class="op">=</span> revision<span class="op">;</span></span>
@@ -90,12 +127,16 @@
 <span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>    data <span class="op">=</span> <span class="bu">std::</span>move<span class="op">(</span>result<span class="op">);</span></span>
 <span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">++</span>revision<span class="op">;</span></span>
 <span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a><span class="op">}</span> <span class="co">// 否则丢弃过期结果，或按业务需要重试</span></span></code></pre></div>
-<p>假设输入副本独立、所有相关写入都在同一锁下更新版本、观察期间版本不会回绕，并且写回操作不会抛异常。若写回可能出现部分修改，应先在锁外构造替代数据，再用不抛异常的交换提交。</p>
-<p>用撤单的 60 股做一次测试。复制输入后再成交 15 股，更新线程应推进版本，旧结果不得覆盖新的 45 股。这段计算不能包含已经发出的撤单指令，丢弃计算结果撤不回网络消息。</p>
+<p>例如，线程 A 按 60 股开始计算，记下版本号 8。B 在这期间收到一笔 15 股的成交，把剩余量改成 45，版本号改成 9。A 回来一看，<code>8 != 9</code>，于是放弃这次写回。少了这一步，A 的旧结果就会盖掉 B 刚刚记下的成交。</p>
+<p>这个办法要求 <code>input</code> 是独立副本，所有影响计算的修改都要在同一把锁下更新版本号，而且计算期间版本号不能绕回原值。示例还假设写回不会抛异常。赋值可能只做一半就失败时，可以先在锁外构造好替代对象，再在锁内用不会抛异常的交换完成更新。</p>
+<p>这种检查只能让你丢掉一份过时的计算结果，撤不回已经发出的网络消息。若 <code>compute</code> 还会真的向交易所发指令，不能照搬这段重试逻辑。</p>
 <h2 id="为什么条件变量要用-unique_lock">为什么条件变量要用 unique_lock？</h2>
+<p>假设 <code>ready</code> 表示收件箱里有消息，<code>m</code> 保护这个标志。消费者想等到它为真。</p>
 <div class="sourceCode" id="cb4"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock lock<span class="op">(</span>m<span class="op">);</span></span>
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>cv<span class="op">.</span>wait<span class="op">(</span>lock<span class="op">,</span> <span class="op">[&amp;]</span> <span class="op">{</span> <span class="cf">return</span> ready<span class="op">;</span> <span class="op">});</span></span></code></pre></div>
-<p>谓词为假时，wait 原子地释放锁并进入等待。唤醒后重新加锁，再检查谓词，以处理虚假唤醒或条件再次失效。修改 ready 的线程也应遵守同一锁协议。<code>lock_guard</code> 不支持这种解锁与重锁。这里等待的是收件箱状态，传入的是保护该状态的锁。若同时握着订单锁，而生产者必须先锁订单才能推进任务，<code>wait</code> 不会替你释放那把额外的锁。</p>
+<p>如果消费者拿着 <code>m</code> 睡觉，生产者就永远拿不到 <code>m</code> 去改 <code>ready</code>。所以 <code>wait</code> 发现条件不满足时，会把“放开 <code>m</code>、进入等待”连成一个原子步骤。被唤醒后，消费者重新拿到 <code>m</code>，还得再看一眼 <code>ready</code>。它可能无故醒来，也可能已经有别人抢先取走了消息。</p>
+<p>这里用 <code>std::condition_variable</code>，它需要能中途解锁、再加锁的 <code>unique_lock&lt;std::mutex&gt;</code>。<code>lock_guard</code> 没有这两个操作。修改 <code>ready</code> 的生产者也要拿同一把锁。</p>
+<p>还有个容易漏掉的细节。<code>wait</code> 只放开传给它的这一把锁。要是消费者还握着订单锁，而生产者得先拿订单锁才能送来消息，两边照样会卡住。</p>
 <p>延伸阅读 · <a href="https://en.cppreference.com/w/cpp/thread/unique_lock">unique_lock</a> · <a href="https://en.cppreference.com/w/cpp/thread/condition_variable">条件变量</a></p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="01.html">← 01</a><a href="chapter3.html#catalog-3">专题目录</a><a href="03.html">03 →</a></nav></div>
 <nav class="page-turns" aria-label="继续阅读"><a href="01.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>一把锁保护什么？</a><a href="03.html"><small>下一篇主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>死锁与多锁算法</a></nav></main></div>

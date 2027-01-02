@@ -6,8 +6,8 @@
 <meta name="description" content="性能分析 · Throughput / Latency / Scalability">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -31,8 +31,14 @@
 <main id="main" class="reader" data-chapter="3" data-read="线程安全与可扩展性">
 <header class="reader-head"><div class="kicker">第三章 / 拓展 · 专题 15 · <a href="chapter3.html#group-15">可扩展性与架构</a></div><h1>线程安全与可扩展性</h1>
 <p class="subtitle">性能分析 · Throughput / Latency / Scalability</p></header>
-<div class="prose"><p>一个受全局锁保护的计数器可以完全正确。若每个请求都在同一临界区占用 10 微秒，单看这段串行服务，吞吐量上限就是每秒约 10 万次。增加工作线程不会增加这把锁的容量。</p>
-<p>如果入口每秒到达 12 万个请求，且全部接受，在这个模型下每秒最少积压 2 万个。半秒后，至少有约 1 万个请求还没处理完。此时即使新请求只需持锁 10 微秒，若它在 FIFO 队尾，光等前面的工作就可能用完 100 ms。实际 mutex 不承诺 FIFO，这里用顺序服务模型估算排队代价。</p>
+<div class="prose"><p>一段加了锁的代码每次只用 10 微秒，为什么还有请求要等 100 毫秒？</p>
+<p>假设每个请求都要进这段临界区，而且所有线程用的是同一把锁。一秒有 100 万微秒，哪怕锁一放开立刻就有下一个线程接手，一秒也只能做完 <code>1,000,000 ÷ 10 = 100,000</code> 次。再加工作线程也没法让两个人同时进这段代码。</p>
+<p>现在从空队列开始，每秒均匀送来 12 万个请求，一个都不拒绝。</p>
+<ul>
+<li>半秒里来了 6 万个，最多处理完 5 万个，至少还剩 1 万个。</li>
+<li>如果按到达顺序处理，队尾的新请求光等前面这 1 万次操作，就得等 <code>10,000 × 10 微秒 = 100 毫秒</code>。</li>
+</ul>
+<p>这里为了估算采用先来先服务，实际的 <code>mutex</code> 并不保证排队顺序。代码即使每次都把数加对了，也可能早已跟不上请求到达的速度。</p>
 <h2 id="先确定要测什么">先确定要测什么</h2>
 <div class="scroll"><table>
 <thead>
@@ -45,36 +51,38 @@
 <tbody>
 <tr class="odd">
 <td>吞吐量</td>
-<td>完成请求数 / 墙钟时间</td>
-<td>是否计入失败和重试</td>
+<td>完成的请求数 ÷ 实际经过的时间</td>
+<td>失败和重试要单独统计</td>
 </tr>
 <tr class="even">
 <td>P99 延迟</td>
-<td>99% 请求不超过的耗时</td>
-<td>排队时间也要计入</td>
+<td>将每个请求的耗时从小到大排列，看排在 99% 处的数值</td>
+<td>从请求到达开始计时，把排队也算进去</td>
 </tr>
 <tr class="odd">
 <td>加速比</td>
-<td>T(1) / T(N)</td>
-<td>保持工作总量相同</td>
+<td>单线程耗时 T(1) ÷ N 个线程耗时 T(N)</td>
+<td>每次都要做完同一批工作</td>
 </tr>
 <tr class="even">
 <td>并行效率</td>
-<td>加速比 / N</td>
-<td>自旋可把 CPU 占用拉满，效率仍然很低</td>
+<td>加速比 ÷ N</td>
+<td>线程可能只是在自旋，CPU 很忙也不代表完成了更多工作</td>
 </tr>
 </tbody>
 </table></div>
 <h2 id="设计一次对照实验">设计一次对照实验</h2>
-<p>固定 1600 万次更新，分别测全局 mutex、全局 relaxed 原子、分片计数和本地累加后汇总。每组从 1 个线程逐次翻倍。预热后重复运行，校验总数，记录中位时间、尾延迟及上下文切换。</p>
-<p>将线程固定到不同物理核，再比较同一 NUMA 节点和跨节点的结果。记录编译选项、核心拓扑与负载分布。若每个线程都做固定次数，工作总量随线程数变化，回答的就是另一类扩展问题。</p>
+<p>拿一批固定的 1600 万次计数更新，分别用四种写法跑一遍。先让所有线程拿同一把锁，再换成一个全局原子计数器（<code>relaxed</code>），然后试试分片计数，最后让每个线程在本地累加、结束后汇总。</p>
+<p>每种写法都从 1 个线程起步，接着测 2、4、8 个线程。先预热，再重复几轮，核对总数，记录耗时中位数、最慢那批请求的延迟和上下文切换次数。最后一种写法只有在允许延迟汇总时才值得比较。</p>
+<p>如果机器有多个 NUMA 节点，线程访问本地内存和另一个节点的内存，代价可能差很多。可以先把线程固定在同一节点的不同物理核，再分散到多个节点重测。记下编译选项、线程跑在哪些核心上、每个线程分到多少工作，别让其中一个变化掩盖另一个。</p>
+<p>注意这里的 1600 万次是<strong>所有线程加起来</strong>的总数。如果改成每个线程都更新 1600 万次，测的就是增加线程后能否在差不多的时间里处理更多工作。</p>
 <h2 id="读懂曲线">读懂曲线</h2>
 <ul>
-<li>吞吐趋平且锁等待上升，检查串行路径和热点键。</li>
-<li>CPU 很忙但有效工作减少，检查自旋、缓存行争用、内存带宽和负载不均。</li>
-<li>分片有效但最终汇总缓慢，检查汇总是否引入串行瓶颈。</li>
+<li><strong>加了线程，吞吐量却不再上升。</strong> 如果等锁时间也在变长，先看有多少操作仍然只能排队做，是所有请求共用一把锁，还是大部分都在访问同一个键。</li>
+<li><strong>CPU 很忙，每秒处理的请求却少了。</strong> 检查有多少时间花在空转、争用缓存行或等待内存上。也看看工作是不是都分给了少数几个线程。</li>
+<li><strong>分开数很快，合起来却很慢。</strong> 单独给最后的汇总计时，它可能已经成了新的瓶颈。</li>
 </ul>
-<p>局部汇总改变了实时可见性。做性能对比前先说明业务能否接受这种差异。压测若采用“收到上一个回复再发下一个”的客户端，服务越慢，客户端发送得反而越少。想观察过载时的队列增长，应额外做一组按固定到达速率发压的实验，把无法接收的请求也记下来。</p>
+<p>压测工具也会影响你看到的曲线。如果客户端每收到一个回复才发下一个请求，服务越慢，客户端反而发得越少。想复现开头那 1 万个请求的积压，就得再做一轮固定速率的测试，即使前一个请求还没回来，也照常发下一个。被拒绝的请求同样要记下来。</p>
 <p>参考 · <a href="https://github.com/google/benchmark/blob/main/docs/user_guide.md">Google Benchmark 使用指南</a></p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="14.html">← 14</a><a href="chapter3.html#catalog-3">专题目录</a><a href="16.html">16 →</a></nav></div>
 <nav class="page-turns" aria-label="继续阅读"><a href="14.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>优先级反转与锁队列</a><a href="16.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>Amdahl 定律实验室</a></nav></main></div>

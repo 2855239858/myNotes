@@ -6,8 +6,8 @@
 <meta name="description" content="§3.3.2 工程扩展 · Immutable snapshot / C++20">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -31,9 +31,12 @@
 <main id="main" class="reader" data-chapter="3" data-read="不可变快照">
 <header class="reader-head"><div class="kicker">第三章 / 拓展 · 专题 07 · <a href="chapter3.html#group-05">初始化、读写锁与锁选型</a></div><h1>不可变快照</h1>
 <p class="subtitle">§3.3.2 工程扩展 · Immutable snapshot / C++20</p></header>
-<div class="prose"><p><code>R1</code> 刚读取老版本的接入地址，运维就把地址和超时预算一起换了。若请求再读取一次配置，它就可能用新环境的 50 ms 预算访问旧地址。即使两次查询都持有读锁，结果也可能来自不同版本。</p>
-<p>现在要求每次提交都选定一份完整配置，后续切换只影响新请求。用一份不可变快照把这条规则写进代码。</p>
+<div class="prose"><p>网关有两套配置。旧服务器在 A，超时时间是 100 ms。新服务器在 B，超时时间是 50 ms。运维把地址和超时时间一起改掉了。为什么有个请求却连到了 A，等了 50 ms 就超时了？</p>
+<p>请求 <code>R1</code> 先查地址，拿到 A。恰好这时配置更新了。它再查超时时间，拿到 50 ms。两次查询各自都加了读锁，也都读到了当时正确的值，可“A、50 ms”从来就没在任何一份配置里出现过。</p>
+<p>解决办法是让请求一开始就拿到一整份配置，后面一直用这一份。更新时另外做好一份新的，再把入口指向它。已经拿着旧配置的请求可以照常用完。这就是<strong>不可变快照</strong>。</p>
 <h2 id="一次请求只加载一次">一次请求只加载一次</h2>
+<p>下面用 C++20 的 <code>std::atomic&lt;std::shared_ptr&lt;...&gt;&gt;</code> 实现。更新线程在自己的副本上改完两个字段，最后才通过 <code>store</code> 把新版本交给读者。</p>
+<p>如果打开了 C++20 仍然报“类型必须可平凡复制”，先检查标准库。包含 <code>&lt;memory&gt;</code> 后，特性宏 <code>__cpp_lib_atomic_shared_ptr</code> 应至少为 <code>201711L</code>。<a href="https://gcc.gnu.org/onlinedocs/libstdc++/manual/status.html">libstdc++ 的支持表</a>列出的是 12.1 起支持。</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;atomic&gt;</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;memory&gt;</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;mutex&gt;</span></span>
@@ -42,7 +45,7 @@
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="kw">struct</span> Config <span class="op">{</span></span>
 <span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> timeout_ms <span class="op">=</span> <span class="dv">100</span><span class="op">;</span></span>
-<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>string endpoint <span class="op">=</span> <span class="st">&quot;localhost&quot;</span><span class="op">;</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>string endpoint <span class="op">=</span> <span class="st">&quot;A&quot;</span><span class="op">;</span></span>
 <span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span>
 <span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> ConfigManager <span class="op">{</span></span>
@@ -63,9 +66,11 @@
 <span id="cb1-27"><a href="#cb1-27" aria-hidden="true" tabindex="-1"></a>        current<span class="op">.</span>store<span class="op">(</span><span class="bu">std::</span>move<span class="op">(</span>next<span class="op">),</span> <span class="bu">std::</span>memory_order_release<span class="op">);</span></span>
 <span id="cb1-28"><a href="#cb1-28" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb1-29"><a href="#cb1-29" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span></code></pre></div>
+<p>调用方也要配合。留意 <code>snapshot()</code> 出现了几次。</p>
 <div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> config <span class="op">=</span> manager<span class="op">.</span>snapshot<span class="op">();</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="fu">connect</span><span class="op">(</span>config<span class="op">-&gt;</span>endpoint<span class="op">,</span> config<span class="op">-&gt;</span>timeout_ms<span class="op">);</span></span></code></pre></div>
-<p>调用方持有 <code>config</code>，<code>connect</code> 即使在更新后才执行，也会看到同一版本的两个字段。若只保留 <code>const auto&amp; c = *manager.snapshot();</code>，临时 shared_ptr 在分号处销毁，版本替换后引用可能悬空。</p>
+<p>假设这次更新调用的是 <code>manager.reconfigure("B", 50)</code>。即使更新恰好发生在这两行之间，<code>config</code> 仍然指向原来的整份配置。<code>connect</code> 要么用 A 和 100 ms，要么用 B 和 50 ms。</p>
+<p>如果为了少打一个箭头，写成 <code>const auto&amp; c = *manager.snapshot();</code>，临时的 <code>shared_ptr</code> 在这一行末尾就销毁了。管理器一旦换掉旧版，假如没有别人留着旧版，<code>c</code> 就成了悬空引用。保留 <code>config</code> 这个指针还有一个用处，它让自己读到的那份数据活得足够久。</p>
 <h2 id="三种机制分别解决什么">三种机制分别解决什么？</h2>
 <div class="scroll"><table>
 <thead>
@@ -76,25 +81,58 @@
 </thead>
 <tbody>
 <tr class="odd">
-<td>shared_ptr</td>
-<td>老读者持有 V1，发布 V2 后 V1 仍存活，直到最后一个所有者释放</td>
+<td><code>shared_ptr</code></td>
+<td>回答“旧配置什么时候能删”。最后一个持有它的读者也放手以后，旧对象才可以销毁</td>
 </tr>
 <tr class="even">
-<td>const Config</td>
-<td>限制读者直接修改。发布者还要避免保留可写别名，并处理嵌套的可变指针</td>
+<td><code>const Config</code></td>
+<td>回答“谁能改配置”。读者不能通过这个指针改字段。发布者也不能留下可写指针继续改，配置里若还指向别的可变对象，同样要小心</td>
 </tr>
 <tr class="odd">
-<td>release / acquire</td>
-<td>读操作取得写者发布的值时，可以观察到发布前完成的字段写入</td>
+<td><code>release</code> 写和 <code>acquire</code> 读</td>
+<td>回答“怎么知道字段已经填好”。当读者取得写者刚发布的指针，就能看到发布前已写入的地址和超时时间</td>
 </tr>
 </tbody>
 </table></div>
 <h2 id="指针替换是原子的为什么还要写锁">指针替换是原子的，为什么还要写锁？</h2>
-<p>假设进一步支持只改一个字段。A、B 同时读取 V1。A 修改超时并发布 V2，B 从 V1 修改地址并发布 V3。两次替换都成功，V3 却丢失了 A 的超时更新。这叫 <strong>Lost Update</strong>。</p>
-<p>上例用 writers 串行化完整的读取、复制、修改和发布过程。也可以限定单写者，或 CAS 失败后基于新版本重新计算。读者不需要持有 writers。若接口始终用完整的新对象覆盖，且业务允许最后一次写入获胜，也可以直接发布，无需先读旧值。</p>
+<p>上面的 <code>reconfigure</code> 每次都同时设置两个字段。先想象我们又加了两个接口，一个只改地址，另一个只改超时，而且把 <code>writers</code> 去掉了。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>时间</th>
+<th>修改超时的线程</th>
+<th>修改地址的线程</th>
+<th>当前配置</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td>复制旧版</td>
+<td>也复制旧版</td>
+<td>A，100 ms</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td>发布超时改为 50 ms 的副本</td>
+<td>还在改自己的副本</td>
+<td>A，50 ms</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td></td>
+<td>发布地址改为 B 的副本</td>
+<td><strong>B，100 ms</strong></td>
+</tr>
+</tbody>
+</table></div>
+<p>最后一次替换成功了，却顺便把刚改好的超时又换了回去。这叫丢失更新（lost update）。</p>
+<p><code>writers</code> 把写者从读取旧版到发布新版的整个过程都保护起来。后一个写者只能从前一个写者刚发布的版本开始改。读者不用拿这把锁。也可以只安排一个写线程，或用比较交换（CAS），发现旧版已被换掉就重新计算。</p>
+<p>如果每次传来的本来就是一整份新配置，而且业务允许最后一次写入覆盖前面所有改动，就可以直接发布，不必先复制旧版，也无须为合并修改加这把锁。</p>
 <h2 id="代价">代价</h2>
-<p>每次更新需要复制数据，慢读者还会延长旧版本寿命。构造新版本失败时旧版本仍可读。<code>atomic&lt;shared_ptr&lt;T&gt;&gt;</code> 不保证 lock-free，可以用 current.is_lock_free() 查询。引用计数本身也可能产生缓存竞争。</p>
-<p>C++11–17 可用 shared_ptr 专用的 atomic_load 和 atomic_store 自由函数。这组接口在 C++20 弃用、C++26 移除。</p>
+<p>复制大配置会花时间。假设有个请求迟迟不结束，它手里的旧版也就一直占着内存。好处是如果新配置构造失败，<code>current</code> 仍然指向原来那份可用的配置。</p>
+<p>还有一笔成本很容易忽略。多个线程取得副本时会更新引用计数，这也会引起缓存竞争。标准并不保证 <code>atomic&lt;shared_ptr&lt;T&gt;&gt;</code> 的实现无锁，可以用 <code>current.is_lock_free()</code> 看看当前平台的结果。</p>
+<p>如果项目使用 C++11 至 C++17，可以对同一个 <code>shared_ptr</code> 变量统一使用专门的 <code>atomic_load</code> 和 <code>atomic_store</code> 自由函数。这组旧接口在 C++20 被弃用，<a href="https://eel.is/c++draft/diff.cpp23.depr">C++26 草案已移除</a>。</p>
 <p>延伸阅读 · <a href="https://en.cppreference.com/w/cpp/memory/shared_ptr/atomic2">atomic 对 shared_ptr 的特化</a></p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="06.html">← 06</a><a href="chapter3.html#catalog-3">专题目录</a><a href="08.html">08 →</a></nav></div>
 <nav class="page-turns" aria-label="继续阅读"><a href="06.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>读写锁与缓存更新</a><a href="08.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>递归锁与不变量</a></nav></main></div>

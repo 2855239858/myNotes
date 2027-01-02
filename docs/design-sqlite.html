@@ -6,8 +6,8 @@
 <meta name="description" content="SQLite 是直接运行在应用进程里的关系数据库。聊天应用能把消息存在手机文件里，即使暂时断网，用户也能打开通知、查到正文。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -67,13 +67,22 @@
 <p>两轮都生成 240,047 次模拟请求，第一轮最大等待队列达到 1,000 条，34,441 次请求失败，约 3.44 万次。第二轮峰值降到 222 条，没有失败。这里用的是脚本测得的操作均值，具体排队和失败由模拟器算出。那台 Windows 机器并没有实际接收这批外部请求。</p>
 <p>仍要同时看成功请求延迟和失败数。队列装满后，后来的请求直接被拒，它们没有排完队，也不会进入成功请求的延迟分位。仅凭成功者的等待变短就说系统恢复了，可能正好漏掉最严重的损失。实验里十万行的负载合计约 48.8 MiB，只是数据量下界。页结构、额外索引和驱动内存应另行估算。</p>
 <h2 id="内存库文件库和多台机器">内存库、文件库和多台机器</h2>
-<p><a href="https://www.sqlite.org/inmemorydb.html">SQLite 内存库文档</a>说明，两个连接分别打开普通私有内存库，会得到两份互不相干的数据。也可以用特定名称和共享缓存，让同一进程的多个连接打开同一内存库。测试并发时，先让连接甲写入一条带版本的消息，让乙读回，确认两边真的在操作同一份库。若改成文件库，还要保存文件位置并验证重启后能重新读取。</p>
-<p>本机文件库可以开启 <a href="https://www.sqlite.org/wal.html">WAL 预写日志</a>。写者把变更追加到日志，读者依旧按自己开始读时的已提交位置看数据，所以读和写能并行。同一数据库仍然一次只允许一个写者。另有一个叫检查点的步骤负责把日志里的变更写回数据库文件。若有人长时间占着旧的读事务，检查点可能无法完全推进，日志越积越大。</p>
+<p>假设你把测试程序从一个线程改成八个，每个线程自己打开 <code>:memory:</code>，吞吐量几乎翻了八倍。先做个小检查。让连接甲建表，写入编号 701 的消息并提交。乙能查到它吗？</p>
+<p>两个连接分别打开 <code>:memory:</code>，乙甚至会说找不到这张表。按 <a href="https://www.sqlite.org/inmemorydb.html">SQLite 的说明</a>，它们各有一份私有的内存库。要让同一进程里的两个连接共用一份内存库，可以让两边都按 URI 打开 <code>file:messages?mode=memory&amp;cache=shared</code>。最后一个连接关闭，数据就没了。要检验聊天记录能否在重启后保留，得用同一个真实文件再试。</p>
+<p>换成文件库，打开 <a href="https://www.sqlite.org/wal.html">WAL 预写日志</a>。甲正读聊天记录时，乙可以把一条新消息追加到日志并提交。甲继续按自己开始读时看到的位置往下读。于是读和写可以同时进行，两个写者仍然得轮流写。</p>
+<p>日志里的改动最终要写回数据库文件，这一步叫检查点。如果甲迟迟不结束读事务，检查点就可能没法越过甲还要用的位置。乙一直写，日志也就越积越大。</p>
 <p>普通 WAL 还要求相关进程位于同一台主机，不能直接把数据库文件放到跨机器的共享网络盘上，让多台应用服务器共同写入。多台手机要交换消息，可以让各自保留本地库，再用服务端同步。</p>
 <p>假设同步线程一次取回两千条消息。若刚开始写事务就去等下一页网络响应，其他本地写入也得等。可以先完成远端获取和解码，再用短事务提交一批消息及相应同步位置。批次越大，提交次数越少，但每次占有写入权的时间也可能更久。用真实文件测从点击发送到本地可见的延迟，再决定批量大小。</p>
 <h2 id="为什么有些等待永远等不到">为什么有些等待永远等不到</h2>
-<p>甲在读事务里看见 701 还没撤回，乙先撤回并提交。甲仍按刚才的版本尝试写入已读标记。根据 <a href="https://www.sqlite.org/isolation.html">SQLite 隔离性说明</a>，WAL 模式下这次从旧读事务升级到写事务可能得到 <code>SQLITE_BUSY_SNAPSHOT</code>。即使乙已经退出，甲持有的仍是旧快照。</p>
-<p>这类错误要结束旧事务，重新开始并查看当前状态。若消息已撤回，就按产品定义决定是否还有必要记已读。<a href="https://www.sqlite.org/c3ref/busy_timeout.html">忙等待超时设置</a>能帮忙等一把快释放的锁，不能让旧快照自动变新。若业务明确要读取后立刻修改，可以评估 <code>BEGIN IMMEDIATE</code>，在事务开始时就申请写入资格。代价是其他写者可能更早开始排队。</p>
+<p>还是那条消息 701。在开启 WAL 的同一个文件上，按顺序做三件事。</p>
+<ol type="1">
+<li>甲用 <code>BEGIN</code> 开始事务，读到 701 还在，保持事务打开。</li>
+<li>乙把 701 标成已撤回，提交，再关掉连接。</li>
+<li>甲还在原事务里，尝试给 701 标上已读。</li>
+</ol>
+<p>乙已经退出了，为什么甲还是写不进去？甲读到的那一版里，消息还没撤回。要是允许甲从旧版继续写，数据库就会出现两条不同的修改历史。SQLite 因此拒绝这次写入。当驱动能返回<a href="https://www.sqlite.org/isolation.html">扩展错误码</a>时，你会看到 <code>SQLITE_BUSY_SNAPSHOT</code>（517）。</p>
+<p>遇到这种情况，让甲回滚，开新事务再读一次。现在它能看见“已撤回”，再按产品规则决定是否记已读。把 <a href="https://www.sqlite.org/c3ref/busy_timeout.html">busy_timeout</a> 从一秒改成十秒也无济于事。等别人放开锁有时有用，旧快照等多久都不会自己更新。</p>
+<p>若一开始就知道读完马上要写，可以用 <a href="https://www.sqlite.org/lang_transaction.html#deferred_immediate_and_exclusive_transactions">BEGIN IMMEDIATE</a> 在事务开始时就申请写入资格。甲成功后，乙仍能读，想写却得等，或者收到 <code>SQLITE_BUSY</code> 后再试。所以要是甲还得去网上拉一页消息，最好先拿到消息，再开写事务。</p>
 <h2 id="面试里怎样看待单机几百万次查询">面试里怎样看待单机几百万次查询</h2>
 <p><a href="https://use.expensify.com/blog/scaling-sqlite-to-4m-qps-on-a-single-server">Expensify 的单机测试</a>展示了非常高的并行查询吞吐。测试预先把数据库放入内存缓存，查询在特定表中选取小范围做求和。这个结果有助于理解多线程读的潜力，不能直接解释一台手机上频繁同步、刷盘和更新索引的速度。</p>
 <p><a href="https://leetcode.com/discuss/post/6802671/tiktokbytedance-interview-android-swe-2-qnvdy/">一份移动端面试自述</a>提到离线消息存储与联系人同步，未经雇主核实。下面以 SQLite 为自选实现追问。</p>

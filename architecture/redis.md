@@ -44,11 +44,13 @@
 
 ## 内存够放多少份，和能接多少连接是两个问题
 
-抽样时按值类型和大小分组。若测得热点资料平均每键占 1,280 字节，八十万个活跃键就约占 977 MiB。[MEMORY USAGE 的定义](https://redis.io/docs/latest/commands/memory-usage/)把数据和管理开销都计入键级估值。还要另外看进程常驻、分配器碎片、连接缓冲、复制和持久化的开销。上线时比较整批数据载入前后的内存变化，看看抽样有没有漏掉很少见的大对象。
+假设热门演出有 80 万份。从大大小小的介绍里各抽一些，用 [MEMORY USAGE](https://redis.io/docs/latest/commands/memory-usage/) 量出每个键连同数据和管理信息平均占 1,280 字节。乘起来约 977 MiB。一台只有 1 GiB 内存的机器能放下吗？
 
-到期时间通常称为 TTL，决定一个键多久以后失效。**驱逐**则是内存紧张时，按策略提前腾出空间。S18 即使还剩 25 秒也可能被赶走。按[驱逐策略说明](https://redis.io/docs/latest/develop/reference/eviction/)，选择近似最近最少使用的策略会优先淘汰较久没有被访问的键。
+算到这里，留给其他开销的只剩约 47 MiB。进程本身、连接缓冲、分配器留下的空隙都要占空间。启用复制或追加日志后，部分缓冲甚至不计入 Redis 判断是否要驱逐数据的 `maxmemory`。我会把这批数据装进去，观察常驻内存涨了多少，再在正常写入和复制时看峰值。
 
-选择 `noeviction` 时，读现有资料可能仍成功，需要更多内存的回填却会报错。驱逐次数很低、同一场新演出每次都查库，就该查应用有没有忽略写入错误。
+还有个更容易误判的现象。S18 刚写进去 5 秒，设了 30 秒才过期，怎么已经查不到了？有效期（TTL）管的是这个键多久以后过期。内存不够时，Redis 还可能按[驱逐策略](https://redis.io/docs/latest/develop/reference/eviction/)提前腾出空间。例如选 `allkeys-lru`，它会从所有键中抽样，优先淘汰较久没用过的键。
+
+要是选了 `noeviction` 呢？现有介绍还能读，给新演出写缓存却可能收到内存不足的错误。若监控里几乎没有驱逐，某场新演出却每次都查数据库，先翻一下那条 `SET` 的返回值。
 
 [客户端连接文档](https://redis.io/docs/latest/develop/reference/clients/)给出常见默认上限 10,000，还会受到系统文件描述符限制。连接能同时存在，并不说明能同时运行相同数量的命令。[Redis 延迟诊断指南](https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/latency/)解释了常规命令执行以单线程为主。若客户端耗时很高而 [Slow Log](https://redis.io/docs/latest/commands/slowlog/)很干净，还得看先前命令造成的等待、客户端连接池和大响应传输，慢日志计的是命令执行时间。
 

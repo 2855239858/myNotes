@@ -6,8 +6,8 @@
 <meta name="description" content="§5.3.3 · Memory ordering / Store buffering">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script><script defer src="assets/ch56-e610d02a09bd7fbd.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script><script defer src="assets/ch56-750a27bee16b2d94.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -23,24 +23,31 @@
 <div class="wrap reading">
 <details class="chapter-rail" open>
 <summary>第五章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
-<nav aria-label="章节主线"><a href="chapter5.html">章节导读</a><a href="ch5-01.html"><span class="ordinal">01</span>从一个对象里找出发生冲突的位置</a><a href="ch5-04.html"><span class="ordinal">04</span>原子指针、复合值与对象寿命</a><a href="ch5-05.html"><span class="ordinal">05</span>看到 ready，能读价格了吗？</a><a href="ch5-09.html"><span class="ordinal">09</span>从一次发布到可复用的行情槽</a><span class="rail-label">正在查阅</span><a href="ch5-06.html" aria-current="page">六种内存序与两次都读到零的实验</a></nav>
+<nav aria-label="章节主线"><a href="chapter5.html">章节导读</a><a href="ch5-01.html"><span class="ordinal">01</span>两个线程各改一个字段，会互相干扰吗？</a><a href="ch5-04.html"><span class="ordinal">04</span>原子指针、复合值与对象寿命</a><a href="ch5-05.html"><span class="ordinal">05</span>看到 ready，能读价格了吗？</a><a href="ch5-09.html"><span class="ordinal">09</span>同一块内存，什么时候能写下一条行情？</a><span class="rail-label">正在查阅</span><a href="ch5-06.html" aria-current="page">六种内存序与两次都读到零的实验</a></nav>
 <nav aria-label="本章资料" class="rail-end"><a href="chapter5.html#catalog-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
 <a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
 <a href="labs.html#labs-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
-<a href="chapter5-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#为什么-acquirerelease-也可能得到-0-0">为什么 acquire/release 也可能得到 (0, 0)？</a><a href="#consume-和依赖">consume 和依赖</a><a href="#为什么全用-sc-也修不了订单总数-145">为什么全用 SC 也修不了订单总数 145？</a></nav></details>
+<a href="chapter5-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#为什么-acquirerelease-也可能得到-0-0">为什么 acquire/release 也可能得到 (0, 0)？</a><a href="#六种内存序怎么选">六种内存序怎么选？</a><a href="#consume-和依赖">consume 和依赖</a><a href="#为什么全用-sc-也修不了订单总数-145">为什么全用 SC 也修不了订单总数 145？</a></nav></details>
 <main id="main" class="reader" data-chapter="5" data-read="六种内存序与两次都读到零的实验">
 <header class="reader-head"><div class="kicker">第五章 / 拓展 · 专题 06 · <a href="chapter5.html#group-05">同步关系与内存序</a></div><h1>六种内存序与两次都读到零的实验</h1>
 <p class="subtitle">§5.3.3 · Memory ordering / Store buffering</p></header>
-<div class="prose"><p>既然一写一读能通过 release 和 acquire 交接，能否让两个线程各发一个信号，据此判断对方有没有开始工作？</p>
-<p>两个线程各自表示“我准备好了”，随后检查对方。初始 <code>x = y = 0</code>，两者均为原子整数，r1 和 r2 分别由一个线程写，主线程 join 后检查。</p>
+<div class="prose"><p>两个人都先说“我准备好了”，再看对方有没有准备好。结果两人都说“我看的时候，对方还没准备好”。如果两条消息都用原子变量传，这种结果可能出现吗？</p>
+<p>初始时 <code>x</code> 和 <code>y</code> 都是值为 0 的原子整数。A 只写 <code>x</code>，B 只写 <code>y</code>。两个线程各自记下对方的值，主线程等两次 <code>join</code> 都返回后才检查 <code>r1</code> 和 <code>r2</code>。下面的左右两列各由一个线程从上往下执行。</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co">// A                              // B</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>x<span class="op">.</span>store<span class="op">(</span><span class="dv">1</span><span class="op">,</span> store_order<span class="op">);</span>          y<span class="op">.</span>store<span class="op">(</span><span class="dv">1</span><span class="op">,</span> store_order<span class="op">);</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>r1 <span class="op">=</span> y<span class="op">.</span>load<span class="op">(</span>load_order<span class="op">);</span>          r2 <span class="op">=</span> x<span class="op">.</span>load<span class="op">(</span>load_order<span class="op">);</span></span></code></pre></div>
 <div class="lab4 lab56" id="buffer" data-experiment="buffer"><noscript>启用 JavaScript 进行推演，或继续阅读下文。</noscript></div>
 
 <h2 id="为什么-acquirerelease-也可能得到-0-0">为什么 acquire/release 也可能得到 (0, 0)？</h2>
-<p>若两次都读到初始值，就都没有从对方的 release 取值。没有跨线程同步边要求读取对方的新值。两份对象各自的修改顺序都可以满足。这个例子全用原子，不涉及普通数据竞争。</p>
-<p>全部使用 seq_cst 时，这四步必须能放入一个符合线程内顺序的 SC 总序。若 r1 为 0，A 的读要排在 B 的写前面。若 r2 为 0，B 的读也要排在 A 的写前面。合并得到 <strong>写 x → 读 y → 写 y → 读 x → 写 x</strong>，形成环，故不可能。混用更弱顺序时，不能把所有操作一律塞进这个总序。</p>
+<p>如果 <code>r1</code> 和 <code>r2</code> 都是 0，两个线程读到的都是初值。A 没读到 B 用 <code>release</code> 写的 1，B 也没读到 A 写的 1。两边都用了 <code>acquire</code>，却没有一次和对方的写入建立同步。对 <code>x</code> 和 <code>y</code> 分开检查，各自的修改顺序也没有矛盾。因此 <code>(0, 0)</code> 是允许的。这里共享的两个变量都是原子的，不存在数据竞争。</p>
+<p>把四次操作都改成 <code>std::memory_order_seq_cst</code> 会怎样？这个长名字里的 <code>seq_cst</code> 表示顺序一致（sequential consistency，简称 SC）。现在四次操作得排进<strong>同一个顺序</strong>，而且不能颠倒任何一个线程内部的先后。</p>
+<ol type="1">
+<li>A 先写 <code>x</code> 再读 <code>y</code>。要让 A 读到 0，这次读 <code>y</code> 必须排在 B 写 <code>y</code> 之前。</li>
+<li>B 先写 <code>y</code> 再读 <code>x</code>。要让 B 也读到 0，这次读 <code>x</code> 必须排在 A 写 <code>x</code> 之前。</li>
+</ol>
+<p>接起来试试，<strong>写 x → 读 y → 写 y → 读 x → 写 x</strong>。最后一步竟然要排在第一步之前，所以排不出来。四次都用 SC 时，两个 0 不可能同时出现。混用较弱的内存序时，不能再要求所有操作都排进这个顺序。</p>
+<h2 id="六种内存序怎么选">六种内存序怎么选？</h2>
+<p>下表按原书使用的 C++17 列出六种内存序。写代码时要加上 <code>std::memory_order_</code> 这段前缀，例如 <code>std::memory_order_acq_rel</code>。RMW 指 <code>fetch_add</code> 这样把读和写合成一步的操作。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
@@ -51,44 +58,45 @@
 </thead>
 <tbody>
 <tr class="odd">
-<td>relaxed</td>
+<td><code>relaxed</code></td>
 <td>读、写、RMW</td>
-<td>单对象原子性和一致性，适合独立统计</td>
+<td>保证这个对象的原子性和一致性。单独计数时往往够用</td>
 </tr>
 <tr class="even">
-<td>consume</td>
-<td>读或 RMW 的读侧</td>
-<td>历史上的依赖链语义，不宜用于新代码</td>
-</tr>
-<tr class="odd">
-<td>acquire</td>
+<td><code>consume</code></td>
 <td>读、RMW</td>
-<td>读自匹配发布后，可接上后续访问</td>
-</tr>
-<tr class="even">
-<td>release</td>
-<td>写、RMW</td>
-<td>将之前的访问交给匹配的获取者</td>
+<td>旧标准里只沿特定的数据依赖传递顺序，见下文</td>
 </tr>
 <tr class="odd">
-<td>acq_rel</td>
-<td>RMW</td>
-<td>同一次更新接收上游，也发布自己的工作</td>
+<td><code>acquire</code></td>
+<td>读、RMW</td>
+<td>如果读到了相应的发布，后面就可以读取发布前写好的数据</td>
 </tr>
 <tr class="even">
-<td>seq_cst</td>
+<td><code>release</code></td>
+<td>写、RMW</td>
+<td>用这次写入发布此前准备好的数据，供另一线程获取</td>
+</tr>
+<tr class="odd">
+<td><code>acq_rel</code></td>
+<td>RMW</td>
+<td>同一次读改写既获取别人的结果，也发布自己之前做好的工作</td>
+</tr>
+<tr class="even">
+<td><code>seq_cst</code></td>
 <td>读、写、RMW</td>
-<td>相应获取或释放语义，加 SC 操作的单一总序</td>
+<td>除了相应的获取或释放保证，所有 SC 操作还要有一个共同的先后顺序</td>
 </tr>
 </tbody>
 </table></div>
-<p>单独 store 不能传 acquire、consume、acq_rel。单独 load 不能传 release、acq_rel。普通 load/store 默认 seq_cst。表中不包括栅栏的参数规则。</p>
+<p>普通的原子 <code>load</code> 和 <code>store</code> 默认用 <code>seq_cst</code>。不要给单独的 <code>store</code> 传 <code>acquire</code>、<code>consume</code> 或 <code>acq_rel</code>，也不要给单独的 <code>load</code> 传 <code>release</code> 或 <code>acq_rel</code>。<a href="ch5-08.html">内存栅栏</a>另有规则。</p>
 <h2 id="consume-和依赖">consume 和依赖</h2>
-<p>在书中讨论的 C++17 语义里，读到指针再沿指针读字段，可能形成数据依赖。碰巧在同一分支读取无关统计量不能据此保证可见。<code>std::kill_dependency</code> 用于切断这种依赖传播。主流实现通常将 consume 加强到 acquire。<a href="https://eel.is/c++draft/depr.atomics.order">C++26 的兼容性条款</a>将 consume 列为弃用项，规定它与 acquire 同义，<code>kill_dependency</code> 直接返回传入的值。新代码直接用 acquire，证明更清楚。</p>
-<p><strong>迁移练习</strong>　两位写者各把一个标志设真，两位读者分别等到自己的标志后检查另一个。若全部 SC，两个检查不能同时为假，理由仍是总序成环。若各自只 acquire 到不同写者的 release，就缺少比较两次独立发布的统一顺序。</p>
+<p>假设从原子指针里读出 <code>p</code>，接着访问 <code>p-&gt;price</code>。得先知道 <code>p</code> 的值，才能算出价格存在哪里。原书讲的 C++17 <code>std::memory_order_consume</code> 就关心这种数据依赖。同一个 <code>if</code> 里顺便读取的另一个统计量，如果地址和值都不依赖 <code>p</code>，就不能靠这条规则推断它也已经更新。</p>
+<p>C++17 的 <code>std::kill_dependency</code> 用来切断这种依赖。主流实现通常把 <code>consume</code> 加强为 <code>acquire</code>。<a href="https://eel.is/c++draft/depr.atomics.order">C++26 草案的兼容性条款</a>已把 <code>consume</code> 列为弃用项，明确它和 <code>acquire</code> 同义，<code>kill_dependency</code> 直接返回传入的值。新代码直接用 <code>acquire</code>，也更容易解释。</p>
+<p><strong>换成四个线程试试。</strong> 两个线程各把一个标志设成真。另外两个线程，一个等到 <code>x</code> 为真再查 <code>y</code>，另一个等到 <code>y</code> 为真再查 <code>x</code>。全部用 SC 时，两人不可能都查到假。沿用上面的方法，把先后关系连起来就会绕回起点。如果只用 <code>release</code> 和 <code>acquire</code>，各人只和自己等到的那次发布同步，两次独立发布之间没有这种统一的顺序要求。</p>
 <h2 id="为什么全用-sc-也修不了订单总数-145">为什么全用 SC 也修不了订单总数 145？</h2>
-<p>双零案例要成立，必须把四步排成一个环。订单案例却可以排出合法的直线。监控线程先读有效量 45，订单线程依次把有效量改为 0、撤销量改为 45，监控线程再读到撤销量 45。和成交量 55 相加得到 145，这个交错完全符合 SC。</p>
-<p>实验显示标准允许的结果集合，不预测某台 CPU 的输出频率。无论使用哪种内存序，<code>if (stock.load() &gt; 0) --stock;</code> 仍由两个独立步骤组成。若两个线程都看见最后一个名额，仍可能一起扣减。</p>
+<p>要让两个线程都读到 0，刚才那四步怎么排都有矛盾。可订单例子里，很容易把每一步排出来。监控线程先读到仍有效 45 股，订单线程把仍有效改为 0、已撤销改为 45，监控线程再读到已撤销 45 股。加上已成交的 55 股，就是 145。这个顺序完全符合 SC。</p>
+<p>上面的实验列出的是标准允许的结果，不预测你手里的 CPU 跑多少次才会出现一次。最后再看一行代码，<code>if (stock.load() &gt; 0) --stock;</code>。哪怕全部用 SC，两个线程仍可能先后看到最后一件库存，然后各扣一次。想把检查和扣减合在一起，可以回看<a href="ch5-03.html">比较交换</a>。</p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="ch5-05.html">← 05</a><a href="chapter5.html#catalog-5">专题目录</a><a href="ch5-07.html">07 →</a></nav></div>
 <nav class="page-turns" aria-label="继续阅读"><a href="ch5-05.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>看到 ready，能读价格了吗？</a><a href="ch5-07.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>一次发布，多个线程如何接力领取？</a></nav></main></div>
 <footer class="site-foot"><div class="wrap">

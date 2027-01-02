@@ -75,7 +75,9 @@ SETTINGS use_query_condition_cache = 0, use_skip_indexes_on_data_read = 0
 
 只为这次诊断设置这些选项。去掉第一行的 `EXPLAIN` 和临时设置再执行，才得到有效点击次数和金额。用 [system.query_log](https://clickhouse.com/docs/operations/system-tables/query_log) 中的查询编号找回读取行数、字节、耗时和内存。只改一个条件，例如去掉账户限制，比较扫描范围为何变化。读取量、解压后的逻辑字节和物理盘上实际传输的字节可能不同，要用同一种口径校准带宽。
 
-给查询再加上按事件编号分组，输入行数可能相近，哈希聚合状态却从一个累加器变成大量不同的键。此时只升级磁盘不一定能解决峰值内存问题。[Cloudflare 的账单查询复盘](https://blog.cloudflare.com/clickhouse-query-plan-contention/)还给出另一种可能，查询在规划阶段就花了很多时间等待保护数据片列表的锁。并发升高时要查看线程在忙什么，CPU 利用率低也可能存在争用。
+把查询改成按事件编号分组，再看峰值内存。以前只求一个总数和一个总金额，现在每出现一个不同的编号，都得为它单独记一份结果。即使读的行数完全一样，分组用的哈希表也可能大得多。遇到这种情况，先数有多少组，再考虑加内存还是改查询。
+
+如果查询很慢，CPU 和磁盘却都很闲呢？[Cloudflare 的账单查询复盘](https://blog.cloudflare.com/clickhouse-query-plan-contention/)里，查询还没开始读数据，就已经等了很久。生成执行计划要访问一份数据片列表，线程卡在了保护这份列表的锁上。这时最有用的线索是慢查询在哪一步停住，以及当时谁拿着锁。
 
 ## 在画布中分别减少行和列
 

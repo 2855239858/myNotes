@@ -136,6 +136,9 @@ def navigate(p, base):
     p.keyboard.press('/')
     p.wait_for_selector('#results a')
     for term, expected in [('false sharing','11.html'), ('std::unique_lock','02.html'),
+                           ('CAS','ch5-03.html'), ('Cassandra','design-cassandra.html'),
+                           ('内存屏障','ch5-08.html'), ('竞争条件','01.html'),
+                           ('std::memory_order_seq_cst','ch5-06.html'), ('memory_order_consume','ch5-06.html'),
                            ('atomic<T*>','ch5-04.html'), ('章节自测','review.html'), ('漏通知的窗口','ch6-05.html#wake')]:
         p.fill('#search-box',term)
         assert p.locator('#results a').first.get_attribute('href')==expected, term
@@ -145,6 +148,11 @@ def navigate(p, base):
     p.wait_for_selector('#search-dialog[open]')
     p.keyboard.press('Escape')
     p.wait_for_selector('#search-dialog[open]', state='hidden')
+    if p.viewport_size['width'] <= 390:
+        p.goto(base+'02.html')
+        names = p.locator('table').first.locator('td:nth-child(2) code')
+        assert 'unique_lock' in names.all_text_contents()
+        assert names.evaluate_all("els => els.every(el => el.getClientRects().length === 1)")
     if p.viewport_size['width']>=1200:
         p.goto(base+'ch5-05.html')
         p.locator('.outline a').last.click()
@@ -191,6 +199,18 @@ def experiments(p, base):
         assert p.locator(f'[data-step="{i}"]').get_attribute('aria-pressed')=='true'
         p.click('#event-next')
     assert p.is_disabled('#event-back')
+    # A reader on a phone must be able to discover the last two columns.
+    p.click('.event-notes summary')
+    ledger = p.locator('.event-notes .scroll')
+    if p.viewport_size['width'] <= 390:
+        p.wait_for_selector('.event-notes .sd-table-tip')
+        assert '5 列' in ledger.get_attribute('aria-label')
+        assert ledger.get_attribute('role') == 'region'
+        ledger.press('ArrowRight')
+        p.wait_for_function("() => document.querySelector('.event-notes .scroll').scrollLeft > 0")
+    else:
+        assert not p.locator('.event-notes .sd-table-tip').count()
+        assert ledger.get_attribute('tabindex') is None
     for n, article, target, *_ in LABS:
         p.goto(base+topic(n,article)+'#'+target)
         p.wait_for_selector(f'#{target}')

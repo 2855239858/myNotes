@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>从一次发布到可复用的行情槽 · myNotes</title>
-<meta name="description" content="§5.4 · 章节总结与工程练习 / SPSC">
+<title>同一块内存，什么时候能写下一条行情？ · myNotes</title>
+<meta name="description" content="§5.4 小结后的工程练习 · 单生产者、单消费者（SPSC）">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -23,16 +23,16 @@
 <div class="wrap reading">
 <details class="chapter-rail" open>
 <summary>第五章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
-<nav aria-label="章节主线"><a href="chapter5.html">章节导读</a><a href="ch5-01.html"><span class="ordinal">01</span>从一个对象里找出发生冲突的位置</a><a href="ch5-04.html"><span class="ordinal">04</span>原子指针、复合值与对象寿命</a><a href="ch5-05.html"><span class="ordinal">05</span>看到 ready，能读价格了吗？</a><a href="ch5-09.html" aria-current="page"><span class="ordinal">09</span>从一次发布到可复用的行情槽</a></nav>
+<nav aria-label="章节主线"><a href="chapter5.html">章节导读</a><a href="ch5-01.html"><span class="ordinal">01</span>两个线程各改一个字段，会互相干扰吗？</a><a href="ch5-04.html"><span class="ordinal">04</span>原子指针、复合值与对象寿命</a><a href="ch5-05.html"><span class="ordinal">05</span>看到 ready，能读价格了吗？</a><a href="ch5-09.html" aria-current="page"><span class="ordinal">09</span>同一块内存，什么时候能写下一条行情？</a></nav>
 <nav aria-label="本章资料" class="rail-end"><a href="chapter5.html#catalog-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
 <a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
 <a href="labs.html#labs-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
-<a href="chapter5-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#需要证明两个方向">需要证明两个方向</a><a href="#把忙等换成阻塞">把忙等换成阻塞</a><a href="#改一个条件再选一次结构">改一个条件，再选一次结构</a></nav></details>
-<main id="main" class="reader" data-chapter="5" data-read="从一次发布到可复用的行情槽">
-<header class="reader-head"><div class="kicker">第五章 / 主线 4/4 · 专题 09 · <a href="chapter5.html#group-07">释放序列、栅栏与复用</a></div><h1>从一次发布到可复用的行情槽</h1>
-<p class="subtitle">§5.4 · 章节总结与工程练习 / SPSC</p></header>
-<div class="prose"><p>监控屏可以略过中间版本，但负责逐笔处理的线程需要看到每次变化。假设订单线程先交出 O-1042 的 <code>(55, 45, 0)</code>，随后交出确认后的 <code>(55, 0, 45)</code>。写者什么时候才可以复用第一份数据的存储？</p>
-<p>用更小的行情结构做实验。一个生产者连续写入报价，一个消费者逐笔计算，槽位只容纳一笔。SPSC 表示单生产者、单消费者。用一个原子布尔量表示槽位所有权。<strong>空时生产者可以写，满时消费者可以读。</strong></p>
+<a href="chapter5-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#写完要通知读完也要通知">写完要通知，读完也要通知</a><a href="#不想一直占着-cpu-检查怎么办">不想一直占着 CPU 检查怎么办？</a><a href="#改一个条件再选一次结构">改一个条件，再选一次结构</a></nav></details>
+<main id="main" class="reader" data-chapter="5" data-read="同一块内存，什么时候能写下一条行情？">
+<header class="reader-head"><div class="kicker">第五章 / 主线 4/4 · 专题 09 · <a href="chapter5.html#group-07">释放序列、栅栏与复用</a></div><h1>同一块内存，什么时候能写下一条行情？</h1>
+<p class="subtitle">§5.4 小结后的工程练习 · 单生产者、单消费者（SPSC）</p></header>
+<div class="prose"><p>监控屏每秒刷新一次，跳过几次变化也没关系。负责逐笔计算的程序却得先看见 <code>O-1042</code> 的 <code>(55, 45, 0)</code>，再看见撤单后的 <code>(55, 0, 45)</code>。假如两份数据要轮流放在同一块内存里，负责写的线程怎么知道可以覆盖第一份了？</p>
+<p>用小一点的行情数据试试。只有一个生产者写报价，一个消费者取报价，英文简称 SPSC。<code>slot</code> 只放得下一笔，<code>full</code> 告诉两人轮到谁。<strong>空了才写，满了才读。</strong> 先假设两人约好了传多少笔，谁也不会中途退出。</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">struct</span> Quote <span class="op">{</span> <span class="dt">int</span> seq<span class="op">;</span> <span class="dt">int</span> price<span class="op">;</span> <span class="op">};</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>Quote slot<span class="op">{};</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic<span class="op">&lt;</span><span class="dt">bool</span><span class="op">&gt;</span> full<span class="op">{</span><span class="kw">false</span><span class="op">};</span></span>
@@ -48,7 +48,7 @@
 <span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>    full<span class="op">.</span>store<span class="op">(</span><span class="kw">false</span><span class="op">,</span> <span class="bu">std::</span>memory_order_release<span class="op">);</span></span>
 <span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> copy<span class="op">;</span></span>
 <span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
-<h2 id="需要证明两个方向">需要证明两个方向</h2>
+<h2 id="写完要通知读完也要通知"><span id="需要证明两个方向">写完要通知，读完也要通知</span></h2>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
@@ -60,32 +60,34 @@
 </thead>
 <tbody>
 <tr class="odd">
-<td>写完交给读者</td>
-<td>第 k 次写 slot</td>
-<td>true → true</td>
+<td>写完，让对方读</td>
+<td>第 k 次写入 <code>slot</code></td>
+<td>写入 <code>true</code> → 读到 <code>true</code></td>
 <td>第 k 次复制</td>
 </tr>
 <tr class="even">
-<td>读完归还写者</td>
+<td>读完，让对方再写</td>
 <td>第 k 次复制</td>
-<td>false → false</td>
+<td>写入 <code>false</code> → 读到 <code>false</code></td>
 <td>第 k+1 次覆盖</td>
 </tr>
 </tbody>
 </table></div>
-<p>第一轮空槽来自线程启动前的初始化。之后，每方自己上一次写 full 都先于它下一次检查。依靠同一原子对象的一致性，检查不能退回该写之前的旧值。加上只有对方能写出期待的状态，每次成功交接都能定位到对应轮次。</p>
-<p>不要在 take 里清空 full 后把 <code>const Quote&amp;</code> 交给调用方。清空后的第一次覆盖就可能与调用方读引用冲突。这里在归还前先复制，且 Quote 只含两个整数。若复制的是指向可变缓冲区的裸指针，还要交代缓冲区的所有权。</p>
-<p><strong>验收时试两个暂停位置。</strong> 让读者在复制旧版前停住，写者不应能覆盖。再让读者复制完并归还槽位，在业务处理前停住，写者此时应能交付新版。这两次停顿把“原始存储能被复用”和“旧任务已处理完”区分开来。</p>
-<h2 id="把忙等换成阻塞">把忙等换成阻塞</h2>
-<p>C++20 可把生产者等待写成 <code>full.wait(true, std::memory_order_acquire)</code>，消费者用 <code>full.wait(false, std::memory_order_acquire)</code>。每次 store 改值后调用 <code>full.notify_one()</code>。wait 在值与旧值相同时等待，通知本身不保存事件。一般协议里 A→B→A 的短暂变化可能被漏掉，本例每次反向翻转必须由正在等待的一方完成。</p>
-<p>若消费者异常退出，生产者可能永久等待。只调用 notify 而不改被等待的值并不能可靠关闭它。实际系统可采用带关闭状态的队列，明确停止接收、排空和 join 顺序。</p>
+<p>第一轮最容易看。起初 <code>full</code> 是 <code>false</code>，所以生产者能放入第一笔。写好以后，它用 <code>release</code> 把 <code>full</code> 改为 <code>true</code>，消费者用 <code>acquire</code> 看到这个 <code>true</code>，才去复制。读完以后，两人换个方向做同样的事。消费者把 <code>full</code> 改回 <code>false</code>，生产者看到这次归还，才能写第二笔。</p>
+<p>这里反复出现相同的真假值，会不会把最初的 <code>false</code> 误当成“已经读完”？生产者自己刚刚写过 <code>true</code>，再读同一个原子变量时，不能倒退到那次写之前。它要再次看到 <code>false</code>，就得等消费者写回来。消费者等下一次 <code>true</code> 时也一样。这个推理依赖<a href="ch5-01.html">同一个原子对象的一致性</a>，也依赖双方各只有一个线程。</p>
+<p>现在看 <code>take</code> 返回的东西。为什么要复制，不能直接返回 <code>const Quote&amp;</code>？<code>full</code> 一清空，生产者就能覆盖 <code>slot</code>。如果调用者还在通过引用读它，两边就会发生数据竞争。这里复制出的是两个独立的整数。如果其中一个字段是指向外部缓冲区的裸指针，光复制地址仍然不够。</p>
+<p><strong>试着让消费者停两次。</strong> 第一次停在 <code>auto copy = slot;</code> 之前。生产者得等它把这一笔读完。第二次停在 <code>full.store(false, ...)</code> 之后，先别处理手里的副本。这时生产者已经可以写下一笔了。归还的是存放报价的位置，处理上一笔的工作完全可以稍后再做。</p>
+<h2 id="不想一直占着-cpu-检查怎么办"><span id="把忙等换成阻塞">不想一直占着 CPU 检查怎么办？</span></h2>
+<p>C++20 可以把两处循环分别换成 <code>full.wait(true, std::memory_order_acquire)</code> 和 <code>full.wait(false, std::memory_order_acquire)</code>。每次 <code>store</code> 改值后，再调用 <code>full.notify_one()</code>。<code>wait</code> 的参数是让它继续等的<strong>旧值</strong>，所以生产者在满时等，消费者在空时等。</p>
+<p>一般情况下，值从 A 变成 B 又变回 A，等待者可能没看见中间那次变化。这里为什么没关系？以等空位的生产者为例，消费者一旦改成 <code>false</code>，只有这个正在等的生产者才能把它再改回 <code>true</code>。</p>
+<p>但如果消费者提前退出，生产者可能永远等不到空位。只发 <code>notify_one</code>、不改被等待的值，不能让 <code>wait</code> 可靠返回。需要随时停机时，可以用<a href="ch4-02.html">带关闭状态的队列</a>，约定何时停止接收、谁取完余下的消息、最后谁来 <code>join</code>。</p>
 <h2 id="改一个条件再选一次结构">改一个条件，再选一次结构</h2>
 <ul>
-<li>新增第二个生产者时，二者都可能见到空。load 没有预留写入权，普通写会竞争。考虑<a href="ch6-03.html">第六章的阻塞队列</a>。</li>
-<li>只要最新报价时，逐笔交付会使慢读者拖住写者。可换<a href="ch5-04.html">不可变快照</a>，接受看不到中间版本。</li>
-<li>性能不足时测量吞吐、空转占用和 p99 延迟。原子状态在核心间迁移，relaxed 无法消除缓存行争用。</li>
+<li>再加一个生产者，两人都可能看到空位，然后一起写 <code>slot</code>。看见空位不会替自己留住它。可以改用<a href="ch6-03.html">第六章的阻塞队列</a>。</li>
+<li>只要最新报价，就不必为了让慢读者看到每一笔而拦住生产者。可以换成<a href="ch5-04.html">不可变快照</a>，接受跳过中间版本。</li>
+<li>跑得不够快，先测每秒传了几笔，空转花了多少 CPU，最慢那批报价要等多久。两个核心都反复写 <code>full</code>，改用 <code>relaxed</code> 消除不了缓存行争用，还会丢掉保护 <code>slot</code> 的同步。</li>
 </ul>
-<p><a href="ch5-slot.cpp" download>下载可运行的单槽实验</a>　程序约定双方次数相同，属于教学模型。运行后尝试解释为什么只有主线程在 join 之后汇总结果。</p>
+<p><a href="ch5-slot.cpp" download>下载可运行的单槽实验</a>。程序从 1 开始传 100,000 笔报价，第 <code>k</code> 笔的价格是 <code>3 × k</code>。消费者逐笔核对序号和价格，主线程等 <code>join</code> 返回后检查总和，应为 <code>15,000,150,000</code>。试着找一找，为什么累加用的 <code>total</code> 不必是原子变量？</p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="ch5-08.html">← 08</a><a href="chapter5.html#catalog-5">专题目录</a></nav></div>
 <nav class="page-turns" aria-label="继续阅读"><a href="ch5-05.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>看到 ready，能读价格了吗？</a><a href="chapter6.html"><small>下一章 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>用锁设计并发数据结构</a></nav></main></div>
 <footer class="site-foot"><div class="wrap">

@@ -6,8 +6,8 @@
 <meta name="description" content="Spark Structured Streaming 是 Spark 用来持续查询新增数据的工具。外卖团队可以沿用报表的分组逻辑，分批更新各城市的完成订单数。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -64,7 +64,9 @@
 <p>若提交后、Spark 保存恢复进度前退出，重试时先核对数据库里的登记。重建查询或换用新的进度目录时要区分作业历史，以免把新任务的第 83 批当成旧任务。</p>
 <p>假如查到第 83 批已发布，可以跳过再次发布。若上游有需要保留历史状态的运算，比如跨批次去重，仍要让这一整批数据被完整处理。<a href="https://docs.databricks.com/aws/en/structured-streaming/foreach#completely-consume-each-batch-dataframe">Databricks 的 <code>foreachBatch</code> 示例</a>展示了只读几行就结束如何让下一批失败。</p>
 <p>排查时看<a href="https://spark.apache.org/docs/4.0.1/streaming/apis-on-dataframes-and-datasets.html#monitoring-streaming-queries">流式查询进度</a>里的输入行数、处理速率、各阶段时间和状态统计。再对照外部写入的提交时间。仅看平均行速率，可能漏掉一个总在最后完成的分区。</p>
-<p>内存也要按执行进程计算，<a href="https://spark.apache.org/docs/4.0.1/configuration.html">Spark 4.0.1 配置</a>中常规 JVM 执行器默认堆为 1 GiB，在 YARN 或 Kubernetes 上，默认额外内存按堆的一成和 384 MiB 取较大值。非 JVM 作业与显式堆外配置要另外核对。</p>
+<p>如果第 83 批总有一个任务跑到一半就失败，先看看运行它的进程。Spark 把负责执行这些任务的进程叫作执行器。假设容器因为执行器内存超限而把它停了，你会从哪里查起？</p>
+<p>给 Java 堆配了 1 GiB，整个容器也只给 1 GiB，够吗？JVM 自己和本地库还要用内存。按 <a href="https://spark.apache.org/docs/4.0.1/configuration.html">Spark 4.0.1 的配置</a>，在 YARN 或 Kubernetes 上跑普通 JVM 作业时，默认堆大小是 1 GiB。额外内存默认取堆大小的 10% 和 384 MiB 中较大的那个。这里 10% 只有约 102 MiB，所以选 384 MiB，两项加起来就有 1,408 MiB。</p>
+<p>这是一个执行器的额度。在同一台机器上放四个，光这两项就要留 5.5 GiB。若另配了堆外内存或 PySpark 内存，也要算进去。Kubernetes 上非 JVM 作业默认用的比例也会不同。</p>
 <h2 id="画布能验证的两种下游压力">画布能验证的两种下游压力</h2>
 <p>连接业务事件、Spark Structured Streaming 和 PostgreSQL。每秒 200 条，等间隔平稳输入 5 秒。Spark 一个实例，平均 1.2 毫秒，输出比例改为 100%，窗口 100 毫秒。数据库只写入，单次写入 2 毫秒。两处耗时变异系数清零，其他参数保持默认。</p>
 <p>先逐条转发，五秒的 1,000 条事件对应 1,000 次数据库写入。只改成按窗口计数，每 100 毫秒约 20 条合为一次，末端写入 50 次。再把窗口改为 1,000 毫秒，只写 5 次，代价是等候窗口结束更久。成功请求中，95% 能完成的时间从约 95 毫秒涨到约 950 毫秒。</p>

@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>后台任务的结果归谁？ · myNotes</title>
+<title>用 future 取回后台任务的结果 · myNotes</title>
 <meta name="description" content="§4.2.1–4.2.2 · std::async、future 与 packaged_task">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -23,71 +23,104 @@
 <div class="wrap reading">
 <details class="chapter-rail" open>
 <summary>第四章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
-<nav aria-label="章节主线"><a href="chapter4.html">章节导读</a><a href="ch4-01.html"><span class="ordinal">01</span>条件变量到底在等什么？</a><a href="ch4-04.html"><span class="ordinal">04</span>一次性结果、异常与多个等待者</a><a href="ch4-05.html"><span class="ordinal">05</span>一次等待，只有一份时间预算</a><a href="ch4-09.html"><span class="ordinal">09</span>一笔请求，三条完成路径</a><span class="rail-label">正在查阅</span><a href="ch4-03.html" aria-current="page">后台任务的结果归谁？</a></nav>
+<nav aria-label="章节主线"><a href="chapter4.html">章节导读</a><a href="ch4-01.html"><span class="ordinal">01</span>条件变量把线程唤醒后，为什么还要再检查一次？</a><a href="ch4-04.html"><span class="ordinal">04</span>回报到了，怎样把结果交给等它的人？</a><a href="ch4-05.html"><span class="ordinal">05</span>只等 100 ms，为什么过了 175 ms 才超时？</a><a href="ch4-09.html"><span class="ordinal">09</span>撤单请求超时了，迟到的确认怎么处理？</a><span class="rail-label">正在查阅</span><a href="ch4-03.html" aria-current="page">用 future 取回后台任务的结果</a></nav>
 <nav aria-label="本章资料" class="rail-end"><a href="chapter4.html#catalog-4"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
 <a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
 <a href="labs.html#labs-4"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
-<a href="chapter4-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#先理解共享状态">先理解共享状态</a><a href="#421-async-启动策略改变了什么">§4.2.1 async 启动策略改变了什么？</a><a href="#422-packaged_task-把执行权交给调度器">§4.2.2 packaged_task 把执行权交给调度器</a></nav></details>
-<main id="main" class="reader" data-chapter="4" data-read="后台任务的结果归谁？">
-<header class="reader-head"><div class="kicker">第四章 / 拓展 · 专题 03 · <a href="chapter4.html#group-03">异步结果与截止时间</a></div><h1>后台任务的结果归谁？</h1>
+<a href="chapter4-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#先理解共享状态">先理解共享状态</a><a href="#421-async-启动策略改变了什么">§4.2.1 async 启动策略改变了什么？</a><a href="#422-用-packaged_task-指定谁来执行任务">§4.2.2 用 packaged_task 指定谁来执行任务</a></nav></details>
+<main id="main" class="reader" data-chapter="4" data-read="用 future 取回后台任务的结果">
+<header class="reader-head"><div class="kicker">第四章 / 拓展 · 专题 03 · <a href="chapter4.html#group-03">异步结果与截止时间</a></div><h1>用 future 取回后台任务的结果</h1>
 <p class="subtitle">§4.2.1–4.2.2 · std::async、future 与 packaged_task</p></header>
-<div class="prose"><p>网关已经拿到 <code>R1</code>。如果编码报文必须在指定会话线程执行，提交方能不能拿到编码失败的异常？这个问题分成两半。谁有权执行这段函数？谁拿它的结果？</p>
-<p>先用一个可以交给任意线程的报价计算理解 <code>async</code>，再用 <code>packaged_task</code> 把执行地点交还给我们自己的调度器。两者都能返回 <code>future</code>，让调用者在需要结果时取值或收到异常。</p>
+<div class="prose"><p>要检查一笔订单的价格，得先算出报价，再和限额比较。算报价花点时间，读限额也要时间，两件事互不依赖。能不能先让别的线程算报价，自己去读限额，等到比较时再拿报价？</p>
+<p>普通函数的返回值可以直接赋给变量。把函数交给另一个线程后，它可能还没开始算，你就已经拿回了控制权。<code>std::future&lt;T&gt;</code> 让你先拿到一个能等结果的对象。等你需要报价时，再通过它取回一个 <code>T</code>。如果计算失败，还能在取值的地方捕获异常。</p>
 <h2 id="先理解共享状态">先理解共享状态</h2>
+<p>算报价的人和用报价的人之间，有一块由标准库管理的存储，叫<strong>共享状态</strong>。它记着结果准备好了没有，也保存最后的值或异常。下面左边是几种产生结果的办法，右边是用来读结果的对象。</p>
 <pre class="text"><code>提供者                         共享状态                  消费者
 async / packaged_task  ──→   未就绪 → 值或异常   ──→   future&lt;T&gt;
 promise                                                shared_future&lt;T&gt;</code></pre>
-<p>句柄可以在多个作用域之间传递。共享状态负责保存结果，即使生产它的线程已经退出，结果仍可供消费。<code>valid()</code> 只问句柄是否关联共享状态。<code>wait()</code> 等待就绪但不取值，不把任务异常抛给调用者。<code>get()</code> 会等待、取值或重新抛出异常。观察到就绪的等待与结果发布建立同步关系，完成前的相关写入可见。仍在并发修改的其他对象需要自己的保护协议。</p>
-<h2 id="421-async-启动策略改变了什么">§4.2.1　async 启动策略改变了什么？</h2>
-<div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> price <span class="op">=</span> <span class="bu">std::</span>async<span class="op">(</span><span class="bu">std::</span>launch::async<span class="op">,</span> compute_price<span class="op">,</span> quote<span class="op">);</span></span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> limit <span class="op">=</span> read_limit<span class="op">();</span></span>
-<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> result <span class="op">=</span> price<span class="op">.</span>get<span class="op">();</span></span>
-<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>check<span class="op">(</span>limit<span class="op">,</span> result<span class="op">);</span></span></code></pre></div>
+<p><code>future</code> 是指向这份状态的句柄，可以移交给另一个函数。即使算报价的线程早已结束，只要还有一份有效的句柄，稍后照样能读到结果。拿到 <code>future</code> 后，有三个函数常常一起用到。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
-<th>策略</th>
-<th>在哪里执行</th>
-<th>工程影响</th>
+<th>这时想知道什么</th>
+<th>调用哪个函数</th>
+<th>它做了什么</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td>launch::async</td>
-<td>按新执行线程的语义启动</td>
-<td>若无法按要求启动可能抛 system_error，不能当成有界线程池</td>
+<td>我手上还有一份结果可以等吗？</td>
+<td><code>valid()</code></td>
+<td>看句柄是否连着共享状态，算完没算完都可能为真</td>
 </tr>
 <tr class="even">
-<td>launch::deferred</td>
-<td>首次非定时等待者所在的线程执行</td>
-<td>如果没有这样的等待，函数可能根本不执行</td>
+<td>先等到有结果，稍后再取</td>
+<td><code>wait()</code></td>
+<td>等到有值或异常可取就返回，保留结果，不重抛任务里的异常</td>
 </tr>
 <tr class="odd">
-<td>省略策略</td>
-<td>允许实现选择 async 或 deferred</td>
-<td>写成异步接口不保证实际并行</td>
+<td>报价是多少？</td>
+<td><code>get()</code></td>
+<td>必要时先等，再取值或重抛异常。普通 <code>future</code> 这时就用完了</td>
 </tr>
 </tbody>
 </table></div>
-<p>尚未启动的延迟任务上，<code>wait_for(0ms)</code> 返回 <code>deferred</code>。只轮询永远不会启动它。需要执行时显式 wait 或 get。若调用者持锁等待，而延迟任务也要获取这把锁，就可能把任务带进错误的上下文。</p>
+<p>任务在写入结果之前做好的改动，对成功等到这份结果的线程可见。比如任务先填好一份明细再报告完成，读者就能在等待成功后读这些明细。若另一个线程此时还在改同一份明细，就得另外同步那些读写。</p>
+<h2 id="421-async-启动策略改变了什么">§4.2.1　async 启动策略改变了什么？</h2>
+<p>下面的 C++17 片段省略头文件和业务函数。假设 <code>quote</code> 是一份可以独立复制的输入，读取限额也不依赖报价计算。</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> price <span class="op">=</span> <span class="bu">std::</span>async<span class="op">(</span><span class="bu">std::</span>launch::async<span class="op">,</span> compute_price<span class="op">,</span> quote<span class="op">);</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> limit <span class="op">=</span> read_limit<span class="op">();</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> result <span class="op">=</span> price<span class="op">.</span>get<span class="op">();</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>check<span class="op">(</span>limit<span class="op">,</span> result<span class="op">);</span></span></code></pre></div>
+<p>这段代码给了两项工作重叠的机会。主线程执行 <code>read_limit()</code> 时不需要等报价。到 <code>price.get()</code> 才要用报价，如果报价已经算完，就能直接取走。能省多少时间取决于任务大小和线程调度。若第一行后立刻接 <code>get()</code>，这段可以同时做事的时间就被浪费了。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>怎么调用 <code>std::async</code></th>
+<th>计算在哪儿进行</th>
+<th>写程序时要考虑什么</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>指定 <code>std::launch::async</code></td>
+<td>按新线程执行的语义启动</td>
+<td>无法启动线程时会抛 <code>std::system_error</code>，不能靠它限制并发线程数</td>
+</tr>
+<tr class="even">
+<td>指定 <code>std::launch::deferred</code></td>
+<td>先存下函数和参数，等有人调用 <code>wait()</code> 或 <code>get()</code> 时，由第一个这样等它的线程执行</td>
+<td>一直没人这样等，函数可以根本不执行</td>
+</tr>
+<tr class="odd">
+<td>省略策略</td>
+<td>允许实现从上述两种办法中选择</td>
+<td>不能据此认定读限额和算报价会同时进行</td>
+</tr>
+</tbody>
+</table></div>
+<p>第二种叫<strong>延迟执行</strong>。把示例第一行的 <code>std::launch::async</code> 改成 <code>std::launch::deferred</code>，再用 <code>price.wait_for(0ms)</code> 看一眼。它会返回 <code>deferred</code>，表示计算还在等人启动。哪怕再这样问一万次，也没有一次会启动计算。让当前线程做这份工作之前，先看看它是否拿着计算时也要用的锁。它要是拿着一把普通的 <code>std::mutex</code> 进入 <code>get()</code>，算报价时又在同一个线程上请求这把锁，就会触发未定义行为。</p>
 <h3 id="参数是如何跨越作用域的">参数是如何跨越作用域的？</h3>
-<p>C++17 中，函数与实参通常按衰减后的副本保存。传左值常发生复制，传 move-only 对象要显式移动。调用成员函数可写 <code>std::async(std::launch::async, &amp;Pricer::run, &amp;p, input)</code>。复制指针没有延长 p 的寿命。<code>std::ref(x)</code> 也只是显式借用，必须保证等待完成前 x 仍存活，并处理并发访问。捕获 this 同样需要审查。</p>
-<h3 id="两次异步调用为什么可能串行">两次异步调用，为什么可能串行？</h3>
+<p>在 C++17 里，<code>async</code> 会在调用者这边保存函数和参数。传一个普通左值，通常会得到一份去掉引用等修饰的副本。只允许移动的对象可以用 <code>std::move</code> 交出去。这也解释了为什么复制输入失败可能在调用 <code>async</code> 时就抛异常，任务函数自己抛的异常则要到 <code>get()</code> 时才看到。</p>
+<p>不过，复制指针只复制了地址。比如 <code>std::async(std::launch::async, &amp;Pricer::run, &amp;p, input)</code> 可以调用 <code>p</code> 的成员函数，却没有替你保住 <code>p</code>。如果把 <code>future</code> 返回给上层，局部对象 <code>p</code> 随当前函数退出而销毁，稍后任务就可能访问失效的对象。用 <code>std::ref(x)</code> 借用变量或捕获 <code>this</code> 时，同样要检查任务最后一次用它时对象还在不在、有没有其他线程同时改它。</p>
+<h3 id="两次异步调用为什么会排成先后"><span id="两次异步调用为什么可能串行">两次异步调用，为什么会排成先后？</span></h3>
 <div class="sourceCode" id="cb3"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co">// 反例，两个临时 future 各自在分号处销毁</span></span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>async<span class="op">(</span><span class="bu">std::</span>launch::async<span class="op">,</span> task_a<span class="op">);</span></span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>async<span class="op">(</span><span class="bu">std::</span>launch::async<span class="op">,</span> task_b<span class="op">);</span></span></code></pre></div>
-<p>在 async 策略下，最后一个释放尚未完成的异步共享状态的句柄可能等待关联线程完成。第一行就可能把第二行挡住。保留两个 future，先启动，再分别 get。普通 promise 或 packaged_task 返回的 future 没有这种隐式线程回收机制。</p>
-<p>更隐蔽的错误是持有任务所需的 mutex 时销毁最后一个 async 句柄。检查对象的逆序析构，以及异常提前返回时谁仍持锁。即使从未显式 wait，也可能形成等待环。</p>
-<h2 id="422-packaged_task-把执行权交给调度器">§4.2.2　packaged_task 把执行权交给调度器</h2>
+<p><strong>按这两行的写法，两个任务不会重叠。</strong> 假定两次都正常启动。第一行返回的临时 <code>future</code> 没有保存，表达式一结束就要销毁。这里明确选了 <code>launch::async</code>，也没有别的句柄保留这份状态。若 <code>task_a</code> 还没结束，当前线程得等它结束，才能走到第二行。若它已经结束，当然也赶不上和 <code>task_b</code> 同时运行了。</p>
+<p>把两个返回值都保存在变量里，先发起两次调用，再分别 <code>get()</code>，就给了它们同时执行的机会。还可以在取值处看到各自的异常。直接丢掉 <code>future</code>，任务抛出的异常可能根本没人看到。</p>
+<p>更难排查的是提前返回。设想作用域里先创建锁管理器，再创建这样的 <code>future</code>。离开作用域时按相反顺序销毁，<code>future</code> 在锁管理器之前析构，可能要等后台线程结束。后台线程偏偏要先拿这把锁才能结束，于是两边互等。排查时别只搜索 <code>wait</code> 和 <code>get</code>，也看看异常退出时哪些对象先析构。换成普通 <code>promise</code> 或 <code>packaged_task</code> 给出的 <code>future</code>，销毁句柄时就不会替你等工作线程结束。</p>
+<h2 id="422-用-packaged_task-指定谁来执行任务"><span id="422-packaged_task-把执行权交给调度器">§4.2.2　用 packaged_task 指定谁来执行任务</span></h2>
+<p>有些函数得在指定线程里运行，比如更新界面。我们仍想让提交任务的人能得到结果，却希望自己决定谁来调用函数。<code>std::packaged_task</code> 把函数和保存结果的地方放在一起，构造它时不会运行函数。</p>
+<p>先用一道平方计算看清楚各步。下面的 <code>int(int)</code> 是函数签名，表示给它一个整数，它返回一个整数。</p>
 <div class="sourceCode" id="cb4"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>packaged_task<span class="op">&lt;</span><span class="dt">int</span><span class="op">(</span><span class="dt">int</span><span class="op">)&gt;</span> task<span class="op">([](</span><span class="dt">int</span> n<span class="op">)</span> <span class="op">{</span> <span class="cf">return</span> n <span class="op">*</span> n<span class="op">;</span> <span class="op">});</span></span>
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> result <span class="op">=</span> task<span class="op">.</span>get_future<span class="op">();</span></span>
 <span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>thread worker<span class="op">(</span><span class="bu">std::</span>move<span class="op">(</span>task<span class="op">),</span> <span class="dv">7</span><span class="op">);</span></span>
 <span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>worker<span class="op">.</span>join<span class="op">();</span></span>
 <span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> square <span class="op">=</span> result<span class="op">.</span>get<span class="op">();</span></span>
 <span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a><span class="ot">assert</span><span class="op">(</span>square <span class="op">==</span> <span class="dv">49</span><span class="op">);</span></span></code></pre></div>
-<p>模板参数是函数签名。task 把一次调用的返回值或异常写进共享状态，谁调用 task、何时调用由你决定。上例的线程由调用者显式 join，不能用 get 替代线程生命周期管理。</p>
-<p><strong>如何把任务送到 GUI 线程？</strong> 多个后台线程把 <code>std::packaged_task&lt;void()&gt;</code> 移入队列，界面线程锁内取走，解锁后再执行。提交方保留 <code>future&lt;void&gt;</code>，用 get 观察执行是否成功。界面线程若同步等待自己队列中尚未执行的任务，就会自锁。交易系统里，必须由指定 session 线程执行的操作也有类似约束。</p>
-<p>下面是提交端的核心片段。假设已有一个同步收件箱 inbox，push 接收移动后的任务，关闭时抛异常，界面线程负责从中取任务并调用。模板中的 F 可以捕获请求参数。</p>
+<p>主线程先取出 <code>future</code>，再把任务移交给 <code>worker</code>。新线程调用 <code>task(7)</code>，把 49 放进共享状态。即使函数抛异常，异常也会存进去。这里 <code>join()</code> 等的是线程结束，<code>get()</code> 取的是计算结果。工作线程若还要做别的事，结果已经可读时它完全可能还没退出，不能用 <code>get()</code> 代替 <code>join()</code>。</p>
+<p>现在把新建线程换成一个已经在工作的界面线程。后台线程把任务放进界面线程的收件箱 <code>inbox</code>，界面线程拿锁取走任务，放开锁再执行。下面只写提交函数，假设收件箱能安全地接收移动过来的任务，关闭后再提交会抛异常。</p>
 <div class="sourceCode" id="cb5"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="kw">template</span><span class="op">&lt;</span><span class="kw">class</span> F<span class="op">&gt;</span></span>
 <span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>future<span class="op">&lt;</span><span class="dt">void</span><span class="op">&gt;</span> post_to_gui<span class="op">(</span>F<span class="op">&amp;&amp;</span> fn<span class="op">)</span> <span class="op">{</span></span>
 <span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>packaged_task<span class="op">&lt;</span><span class="dt">void</span><span class="op">()&gt;</span> task<span class="op">(</span><span class="bu">std::</span>forward<span class="op">&lt;</span>F<span class="op">&gt;(</span>fn<span class="op">));</span></span>
@@ -95,15 +128,16 @@ promise                                                shared_future&lt;T&gt;</c
 <span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>    inbox<span class="op">.</span>push<span class="op">(</span><span class="bu">std::</span>move<span class="op">(</span>task<span class="op">));</span></span>
 <span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> done<span class="op">;</span></span>
 <span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p><code>future&lt;void&gt;</code> 没有数值可取，<code>get()</code> 正常返回就表示函数顺利结束，失败则抛出函数保存的异常。如果是创建任务或入队时就出错，提交者会直接收到异常。界面线程自己不能把任务排进队列，又停下来等它执行，否则唯一能取出任务的人就停住了。</p>
+<p>这种队列有两个实现细节。</p>
 <ul>
-<li>packaged_task 可移动、不可复制。C++17 的 std::function 要求可复制目标，不能直接装入捕获了 move-only task 的 lambda。可以直接存同签名的 packaged_task。</li>
-<li>同一共享状态只允许一次 get_future 和一次执行。<code>reset()</code> 给同一个 callable 重新关联新状态，要重新取得 future，也不要丢下尚未完成的旧请求。</li>
-<li>若异常发生在任务函数内部，它会被存储。若错误发生在创建任务或入队阶段，则要在提交路径单独处理。</li>
+<li><code>packaged_task</code> 只能移动。C++17 的 <code>std::function</code> 要求它装的对象能复制，不能直接装下捕获了这种任务的不可复制 lambda。队列可以直接存签名相同的 <code>packaged_task&lt;void()&gt;</code>。</li>
+<li>对同一份共享状态，只能取一次 <code>future</code>，也只能调用一次任务。<code>reset()</code> 可以保留原来的函数，改用一份新状态。之后要重新取 <code>future</code>。若旧任务还没做就把旧状态丢开，等它的人会收到 <code>broken_promise</code>。</li>
 </ul>
-<p><strong>检查这个结果到底承诺了什么。</strong> 把 <code>post_to_gui</code> 中的收件人替换成会话线程，再提交一个只做编码和本地发送的任务。即使它的 <code>future&lt;void&gt;</code> 顺利完成，调用者也不能显示“已撤 45 股”。对端的业务确认发生在另一个事件里，下一篇为它单独登记一份结果。</p>
-<p>参考 · <a href="https://eel.is/c++draft/futures.async">async</a> · <a href="https://eel.is/c++draft/futures.task">packaged_task</a> · <a href="https://eel.is/c++draft/futures.state">future 共享状态</a></p>
+<p>最后把收件箱换成交易网关的发送队列。会话线程把撤单请求 <code>R1</code> 编码、交给本地网络接口，提交者的 <code>get()</code> 正常返回。此时能显示“已撤销 45 股”吗？发送函数没有等交易场所答复，当然还不知道撤掉了多少。下篇用另一份结果专门等远端的回报。</p>
+<p>参考 · <a href="https://eel.is/c++draft/futures.async">async</a> · <a href="https://eel.is/c++draft/futures.task">packaged_task</a> · <a href="https://eel.is/c++draft/futures.state">future 共享状态</a> · <a href="https://timsong-cpp.github.io/cppwp/n4659/futures.async">C++17 草案中的线程结束与最后一次释放</a></p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="ch4-02.html">← 02</a><a href="chapter4.html#catalog-4">专题目录</a><a href="ch4-04.html">04 →</a></nav></div>
-<nav class="page-turns" aria-label="继续阅读"><a href="ch4-02.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>从线程安全队列到可靠关闭</a><a href="ch4-04.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>一次性结果、异常与多个等待者</a></nav></main></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="ch4-02.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>队列满了，怎样让生产者和消费者都能退出？</a><a href="ch4-04.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>回报到了，怎样把结果交给等它的人？</a></nav></main></div>
 <footer class="site-foot"><div class="wrap">
 <a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
 <a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>

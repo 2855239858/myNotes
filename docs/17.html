@@ -6,8 +6,8 @@
 <meta name="description" content="架构设计 · Lock striping / Thread confinement">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -31,7 +31,8 @@
 <main id="main" class="reader" data-chapter="3" data-read="分片锁与线程封闭">
 <header class="reader-head"><div class="kicker">第三章 / 拓展 · 专题 17 · <a href="chapter3.html#group-15">可扩展性与架构</a></div><h1>分片锁与线程封闭</h1>
 <p class="subtitle">架构设计 · Lock striping / Thread confinement</p></header>
-<div class="prose"><p>八个线程分别写八个账户，却在同一把锁前排队。每次更新只涉及一个账户，能否让不同账户同时前进？先列出哪些更新必须保持顺序。对单一订单，一笔成交和一份撤销确认要进同一个处理序列。对一整个撮合簿，同一品种的多张订单也会互相影响。分区键要覆盖这条业务边界。</p>
+<div class="prose"><p>八个线程各改一个账户的余额，账户互不相干，却要在同一把锁前排队。要把锁拆开，得先弄清哪些操作必须排在一起。</p>
+<p>比如，写订单状态时，两条消息只要属于同一张订单，就得把成交和撤单确认的先后理清楚。到了撮合系统，不同订单也会互相影响，一张买单可能正好和另一张卖单成交。这时按订单号拆就太细了，可以让同一品种的订单留在一起。</p>
 <h2 id="方案一--锁和容器一起分片">方案一 · 锁和容器一起分片</h2>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">template</span><span class="op">&lt;</span><span class="kw">class</span> K<span class="op">,</span> <span class="kw">class</span> V<span class="op">,</span> <span class="bu">std::</span>size_t N <span class="op">=</span> <span class="dv">64</span><span class="op">&gt;</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> StripedMap <span class="op">{</span></span>
@@ -58,17 +59,21 @@
 <span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> it<span class="op">-&gt;</span>second<span class="op">;</span></span>
 <span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span></code></pre></div>
-<p>只分锁却让所有线程向同一个 unordered_map 插入，仍可能并发修改桶、元素计数和 rehash 状态。上例中每片有独立容器，返回副本，避免把内部引用带出锁。</p>
-<p>跨账户转账时先比较分片索引。同片取一次锁，异片用 scoped_lock 同时获取。逐片求和得到的总数可能来自不同时刻。若需要一致快照，要额外协调。热点键偏斜和相邻锁的伪共享也会限制收益。</p>
+<p>为什么每个 <code>Shard</code> 里都放了一张表？假如只有一张 <code>unordered_map</code>，线程 A 锁住第 3 把锁，线程 B 锁住第 8 把锁，两人可以同时插入。即使键不同，插入也可能修改同一个元素计数，扩容时还要重排整张表的桶。两把锁管不住这些共享数据。</p>
+<p>上面的实现把 64 张小表分开存放。<code>put</code> 和 <code>get</code> 用相同的办法找到小表，拿到它的锁才访问它。<code>get</code> 在解锁前复制结果，这样别的线程随后改表，也不会改掉调用者拿到的值。</p>
+<p>转账要同时改两个账户。先算两个分片编号，相同就只锁一次，不同就用 <code>std::scoped_lock</code> 一起锁住两片。还有个容易漏掉的读操作，假如你逐片统计余额，转出账户在转账前读，转入账户在转账后读，就会把同一笔钱算两次。要得到同一时刻的总额，还得让各片配合。</p>
+<p>分片能省下多少等待，取决于请求落在哪些键上。人人都改同一个账户，分再多片也帮不上忙。即使请求分得很均匀，也值得检查相邻的锁有没有<a href="11.html">挤在同一条缓存行上</a>。</p>
 <h2 id="方案二--让数据归一个线程管理">方案二 · 让数据归一个线程管理</h2>
-<p>在订单网关中，<code>R1</code> 是请求号，<code>O-1042</code> 是稳定订单号。若按请求号分区，重试、成交和撤销确认可能去了不同 worker。应先把外部消息关联回同一订单，再按稳定键投递。不同连接的到达顺序未必等于业务顺序，仍需检查执行标识、序号与缺口。</p>
-<p>若进入撮合簿这一层，订单改按品种路由到队列，每个订单簿只由对应消费者修改。生产者提交消息，消费者按队列顺序维护不变量。锁的压力转移到了消息传递，队列必须安全，还要决定积压时限流、拒绝还是等待。跨品种操作仍需协调。</p>
+<p>还有一种做法。让一个线程负责一组订单，其他线程把消息发给它。只要别的线程不直接读写这组订单，负责它的线程就可以像写单线程程序那样更新状态。</p>
+<p>这里用哪个编号分派消息？重试同一次撤单仍用 <code>R1</code>，另一次申请会用 <code>R2</code>，成交消息甚至可能不带撤单号。先查出它们都属于订单 <code>O-1042</code>，再按订单号分派，才能交给同一个线程。不同连接的消息仍可能乱序或重复，所以还要核对成交编号和序号，发现缺号时先查清漏了什么。</p>
+<p>如果按品种分派，就可以让一个线程独自维护一本撮合簿。代价也很具体。生产者和消费者之间的队列要能安全地并发使用，队列满了要决定谁等、谁被拒绝，跨品种的交易还得协调两个线程。</p>
+<p>下面是一个更小的例子。每个线程只统计自己处理过多少次请求。</p>
 <div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="at">thread_local</span> <span class="dt">unsigned</span> <span class="dt">long</span> <span class="dt">long</span> processed <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> on_request<span class="op">()</span> <span class="op">{</span> <span class="op">++</span>processed<span class="op">;</span> <span class="op">}</span></span></code></pre></div>
-<p>thread_local 让每个线程有独立实例，适合统计和临时缓冲。线程池会跨任务保留这些值，不能当成请求私有状态。线程退出前应安排汇总，不能随意把其地址交给别的线程。</p>
+<p><code>thread_local</code> 让每个线程各有一个 <code>processed</code>。同一个线程接到第二个请求时，计数接着往上加。在线程池里，这很适合统计工作量，用它来存单个请求的私有数据就容易串到下个请求里。要统计总数，可以让各线程在退出前交出自己的计数。</p>
 <h2 id="迁移练习">迁移练习</h2>
-<p>把 worker 数从 4 改成 8。假设某订单键的哈希值为 13，旧路由将它交给 <code>13 % 4 = 1</code> 号线程，新路由则交给 <code>13 % 8 = 5</code> 号线程。如果队列 1 里还留着一笔成交，新来的撤单确认已被 5 号处理，单写者约定就被打破了。</p>
-<p>可先对该分区暂停投递或暂存消息。让旧所有者处理到明确的交接位置，移交状态、去重信息和剩余消息，新所有者确认后再恢复投递。交接期间也要限制等待队列的增长。</p>
+<p>工作线程从 4 个增到 8 个，直接把取模的除数改掉行不行？假设某张订单的哈希值是 13，原来由 <code>13 % 4 = 1</code> 号线程负责，现在会分给 <code>13 % 8 = 5</code> 号。1 号的队列里还压着一笔成交，5 号却已经在处理同一张订单的撤单确认。</p>
+<p>一种交接办法是先暂存这个分区的新消息，约定由 1 号处理到哪条。处理完后，把订单状态、已处理的成交编号和剩余消息一起交给 5 号。等 5 号接手，再按顺序把暂存的消息送过去。交接太久时，也要给暂存队列设上限。</p>
 <p>延伸案例 · <a href="supplement.html#identity">线程 ID 能证明什么？</a> · <a href="supplement.html#route">按订单还是按品种分派？</a></p>
 <p>参考 · <a href="https://eel.is/c++draft/container.requirements.dataraces">容器的数据竞争规则</a></p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="16.html">← 16</a><a href="chapter3.html#catalog-3">专题目录</a><a href="18.html">18 →</a></nav></div>

@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>用返回值和消息组织并发 · myNotes</title>
+<title>哪些计算可以分头做，哪些更新得排好队？ · myNotes</title>
 <meta name="description" content="§4.4.1–4.4.2 · Functional programming / Message passing">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -23,18 +23,21 @@
 <div class="wrap reading">
 <details class="chapter-rail" open>
 <summary>第四章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
-<nav aria-label="章节主线"><a href="chapter4.html">章节导读</a><a href="ch4-01.html"><span class="ordinal">01</span>条件变量到底在等什么？</a><a href="ch4-04.html"><span class="ordinal">04</span>一次性结果、异常与多个等待者</a><a href="ch4-05.html"><span class="ordinal">05</span>一次等待，只有一份时间预算</a><a href="ch4-09.html"><span class="ordinal">09</span>一笔请求，三条完成路径</a><span class="rail-label">正在查阅</span><a href="ch4-06.html" aria-current="page">用返回值和消息组织并发</a></nav>
+<nav aria-label="章节主线"><a href="chapter4.html">章节导读</a><a href="ch4-01.html"><span class="ordinal">01</span>条件变量把线程唤醒后，为什么还要再检查一次？</a><a href="ch4-04.html"><span class="ordinal">04</span>回报到了，怎样把结果交给等它的人？</a><a href="ch4-05.html"><span class="ordinal">05</span>只等 100 ms，为什么过了 175 ms 才超时？</a><a href="ch4-09.html"><span class="ordinal">09</span>撤单请求超时了，迟到的确认怎么处理？</a><span class="rail-label">正在查阅</span><a href="ch4-06.html" aria-current="page">哪些计算可以分头做，哪些更新得排好队？</a></nav>
 <nav aria-label="本章资料" class="rail-end"><a href="chapter4.html#catalog-4"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
 <a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
 <a href="labs.html#labs-4"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
 <a href="chapter4-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#441-并行快速排序里什么可以提前开始">§4.4.1 并行快速排序里，什么可以提前开始？</a><a href="#442-atm-为什么适合消息传递">§4.4.2 ATM 为什么适合消息传递？</a></nav></details>
-<main id="main" class="reader" data-chapter="4" data-read="用返回值和消息组织并发">
-<header class="reader-head"><div class="kicker">第四章 / 拓展 · 专题 06 · <a href="chapter4.html#group-06">任务依赖与协作</a></div><h1>用返回值和消息组织并发</h1>
+<main id="main" class="reader" data-chapter="4" data-read="哪些计算可以分头做，哪些更新得排好队？">
+<header class="reader-head"><div class="kicker">第四章 / 拓展 · 专题 06 · <a href="chapter4.html#group-06">任务依赖与协作</a></div><h1>哪些计算可以分头做，哪些更新得排好队？</h1>
 <p class="subtitle">§4.4.1–4.4.2 · Functional programming / Message passing</p></header>
-<div class="prose"><p>拷贝上午的成交数据，计算每个品种的统计值，各个分片可以独立运行。把这套做法直接搬到一张仍在交易的订单上会怎样？一个任务从旧副本计算“还可撤 60 股”，另一个任务处理新的成交并提交剩余 45 股，最终谁的结果有效？</p>
-<p>先看原书里的快速排序，练习把输入拆成独立的值。再看 ATM 如何持续接收消息，最后决定 <code>O-1042</code> 哪些计算可以并行，哪些更新需要交给同一个所有者。</p>
+<div class="prose"><p>上午收盘后，要算各个品种的成交金额。把已经核对好的成交记录按品种分成几份，让几个线程各算各的，最后把结果加起来。这种工作很适合并行。</p>
+<p>现在把同样的思路用到一张还在交易的订单上。甲读到 <code>O-1042</code> 已经成交 40 股，按当时的数据算出“剩余 60 股可撤”。乙随后收到又成交 15 股的消息，把订单改成还剩 45 股。甲算得慢，最后才把 60 写回有效量那一栏。即使每次读写都拿了锁，已成交 55 股，加上还有效的 60 股，一共 115 股，已经超过原先的 100 股了。</p>
+<p>区别在哪里？上午那批记录在计算过程中不再变化，算完的结果可以直接合并。还在交易的订单却会不断收到新消息，一份旧数据算出的结果，等到真正要用时可能已经过时了。先用排序看看前一类工作怎么拆，再用取款机看后一类工作怎么安排。</p>
 <h2 id="441-并行快速排序里什么可以提前开始">§4.4.1　并行快速排序里，什么可以提前开始？</h2>
-<p>书中的快速排序把输入分成基准、较小部分和其余部分，递归排序后按顺序连接。分区结束后，两边只依赖各自的输入。以 5 为基准拆分 5、2、8、1、7，左右分别得到 [2,1] 与 [8,7]。先启动左侧，当前线程处理右侧，合并时才取左侧结果。</p>
+<p>把 5、2、8、1、7 排成从小到大。快速排序先选一个基准值，这里选 5。把小于 5 的数移到左边，得到 <code>[2, 1]</code>，其余的放右边，得到 <code>[8, 7]</code>，基准 5 单独留着。<strong>分完这一步，两边的排序就不必互相等待了。</strong></p>
+<p>先让另一个线程排左边，当前线程排右边。等要拼出完整结果时，再取回左边的结果。这种把输入交给函数、用返回值把计算接起来的写法，借用了函数式编程的思路，容易看出哪个步骤依赖哪份数据。</p>
+<p>下面是 C++17 片段。省略分区代码，假定 <code>lower</code>、<code>pivot</code>、<code>upper</code> 是已经拆开的三个 <code>std::list&lt;int&gt;</code>，分配器相等。书中两边会递归地继续分区。这里仅在最外层并行，两边直接用链表的 <code>sort()</code>，方便看清什么时候才需要等待。</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co">// 算法片段。两段 list 已拆开，pivot 单独保存</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> left <span class="op">=</span> <span class="bu">std::</span>async<span class="op">(</span><span class="bu">std::</span>launch::async<span class="op">,</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">[</span>part <span class="op">=</span> <span class="bu">std::</span>move<span class="op">(</span>lower<span class="op">)]()</span> <span class="at">mutable</span> <span class="op">{</span></span>
@@ -45,65 +48,66 @@
 <span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> result <span class="op">=</span> left<span class="op">.</span>get<span class="op">();</span></span>
 <span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>result<span class="op">.</span>splice<span class="op">(</span>result<span class="op">.</span>end<span class="op">(),</span> pivot<span class="op">);</span></span>
 <span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>result<span class="op">.</span>splice<span class="op">(</span>result<span class="op">.</span>end<span class="op">(),</span> upper<span class="op">);</span></span></code></pre></div>
-<p>为突出依赖关系，此处只并行一层。list 的 splice 可以在分配器兼容时转移节点。lambda 里的 part 是捕获成员，取走它与返回局部变量的 NRVO 场景不同。若左右两边实际仍引用同一个可变缓冲区，就要重新证明访问范围不冲突。</p>
-<p>书中还展示了用 packaged_task 把一次调用封装为 future 并交给线程执行的思路。若任务在独立线程上脱离调用者，必须另外保证捕获对象、退出流程和异常的寿命。生产实现优先让调度器明确拥有工作线程。</p>
-<p><strong>别让递归无界创建线程。</strong> 小分区用串行算法，给并行递归设置深度或任务令牌上限。默认 async 策略可能延迟执行，强制 async 又可能耗尽线程。若线程池全部 worker 都在等待自己提交的子任务，队列里即使有工作也没人执行。可以把一支留给当前线程、限制任务数，并采用能在等待中协助执行任务的调度器或就绪后续接。</p>
+<p>按这五个数走一遍。<code>lower</code> 的节点移入匿名函数的成员 <code>part</code>，左边排成 <code>[1, 2]</code>。同时主线程可以把 <code>upper</code> 排成 <code>[7, 8]</code>。等到 <code>left.get()</code> 拿到左边的链表，先接上 5，再接上右边，得到 <code>[1, 2, 5, 7, 8]</code>。这里的 <code>splice</code> 直接挪动链表节点，不用逐个复制整数。两张表用的分配器若不相等，不能这样拼。</p>
+<p>为什么返回 <code>part</code> 时特意写 <code>std::move</code>？它是匿名函数对象里捕获的成员。普通函数返回同类型局部变量时，编译器可能直接在返回位置构造对象，这叫具名返回值优化（NRVO）。这里的成员不满足那个条件，明确移动可以把排好的链表交出去。也别只看变量名就认定两边独立。若拆出来的是两个指向同一缓冲区的视图，要确认它们写入的范围不重叠，也不会一边读一边改同一位置。</p>
+<p><strong>拆开后能同时做，值得每次都新建线程吗？</strong> 每层递归都启动新线程，小数组的排序可能还没创建线程费时。可以让小分区直接串行排序，给并行递归设最大深度，或限制同时在跑的任务数。省略 <code>async</code> 的启动策略又允许推迟执行，直到 <code>get()</code> 才开始排左边，这就失去了重叠工作的机会。</p>
+<p>书中还用 <code>packaged_task</code> 把一次计算包装成任务，让调用者持有取结果的 <code>future</code>。自己安排线程的好处是可以控制同时做多少件事，代价是要管好线程何时结束。尤其在线程脱离调用者独立运行时，任务引用的数据要活得足够久，抛出的异常也要有人读取。通常让一个调度器负责创建、复用和回收工作线程更容易检查。</p>
+<p>固定大小的线程池也有陷阱。池里只有两个线程，甲乙各自排到一半，都提交了子任务，又都停下来等子任务的结果。子任务就在队列里，却没线程能取。除了限制任务数、让当前线程自己做一支，还要保证等待时有人能执行余下的工作。可以让等待者帮忙取任务，也可以等两边都做完，再安排拼接这一步。</p>
 <h2 id="442-atm-为什么适合消息传递">§4.4.2　ATM 为什么适合消息传递？</h2>
-<p>将系统拆成终端控制器、银行服务和界面／出钞设备。每个角色消费自己的收件箱，其他角色用消息请求状态变化。这里用简化的事件名说明状态机。</p>
+<p>取款机（ATM）刚显示出“请输入密码”时，用户按 5 表示密码里的一位数字。等屏幕切换到输入金额，同一个 5 就有了不同的含义。处理这次按键，得知道之前走到了哪一步。<strong>记住当前状态，结合刚收到的消息，决定下一步做什么</strong>，这样的程序叫状态机。</p>
+<p>假设控制器、银行服务和出钞设备各有自己的收件箱。控制器发出请求后，记下自己正在等什么，再去取下一条消息。银行服务处理完，把答复作为新消息送回来。下面省略交易协议的细节，只跟踪一次取款。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
-<th>当前状态</th>
-<th>收到的消息</th>
-<th>执行动作及下一状态</th>
+<th>控制器原先在做什么</th>
+<th>现在收到什么</th>
+<th>接下来做什么</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
 <td>等待插卡</td>
 <td>插入卡片</td>
-<td>建立会话，提示输入 PIN</td>
+<td>建立本次会话，提示输入密码（PIN）</td>
 </tr>
 <tr class="even">
-<td>收集输入</td>
-<td>数字输入完成</td>
-<td>向银行发送校验请求，进入等待校验</td>
+<td>收集密码</td>
+<td>用户完成输入</td>
+<td>请银行校验，改为等待校验结果</td>
 </tr>
 <tr class="odd">
 <td>等待校验</td>
-<td>校验通过 / 失败</td>
-<td>展示选项，或提示失败并退卡</td>
+<td>校验通过或失败</td>
+<td>通过就展示选项，失败则提示并退卡</td>
 </tr>
 <tr class="even">
-<td>等待选择</td>
-<td>取款请求</td>
-<td>发送授权申请，保留请求编号</td>
+<td>等待用户选择</td>
+<td>用户要求取款</td>
+<td>向银行申请授权，记下请求编号</td>
 </tr>
 <tr class="odd">
 <td>等待授权</td>
-<td>批准 / 拒绝</td>
-<td>请求出钞，或提示余额不足</td>
+<td>批准或拒绝</td>
+<td>批准后请设备出钞，拒绝则告知用户原因</td>
 </tr>
 <tr class="even">
 <td>等待设备</td>
-<td>完成 / 故障</td>
-<td>记录结果，必要时发起补偿或人工核对</td>
+<td>出钞完成或故障</td>
+<td>记录实际结果，必要时请银行撤销预留或人工核对</td>
 </tr>
 </tbody>
 </table></div>
 <h3 id="谁负责顺序谁负责失败">谁负责顺序，谁负责失败？</h3>
-<p>一次取款请求未返回时，控制器仍可以处理取消。若旧请求的批准消息在新会话期间到达，必须通过会话与请求标识关联。简单地丢弃迟到消息可能让资金预留一直存在，不能只处理界面上的取消。</p>
-<p>消息分发器可以根据“当前状态 + 消息类型”选择处理函数。实际使用时还要决定意外消息是暂存、拒绝还是转交，不要让等待某种消息的循环悄悄吞掉别的业务事件。退出时显式关闭收件箱，处理在途回复，最后回收线程。</p>
+<p>设甲发出取款申请后按了取消，控制器退了卡。乙插卡，恰好也走到等待授权这一步。这时甲的批准消息才到。若控制器只检查“当前在等授权，而且收到一条批准”，就会给乙出钞。还得对照<strong>哪次插卡、哪笔取款</strong>，也就是会话号和请求号。</p>
+<p>查出属于甲，仍不能随手丢掉。有的流程在批准时已经预留资金。甲没拿到现金，预留却还在，需要按原请求查询或解除预留。界面退卡并不能替银行做这件事。</p>
+<p>写消息分发代码时，可以先按当前状态和消息类型找到处理函数，再核对请求身份。对意料之外的消息，想好哪些暂存、哪些明确拒绝、哪些交给别处处理。只循环查找自己想要的下一条消息，路上把其他消息都丢掉，很容易漏掉上面那笔授权。关停时也要先安排好在途答复怎么接收，再关收件箱、回收线程。</p>
 <h3 id="工程延伸--从-atm-到交易系统">工程延伸 · 从 ATM 到交易系统</h3>
-<p>把 PIN 校验替换为风控校验，把设备回报替换成订单执行回报。若 <code>R1</code> 超时的事件率先到达，订单处理线程应结束本地等待，保留撤单关联，然后继续处理接下来的成交或撤销确认。I/O 线程解析消息并取得消息内容的所有权，按稳定业务键投递给所属 worker。不要把指向接收缓冲区的 string_view 直接跨线程排队。传消息仍需要安全队列、生命周期、背压与顺序协议。</p>
-<ul>
-<li>每个分片的成交金额可以独立归约。为它们指定同一统计截止点，先按执行 ID 去重，再用值传递并行计算。</li>
-<li><code>O-1042</code> 的数量和待撤状态必须一起维护。让一个订单状态机按协议处理消息，读取旧快照的计算任务无权直接覆盖它。</li>
-<li>需要等待某条回复时，可以将 future 用于边界上的一次响应，但不能阻塞负责推进状态机的唯一消费者。</li>
-</ul>
+<p>回到开头的 60 股和 45 股。最简单的修复是指定一个线程修改 <code>O-1042</code>。网络线程读到消息，复制内容或移交整块数据，再按订单号把同一订单的事件送到同一个处理线程。不要只把 <code>string_view</code> 放进队列。它只记地址和长度，等处理线程取出时，原来的接收缓冲区可能已经被下一条报文覆盖。</p>
+<p>订单线程先记下撤单请求 <code>R1</code>，随后处理又成交 15 股的消息。第 100 ms，等待答复的调用者超时离开，订单仍保留 <code>R1</code>。第 101 ms 有效确认到达，订单线程按当前记录撤掉余下的 45 股。即使另一项计算还拿着原先的 60 股，也不能直接把它写回订单。一定要在锁外预先计算时，可以带上当时的版本号，提交前重新核对，版本已变就重新计算。</p>
+<p>换成成交统计，先约定同一截止点，按成交编号剔除重复记录，再把数据分给各个线程计算、合并。两种方法可以在同一程序里配合使用。连续消息还需要安全的队列、队满时的处理办法和业务顺序检查。等待单次答复可以用 <code>future</code>，只要别让唯一能处理答复的线程停下来等它自己。</p>
 <p><a href="supplement.html#cancel">回看第三章订单状态机</a> · <a href="ch4-09.html">并发回报的完整场景</a></p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="ch4-05.html">← 05</a><a href="chapter4.html#catalog-4">专题目录</a><a href="ch4-07.html">07 →</a></nav></div>
-<nav class="page-turns" aria-label="继续阅读"><a href="ch4-05.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>一次等待，只有一份时间预算</a><a href="ch4-07.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>任务完成后，下一步由谁执行？</a></nav></main></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="ch4-05.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>只等 100 ms，为什么过了 175 ms 才超时？</a><a href="ch4-07.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>等所有任务完成，还是先用最早返回的结果？</a></nav></main></div>
 <footer class="site-foot"><div class="wrap">
 <a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
 <a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>

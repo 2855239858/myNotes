@@ -6,8 +6,8 @@
 <meta name="description" content="Flink 是一套边收数据边计算的系统。广告平台用它按时段累计点击，不必每刷新一次看板就重新读取一整天的明细。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -55,9 +55,10 @@
 <p>等水位线推进到 10 时 06 分，原窗口已清理。可以预先配置一条单独的输出，把这些过晚事件留给补算程序。结算是否更正、按哪一天补发差额，留给业务规则决定。</p>
 <p>但乙可能只负责一个没有流量的地区。它没有新记录，水位线也难以前进。<a href="https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/datastream/event-time/generating_watermarks/">空闲输入处理指南</a>介绍了把长时间无数据的输入标为空闲，让活跃输入继续推进的办法。代价是乙恢复时，带来的旧记录可能已经越过部分窗口的处理期限。应同时监控各输入最后收到记录的时间，避免把故障误诊为正常清闲。</p>
 <h2 id="一小时的状态有多大">一小时的状态有多大</h2>
-<p>一份计数器很小，乘上同时活跃的键和窗口就未必了。现在广告主要看每个用户最近一小时的点击排行。假设有二十万个活跃用户，每人每分钟都有活动，为每人保留六十份分钟计数，单份八字节。二十万 × 60 × 8 约为 91.6 MiB，还没算键、时间边界和去重记录。若每秒五万次点击，每条暂存两百字节，留满一小时约需 33.5 GiB。</p>
+<p>每个用户最近一小时点了几次广告？最直接的算法是把这一小时的点击都留下来。假设每秒五万次点击，每条占 200 字节，要存 <code>50,000 × 3,600 × 200</code> 字节，约 33.5 GiB。</p>
+<p>如果广告主只要求每到整分钟更新一次排行，可以给每个用户留 60 个计数器，一分钟用一个。假设二十万人每分钟都有点击，一个计数器占八字节，合起来就是 <code>200,000 × 60 × 8</code> 字节，约 91.6 MiB。两个数字都只算了要保留的内容，实际还要为键、时间和去重记录留空间。</p>
 <p>这个优化也有条件。求点击次数，可以减去刚过期的一分钟并加上新一分钟。求独立访客数，直接把每分钟不同访客相加会重复计算跨分钟出现的人。需要准确结果时，要为仍在窗口内的访客维护足够的信息，判断移走一段记录后这个人是否还出现过。</p>
-<p>扩容前还要看状态分布。一位特别活跃的用户可能把一个分区压得很忙。增加任务槽能提供调度位置，但 <a href="https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/flink-architecture/">Flink 的任务槽说明</a>指出，任务槽划分托管内存，并不提供独立 CPU 隔离。先看热点子任务，再判断能否先按更细维度局部汇总，最后合并相同用户。</p>
+<p>再看这些计数器分布在哪里。一个特别活跃的用户，可能让某个子任务忙不过来。Flink 里负责运行任务的进程叫 TaskManager。如果一个 TaskManager 有三个<a href="https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/flink-architecture/">任务槽</a>，每个槽就分到这个进程三分之一的托管内存，CPU 却仍然共享。同一台机器上还可以有别的 TaskManager。排查时不妨先找到最忙的子任务，再看能否把同一用户的点击分开计数，最后合并。</p>
 <h2 id="重启之后哪个数字已经算过">重启之后，哪个数字已经算过</h2>
 <p>Flink 可以周期性地给计算留一个<strong>检查点</strong>，记录当时各路输入读到哪里、计数器是多少。假设最近成功的检查点里 A7 计数为 1,190。又处理十条后，程序已经把增加十次的指令写到外部表，下一个检查点却没完成就停机了。</p>
 <p>从检查点恢复要重读这十条，作业内部从 1,190 回到 1,200，外部表却已加过一次。如果再发一条增加十次的指令，报表就变成 1,210。<a href="https://nightlies.apache.org/flink/flink-docs-stable/docs/learn-flink/fault_tolerance/">Flink 的容错说明</a>要求输入可重放，输出能协调事务提交，或重复执行也具有相同效果。可以按广告位、窗口起止和稳定的修订版本写入整份总数，让相同版本重写无害，旧版本也不能覆盖新版本。</p>

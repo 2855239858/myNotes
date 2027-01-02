@@ -6,8 +6,8 @@
 <meta name="description" content="ClickHouse 是面向分析的列式数据库。它把同一列的数据组织在一起，让统计任务能跳过许多无关字段，再批量计算总数、金额和分组结果。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -73,7 +73,8 @@
 <p>带 <code>EXPLAIN</code> 时先读执行计划里还剩多少数据片和粒度。按 <a href="https://clickhouse.com/docs/reference/statements/explain">ClickHouse 的 EXPLAIN 文档</a>，从 25.9 起，检查索引统计时要在查询最后的分号前加上下面这行。</p>
 <div class="sourceCode" id="cb3"><pre class="sourceCode sql"><code class="sourceCode sql"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>SETTINGS use_query_condition_cache <span class="op">=</span> <span class="dv">0</span>, use_skip_indexes_on_data_read <span class="op">=</span> <span class="dv">0</span></span></code></pre></div>
 <p>只为这次诊断设置这些选项。去掉第一行的 <code>EXPLAIN</code> 和临时设置再执行，才得到有效点击次数和金额。用 <a href="https://clickhouse.com/docs/operations/system-tables/query_log">system.query_log</a> 中的查询编号找回读取行数、字节、耗时和内存。只改一个条件，例如去掉账户限制，比较扫描范围为何变化。读取量、解压后的逻辑字节和物理盘上实际传输的字节可能不同，要用同一种口径校准带宽。</p>
-<p>给查询再加上按事件编号分组，输入行数可能相近，哈希聚合状态却从一个累加器变成大量不同的键。此时只升级磁盘不一定能解决峰值内存问题。<a href="https://blog.cloudflare.com/clickhouse-query-plan-contention/">Cloudflare 的账单查询复盘</a>还给出另一种可能，查询在规划阶段就花了很多时间等待保护数据片列表的锁。并发升高时要查看线程在忙什么，CPU 利用率低也可能存在争用。</p>
+<p>把查询改成按事件编号分组，再看峰值内存。以前只求一个总数和一个总金额，现在每出现一个不同的编号，都得为它单独记一份结果。即使读的行数完全一样，分组用的哈希表也可能大得多。遇到这种情况，先数有多少组，再考虑加内存还是改查询。</p>
+<p>如果查询很慢，CPU 和磁盘却都很闲呢？<a href="https://blog.cloudflare.com/clickhouse-query-plan-contention/">Cloudflare 的账单查询复盘</a>里，查询还没开始读数据，就已经等了很久。生成执行计划要访问一份数据片列表，线程卡在了保护这份列表的锁上。这时最有用的线索是慢查询在哪一步停住，以及当时谁拿着锁。</p>
 <h2 id="在画布中分别减少行和列">在画布中分别减少行和列</h2>
 <p>空白画布放 HTTP 请求和 ClickHouse，直接相连。每秒十次、每次 2 KiB、等间隔平稳运行十秒，停发后再等五秒，种子 42。连线保留 0.4 毫秒和 1,000 Mbps。给 ClickHouse 建一台普通四核服务器，内存 8,192 MiB，磁盘带宽 125 MiB/s。节点保持单实例带宽 1,024 MiB/s，基础耗时 2 毫秒。</p>
 <p>先把行数乘以需要读取的每行字节数，再除以 1,048,576，就能从字节换算成 MiB。表里的 P95 只统计已成功的查询。第一行的 28 毫秒表示约 95% 的成功查询不超过这个时间。</p>

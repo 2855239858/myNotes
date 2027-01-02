@@ -6,8 +6,8 @@
 <meta name="description" content="操作系统 · Spinlock / TAS / TTAS">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -31,9 +31,11 @@
 <main id="main" class="reader" data-chapter="3" data-read="自旋锁的成本">
 <header class="reader-head"><div class="kicker">第三章 / 拓展 · 专题 13 · <a href="chapter3.html#group-10">缓存、竞争与调度</a></div><h1>自旋锁的成本</h1>
 <p class="subtitle">操作系统 · Spinlock / TAS / TTAS</p></header>
-<div class="prose"><p>若持锁者再执行几十条指令就会解锁，睡眠再唤醒可能更慢。若持锁者刚被抢占，等待线程却可能空转整个时间片。选择自旋前，先判断持锁者能否继续运行。</p>
+<div class="prose"><p>线程 B 发现锁还在 A 手里。它可以先睡下去，等有人通知再来拿。也可以占着 CPU，反复看看 A 松手了没有。后一种等法叫<strong>自旋</strong>。</p>
+<p>如果 A 再执行几十条指令就能解锁，B 也许转几圈就拿到了，省去了睡眠和唤醒的时间。可如果 A 刚好被调度器换下了 CPU，B 再着急也没用。看自旋划不划算，先看持锁的人此刻能不能继续跑。</p>
 <h2 id="tas-与-ttas">TAS 与 TTAS</h2>
-<p>TAS 在循环里反复 test_and_set。它返回旧值，同时把标记设为 true。读到 false 的线程获得锁，失败者也执行了原子读改写。TTAS 失败后先只读轮询，看到机会才再次争抢。</p>
+<p>最简单的自旋锁只有一个布尔标记 <code>busy</code>。<code>test_and_set</code> 把它设为 <code>true</code>，同时返回修改前的值。返回 <code>false</code>，说明刚才没人持锁，这次轮到我。返回 <code>true</code>，说明别人还没放手。</p>
+<p>每次尝试都执行一次 <code>test_and_set</code>，就是 TAS（test-and-set）。即使锁还在别人手里，失败的线程也在反复执行会写入的原子操作。TTAS（test-and-test-and-set）加了一层只读的检查。锁忙时先读，看到标记变为 <code>false</code> 才再去抢。</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co">// C++20</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> SpinLock <span class="op">{</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>atomic_flag busy <span class="op">=</span> ATOMIC_FLAG_INIT<span class="op">;</span></span>
@@ -49,10 +51,11 @@
 <span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>        busy<span class="op">.</span>clear<span class="op">(</span><span class="bu">std::</span>memory_order_release<span class="op">);</span></span>
 <span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span></code></pre></div>
-<p>成功的 acquire 负责接收前一持锁者 release 发布的数据。内层 relaxed 读取只决定何时重试，不允许据此访问临界区。类满足 BasicLockable，可配合 lock_guard。删掉内层循环即为简单 TAS。</p>
+<p>从里往外读这两层循环。内层的 <code>test(relaxed)</code> 只负责等一个值得重试的时机。好几个线程都可能看到 <code>false</code>，这时谁也不能先去碰受保护的数据。只有外层的 <code>test_and_set(acquire)</code> 返回 <code>false</code>，这个线程才真正拿到了锁，并能看到上一位持锁者在 <code>clear(release)</code> 之前的写入。</p>
+<p>这个类提供了 <code>BasicLockable</code> 要求的操作，可以交给 <code>std::lock_guard</code>。去掉内层只读循环，就得到了简单的 TAS。</p>
 <h2 id="为什么-ttas-仍可能很慢">为什么 TTAS 仍可能很慢？</h2>
-<p>释放时多个核心可能同时看到空闲并发起 RMW。两种实现都不保证公平。<code>pause</code> 只是硬件提示，线程仍可运行，不会像阻塞等待一样退出可运行队列。</p>
-<p>试着在单核上排一次调度。持锁者 A 还剩 100 ns 的计算便可解锁，此时被抢占，轮到 B 连续运行 1 ms。即使 B 每次试锁只用几纳秒，这 1 ms 里也不可能成功。若 B 阻塞，调度器才有机会更早地让 A 继续。这里的时间用于推演，实际开销需要测量。</p>
+<p>解锁的那一刻，几个核心可能一起读到空闲，再一起冲去改 <code>busy</code>，最后只有一个成功。TAS 和 TTAS 都没有规定谁先等谁先拿。循环里加上处理器的 <code>pause</code> 提示也没有把线程挂起，它仍然在用 CPU。</p>
+<p>做个单核上的思想实验。A 只要再运行 100 ns 就能解锁，偏偏这时被换下，轮到 B 连续运行 1 ms。B 在这 1 ms 里尝试一万次，结果会不会比试一次好？不会。A 连那 100 ns 的运行时间都没得到。B 如果阻塞，调度器才有机会提前换回 A。这里的时间只为推演方便，具体开销要实测。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
@@ -75,7 +78,7 @@
 </tr>
 </tbody>
 </table></div>
-<p><strong>在订单服务里做取舍。</strong> 若锁内会调用未知回调、分配内存或等待 I/O，就很难限制实际持锁时间。先缩短临界区，再分别在核心充足和超额订阅两种压力下对比吞吐、P99 等待时长与总 CPU 时间。平均等待缩短而最慢请求更慢，仍可能无法满足服务目标。</p>
+<p>例如，订单代码只有五行，其中一行却要分配内存，另一行还会调用外部回调。光数行数，很难猜出锁最长会被拿多久。先把能移到锁外的工作移出去，再做两轮对比。一轮让每个工作线程都有核心可用，一轮让可运行的线程多于核心。两轮都记录吞吐量、总 CPU 时间和等待时间的 P99。平均等待少了一点，最慢的那批撤单却更容易超时，也可能得不偿失。</p>
 <p>参考 · <a href="https://en.cppreference.com/w/cpp/atomic/atomic_flag">atomic_flag</a></p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="12.html">← 12</a><a href="chapter3.html#catalog-3">专题目录</a><a href="14.html">14 →</a></nav></div>
 <nav class="page-turns" aria-label="继续阅读"><a href="12.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>Linux mutex 如何等待</a><a href="14.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>优先级反转与锁队列</a></nav></main></div>

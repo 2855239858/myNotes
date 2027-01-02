@@ -6,8 +6,8 @@
 <meta name="description" content="第三章复习 · C++11–20">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -31,8 +31,8 @@
 <main id="main" class="reader" data-chapter="3" data-read="Mutex 与锁管理器速查">
 <header class="reader-head"><div class="kicker">第三章 / 拓展 · 专题 09 · <a href="chapter3.html#group-05">初始化、读写锁与锁选型</a></div><h1>Mutex 与锁管理器速查</h1>
 <p class="subtitle">第三章复习 · C++11–20</p></header>
-<div class="prose"><p>先看调用点。保护订单数量，通常只需 <code>mutex</code> 加 <code>lock_guard</code>。要让接单线程在队列为空时等待，用 <code>unique_lock&lt;mutex&gt;</code> 交给条件变量。账户与订单必须同时被修改，可用 <code>scoped_lock</code> 一起获取两把不同的锁。共享配置只查不改，才考虑 <code>shared_lock</code> 与读写锁。</p>
-<p><strong>选底层类型时看它能提供哪种访问，选管理器时看要把锁持有到哪一步。</strong> 表中的版本号都是 C++ 标准版本。</p>
+<div class="prose"><p><code>std::mutex</code> 和 <code>std::lock_guard</code> 经常写在一起，初看容易把它们当成两种可选的锁。想想 <code>std::lock_guard guard(m);</code> 这一行。真正让其他线程等在外面的是 <code>m</code>。<code>guard</code> 是局部对象，它让这把锁在进入作用域时锁上、离开时放开。</p>
+<p>因此可以分两步查表。先看底层的锁要不要支持超时、多个读者或者同一线程重复进入。再看使用它的代码是否需要半途解锁、等待通知或一起拿好几把锁。表中 11、14、17 分别指 C++11、C++14、C++17。</p>
 <h2 id="六种-mutex">六种 mutex</h2>
 <div class="scroll"><table>
 <thead>
@@ -89,7 +89,8 @@
 </tr>
 </tbody>
 </table></div>
-<p>前四种在 <code>&lt;mutex&gt;</code>，后两种在 <code>&lt;shared_mutex&gt;</code>。均不可复制或移动。不能销毁仍被持有的 mutex，也不能由非持有线程解锁。native_handle 是否可用取决于实现。</p>
+<p>前四种在 <code>&lt;mutex&gt;</code> 里，后两种在 <code>&lt;shared_mutex&gt;</code> 里。六种互斥量都不能复制或移动。必须由持锁线程解锁，销毁前要确保已经没人持有或使用它。是否提供 <code>native_handle</code> 取决于实现。</p>
+<p>下表按操作查函数名。比如，既要允许多个读者，又得给等待时间设上限，就要找支持 <code>try_lock_shared_for</code> 的类型。看上表，只有 <code>shared_timed_mutex</code> 同时满足这两项。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
@@ -127,6 +128,12 @@
 </tbody>
 </table></div>
 <h2 id="四种-raii-管理器">四种 RAII 管理器</h2>
+<ul>
+<li>登记撤单时只在一段代码里拿一把锁，用 <code>lock_guard</code>。</li>
+<li>订单和账户必须同时修改时，用 <code>scoped_lock</code> 协调两把不同的锁。</li>
+<li>消费者要等队列里出现消息，用 <code>unique_lock&lt;std::mutex&gt;</code> 配合 <code>std::condition_variable</code>。</li>
+<li>多个线程可以同时查配置时，用 <code>shared_lock</code> 拿读写锁的共享锁。</li>
+</ul>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
@@ -231,7 +238,8 @@
 </tr>
 </tbody>
 </table></div>
-<p>四者均不可复制，持锁时析构自动释放。与 <code>std::condition_variable</code> 配合时，<code>unique_lock</code> 的模板实参必须是 <code>std::mutex</code>。限时操作需要底层支持。shared_lock 的 lock、try_lock、unlock 以及两个限时函数会转发到共享接口。scoped_lock 可接收零个参数，一个参数直接 lock，多个参数用 std::lock 协调。</p>
+<p>这四种管理器都不能复制。如果析构时还持有锁，就会自动解锁。表中的勾只说明管理器提供相应接口。例如，<code>unique_lock</code> 支持限时尝试，搭配的底层锁也得有这个能力，换成普通 <code>mutex</code> 就不行。</p>
+<p><code>shared_lock</code> 调用的 <code>lock()</code>、<code>try_lock()</code>、<code>unlock()</code> 和两个限时函数，最终会转到上表的共享版本。<code>scoped_lock</code> 没有参数时什么也不做，只有一把锁时直接调用 <code>lock()</code>，多把锁时让 <code>std::lock</code> 一起协调。</p>
 <h2 id="三个标签在接手什么">三个标签在接手什么？</h2>
 <div class="scroll"><table>
 <thead>
@@ -244,8 +252,8 @@
 <tbody>
 <tr class="odd">
 <td><code>adopt_lock</code></td>
-<td>接管本线程已经获得的锁</td>
-<td>先保证前置条件成立，不得重复托管</td>
+<td>接管当前线程已经拿到的锁</td>
+<td>确认确实持有锁，且没有其他管理器负责解锁</td>
 </tr>
 <tr class="even">
 <td><code>defer_lock</code></td>
@@ -259,12 +267,13 @@
 </tr>
 </tbody>
 </table></div>
-<p><code>lock_guard</code>、<code>unique_lock</code>、<code>shared_lock</code> 在锁之后写标签。<code>scoped_lock</code> 接管多把锁时把 <code>std::adopt_lock</code> 写在最前面。共享模式接管的必须是已有的共享所有权。</p>
+<p>大多数管理器把标签写在锁后面，例如 <code>std::unique_lock a(m, std::defer_lock);</code>。<code>scoped_lock</code> 接手多把锁时次序相反，要写成 <code>std::scoped_lock g(std::adopt_lock, m1, m2);</code>。如果交给 <code>shared_lock</code> 接手，当前线程就得已经以共享方式拿到了锁。</p>
 <h2 id="泛型接口要求">泛型接口要求</h2>
+<p>自己写一个锁类型，能直接交给这些管理器吗？可以先看调用方会要求它做哪些事。除了有对应的成员函数，加锁、失败和解锁时的行为也要符合要求。</p>
 <ul>
-<li>BasicLockable 提供符合语义的 lock 和 unlock，满足 lock_guard 和单锁 scoped_lock 的基本需求。</li>
-<li>Lockable 再增加 try_lock，可交给 std::lock、std::try_lock 和多锁 scoped_lock。</li>
-<li>TimedLockable 再增加 try_lock_for 和 try_lock_until。unique_lock 按所用操作要求底层提供能力。</li>
+<li><code>BasicLockable</code> 要求能 <code>lock()</code> 和 <code>unlock()</code>。<code>lock_guard</code> 和只管一把锁的 <code>scoped_lock</code> 用到这两项。</li>
+<li><code>Lockable</code> 还要求能 <code>try_lock()</code>，这样 <code>std::lock</code>、<code>std::try_lock</code> 和管多把锁的 <code>scoped_lock</code> 才能尝试拿锁，失败时退回。</li>
+<li><code>TimedLockable</code> 再加上 <code>try_lock_for</code> 和 <code>try_lock_until</code>。<code>unique_lock</code> 用到哪个操作，底层锁才需要提供相应能力。</li>
 </ul>
 <h2 id="面试自测">面试自测</h2>
 <p>先遮住右栏，用一句话回答。</p>
@@ -277,40 +286,40 @@
 </thead>
 <tbody>
 <tr class="odd">
-<td>std::try_lock 如何判断成功？</td>
-<td>两个以上参数，全部成功返回 −1，失败返回索引并回退</td>
+<td><code>std::try_lock(a, b)</code> 返回 1，拿到了几把锁？</td>
+<td>一把也没留住。第二把失败，第一把已经放开。全部成功才返回 −1</td>
 </tr>
 <tr class="even">
-<td>为什么不能把两次独立加锁当作一个操作？</td>
-<td>解锁间隙其他线程可以改变状态</td>
+<td>为什么查完再改，即使两次都加锁也会错？</td>
+<td>放开第一把锁之后，其他线程就能让原来的判断失效</td>
 </tr>
 <tr class="odd">
-<td>release 后谁解锁？</td>
-<td>原持锁线程仍负责，可立即交给 adopt_lock</td>
+<td>对持锁的 <code>unique_lock</code> 调用 <code>release()</code> 后谁解锁？</td>
+<td>原来加锁的线程仍要解锁，也可以在这个线程里让另一个管理器用 <code>adopt_lock</code> 接手</td>
 </tr>
 <tr class="even">
-<td>return lock 一定移动吗？</td>
-<td>NRVO 可以消除移动，否则可隐式移动</td>
+<td><code>return lock;</code> 一定会移动一次吗？</td>
+<td>编译器采用 NRVO 时一次都不用移动，否则符合条件的局部变量可以隐式移动</td>
 </tr>
 <tr class="odd">
-<td>初始化抛异常后能再试吗？</td>
-<td>call_once 和局部 static 都允许重试</td>
+<td>初始化抛异常后还能再试吗？</td>
+<td>异常传出初始化函数后，<code>call_once</code> 和局部 <code>static</code> 都允许重试</td>
 </tr>
 <tr class="even">
-<td>共享锁为什么可能更慢？</td>
-<td>内部读者状态竞争，短临界区难以摊薄成本</td>
+<td>为什么读者多了，共享锁反而可能更慢？</td>
+<td>查一次数据很快，多个核心却都要修改同一个读者计数</td>
 </tr>
 <tr class="odd">
-<td>能直接升级读锁吗？</td>
-<td>先释放，再独占获取并复查</td>
+<td>能直接把共享锁升级成独占锁吗？</td>
+<td>标准 <code>shared_mutex</code> 做不到。放开读锁再拿写锁，拿到后还得重新检查数据</td>
 </tr>
 <tr class="even">
-<td>原子快照为什么还会丢更新？</td>
-<td>加载、修改和发布合起来并非原子操作</td>
+<td>原子地替换快照，为什么还会丢更新？</td>
+<td>两个写者可能都从同一个旧版开始改，后发布的人就把前一个人的修改盖掉了</td>
 </tr>
 <tr class="odd">
-<td>递归锁保证重入安全吗？</td>
-<td>同线程仍可能看到不变量暂时失效的状态</td>
+<td>递归锁能保证回调看到的数据正确吗？</td>
+<td>它允许当前线程重新进入，恰好也可能让回调看到改到一半的状态</td>
 </tr>
 </tbody>
 </table></div>

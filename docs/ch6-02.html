@@ -6,8 +6,8 @@
 <meta name="description" content="§6.2.1 · A thread-safe stack using locks">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -23,17 +23,17 @@
 <div class="wrap reading">
 <details class="chapter-rail" open>
 <summary>第六章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
-<nav aria-label="章节主线"><a href="chapter6.html">章节导读</a><a href="ch6-01.html"><span class="ordinal">01</span>先定义一次操作，再决定锁放在哪里</a><a href="ch6-03.html"><span class="ordinal">03</span>单锁队列如何等待、限流和关停？</a><a href="ch6-05.html"><span class="ordinal">05</span>双锁队列为什么有数据却睡着了？</a><a href="ch6-06.html"><span class="ordinal">06</span>分桶查找表，让不同订单并发更新</a><a href="ch6-07.html"><span class="ordinal">07</span>每个桶都加锁，快照为何还会少钱？</a><a href="ch6-09.html"><span class="ordinal">09</span>如何验收一个并发容器？</a><span class="rail-label">正在查阅</span><a href="ch6-02.html" aria-current="page">线程安全栈怎样做到异常时不丢元素？</a></nav>
+<nav aria-label="章节主线"><a href="chapter6.html">章节导读</a><a href="ch6-01.html"><span class="ordinal">01</span>先定义一次操作，再决定锁放在哪里</a><a href="ch6-03.html"><span class="ordinal">03</span>单锁队列如何等待、限流和关停？</a><a href="ch6-05.html"><span class="ordinal">05</span>双锁队列为什么有数据却睡着了？</a><a href="ch6-06.html"><span class="ordinal">06</span>分桶查找表，让不同订单并发更新</a><a href="ch6-07.html"><span class="ordinal">07</span>每个桶都加锁，快照为何还会少钱？</a><a href="ch6-09.html"><span class="ordinal">09</span>换了一个更快的队列，怎么知道它还能正确工作？</a><span class="rail-label">正在查阅</span><a href="ch6-02.html" aria-current="page">线程安全栈怎样做到异常时不丢元素？</a></nav>
 <nav aria-label="本章资料" class="rail-end"><a href="chapter6.html#catalog-6"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
 <a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
 <a href="labs.html#labs-6"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
-<a href="chapter6-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#从结果类型反推临界区">从结果类型反推临界区</a><a href="#用一次失败检查承诺">用一次失败检查承诺</a><a href="#只能移动的任务怎么办">只能移动的任务怎么办？</a></nav></details>
+<a href="chapter6-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#为什么先构造结果再弹出栈顶">为什么先构造结果，再弹出栈顶？</a><a href="#让第一次复制故意失败">让第一次复制故意失败</a><a href="#只能移动的任务怎么办">只能移动的任务怎么办？</a></nav></details>
 <main id="main" class="reader" data-chapter="6" data-read="线程安全栈怎样做到异常时不丢元素？">
 <header class="reader-head"><div class="kicker">第六章 / 拓展 · 专题 02 · <a href="chapter6.html#group-01">接口与异常安全</a></div><h1>线程安全栈怎样做到异常时不丢元素？</h1>
 <p class="subtitle">§6.2.1 · A thread-safe stack using locks</p></header>
-<div class="prose"><p>把用完的缓冲区放回空闲栈，下一位接收者只要取走一块即可。空闲缓冲区可以后进先出，订单回报通常有先后约束，不能直接照搬这个顺序。两者共用的难题是怎样把一个元素安全地交给调用者。</p>
-<p>标准栈把 <code>top()</code> 和 <code>pop()</code> 分开，允许调用者先完成可能抛异常的复制。进入并发环境后，二者之间可能插入另一个消费者。把它们合成一次操作，还要保留“拿不到结果时元素仍在”的承诺。</p>
-<h2 id="从结果类型反推临界区">从结果类型反推临界区</h2>
+<div class="prose"><p>网关用完一块接收缓冲区，就把它放回空闲栈，下一次谁需要就取走一块。拿最近放回去的完全可以。订单回报有先后顺序，就不能这样处理。不过，栈和队列都有一道相同的难题。<strong>取走一个元素时，拷贝到一半失败了，原来的元素还在吗？</strong></p>
+<p>标准栈把 <code>top()</code> 和 <code>pop()</code> 分开，你可以先复制，成功了再删。多个线程一起用时，这两步之间却可能有人先把栈顶取走。我们把两步合进 <code>try_pop()</code>，再想办法让它在失败时保住原来的元素。</p>
+<h2 id="为什么先构造结果再弹出栈顶"><span id="从结果类型反推临界区">为什么先构造结果，再弹出栈顶？</span></h2>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">template</span><span class="op">&lt;</span><span class="kw">class</span> T<span class="op">&gt;</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> Stack <span class="op">{</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>mutex m<span class="op">;</span></span>
@@ -51,20 +51,25 @@
 <span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> result<span class="op">;</span></span>
 <span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span></code></pre></div>
-<p>这里要求 T 可从 const 引用复制，复制失败不改动源，析构不抛异常。内存分配或复制抛出时还没有 pop，RAII 自动解锁。成功后返回 shared_ptr 可以无异常移动。若直接 <code>T out = ...; data.pop(); return out;</code>，命名返回值优化并非必然发生，返回路径的移动仍可能抛异常。</p>
+<p>看 <code>make_shared</code> 这一行。它先申请内存，再从栈顶元素复制出一个 <code>T</code>。假设 <code>T</code> 能从常量引用复制，复制失败不会改变原对象，析构也不抛异常。</p>
+<ul>
+<li>申请内存或复制失败时，还没执行 <code>pop</code>。函数因异常退出，<code>lock_guard</code> 负责解锁，原元素还在。</li>
+<li>复制成功后再 <code>pop</code>。这时交给调用者的是 <code>shared_ptr</code>，移动它不会抛异常。</li>
+</ul>
+<p>如果改成 <code>T out = data.top(); data.pop(); return out;</code>，还有一个容易漏掉的地方。编译器可能省去返回时的移动，但不能保证一定省去。如果那一次移动抛出异常，原元素已经删了。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
-<th>返回协议</th>
+<th>怎样交给调用者</th>
 <th>好处</th>
-<th>必须交代的代价</th>
+<th>还得留意什么</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td>空指针或独立指针</td>
-<td>调用方安全持有结果</td>
-<td>额外分配，可能有共享计数</td>
+<td>空指针或指向结果的智能指针</td>
+<td>栈顶删掉后，结果仍归调用者保管</td>
+<td>多一次分配，可能还要更新引用计数</td>
 </tr>
 <tr class="even">
 <td><code>bool try_pop(T&amp; out)</code></td>
@@ -73,22 +78,23 @@
 </tr>
 <tr class="odd">
 <td><code>optional&lt;T&gt;</code></td>
-<td>空栈语义清楚</td>
-<td>删除后到返回完成的移动必须符合异常保证</td>
+<td>没取到就返回空，意思很清楚</td>
+<td>删除之后，返回结果时还能不能抛异常？</td>
 </tr>
 <tr class="even">
-<td>抛出 empty_stack</td>
-<td>区分错误与正常值</td>
-<td>空栈是常态时异常不适合做轮询</td>
+<td>抛出 <code>empty_stack</code></td>
+<td>把空栈当成调用错误</td>
+<td>如果栈空很常见，就不适合反复用异常探测</td>
 </tr>
 </tbody>
 </table></div>
-<h2 id="用一次失败检查承诺">用一次失败检查承诺</h2>
-<p>假设栈顶是缓冲区描述符 A，下面是 B。在复制 A 时抛出异常，先捕获异常，再单线程调用一次 <code>try_pop()</code>。若复制器恢复正常，应先取到 A 再取到 B。若第一个结果是 B，说明失败路径已经丢了一个元素。只检查“异常后还能拿锁”测不出这种错误。</p>
+<h2 id="让第一次复制故意失败"><span id="用一次失败检查承诺">让第一次复制故意失败</span></h2>
+<p>把 B 放在下面，A 放在栈顶。安排第一次复制 A 时抛出异常，捕获异常后恢复正常复制。先不启动别的线程，<strong>连续调用两次 <code>try_pop()</code></strong>，你应该先拿到 A，再拿到 B。</p>
+<p>如果第一次就拿到了 B，说明刚才失败的那次操作已经把 A 弄丢了。只检查“异常之后还能不能拿到锁”，发现不了这个错误。</p>
 <h2 id="只能移动的任务怎么办">只能移动的任务怎么办？</h2>
-<p>若 T 只能移动且移动可能先改变源再抛异常，不能仅凭“还没有 pop”就断言强保证。可在入栈前构造 <code>unique_ptr&lt;T&gt;</code>，让栈存指针。弹出时只移动所有权，指针的移动不抛异常，昂贵的任务析构留在锁外。约定拒绝空任务，避免与空栈结果冲突。</p>
-<p><strong>构造与复制</strong>　mutex 本身不可复制。若确需复制栈，先锁源对象复制其数据，目标拥有全新 mutex。赋值还涉及两个已共享对象、自赋值和锁顺序。对于任务栈，复制可能产生重复执行，直接删除复制和赋值往往更符合业务。</p>
-<p><strong>锁内也可能运行用户代码</strong>　示例的复制构造和 pop 引起的析构都可能调用外部代码。若不能保证这些操作短且不重入，就改用预先构造的对象句柄。对照<a href="04.html">第三章 NRVO</a>检查函数返回时最后一次可能失败的位置。</p>
+<p>有些任务只能移动，偏偏移动到一半还可能抛异常。这时即使没执行 <code>pop</code>，原来的任务也可能已经被改坏。可以在栈外先用 <code>unique_ptr&lt;T&gt;</code> 保管任务，让栈只存智能指针。弹栈时只移动指针，不会抛异常，任务本身也可以留到锁外销毁。若用空指针表示空栈，入栈时就别接受空任务。</p>
+<p><strong>能不能把栈整个复制一份？</strong> 互斥量本身不可复制。真要复制栈，就锁住原来的栈，只复制数据，新栈用自己的锁。给已有的栈赋值，还得考虑自赋值和两把锁的顺序。任务栈一旦复制，同一项工作就可能执行两次，所以通常直接禁止复制和赋值。</p>
+<p><strong>锁里还有谁的代码？</strong> 复制 <code>T</code> 会运行它的构造函数，<code>pop</code> 也会运行析构函数。若它们会阻塞或重新调用这个栈，就更适合在锁外先构造对象，锁内只移动指针。关于函数返回时最后一次可能失败的位置，可以对照<a href="04.html">第三章的返回值优化</a>。</p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="ch6-01.html">← 01</a><a href="chapter6.html#catalog-6">专题目录</a><a href="ch6-03.html">03 →</a></nav></div>
 <nav class="page-turns" aria-label="继续阅读"><a href="ch6-01.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>先定义一次操作，再决定锁放在哪里</a><a href="ch6-03.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>单锁队列如何等待、限流和关停？</a></nav></main></div>
 <footer class="site-foot"><div class="wrap">

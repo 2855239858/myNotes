@@ -6,8 +6,8 @@
 <meta name="description" content="§6.3.1 · 全表快照、跨桶转账与锁顺序">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script><script defer src="assets/ch56-e610d02a09bd7fbd.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script><script defer src="assets/ch56-750a27bee16b2d94.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -23,25 +23,27 @@
 <div class="wrap reading">
 <details class="chapter-rail" open>
 <summary>第六章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
-<nav aria-label="章节主线"><a href="chapter6.html">章节导读</a><a href="ch6-01.html"><span class="ordinal">01</span>先定义一次操作，再决定锁放在哪里</a><a href="ch6-03.html"><span class="ordinal">03</span>单锁队列如何等待、限流和关停？</a><a href="ch6-05.html"><span class="ordinal">05</span>双锁队列为什么有数据却睡着了？</a><a href="ch6-06.html"><span class="ordinal">06</span>分桶查找表，让不同订单并发更新</a><a href="ch6-07.html" aria-current="page"><span class="ordinal">07</span>每个桶都加锁，快照为何还会少钱？</a><a href="ch6-09.html"><span class="ordinal">09</span>如何验收一个并发容器？</a></nav>
+<nav aria-label="章节主线"><a href="chapter6.html">章节导读</a><a href="ch6-01.html"><span class="ordinal">01</span>先定义一次操作，再决定锁放在哪里</a><a href="ch6-03.html"><span class="ordinal">03</span>单锁队列如何等待、限流和关停？</a><a href="ch6-05.html"><span class="ordinal">05</span>双锁队列为什么有数据却睡着了？</a><a href="ch6-06.html"><span class="ordinal">06</span>分桶查找表，让不同订单并发更新</a><a href="ch6-07.html" aria-current="page"><span class="ordinal">07</span>每个桶都加锁，快照为何还会少钱？</a><a href="ch6-09.html"><span class="ordinal">09</span>换了一个更快的队列，怎么知道它还能正确工作？</a></nav>
 <nav aria-label="本章资料" class="rail-end"><a href="chapter6.html#catalog-6"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
 <a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
 <a href="labs.html#labs-6"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
-<a href="chapter6-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#把一致性的代价写进-api">把一致性的代价写进 API</a><a href="#跨桶写者遵守同一套顺序">跨桶写者遵守同一套顺序</a></nav></details>
+<a href="chapter6-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#对账时哪些锁要一直拿着">对账时，哪些锁要一直拿着？</a><a href="#两个人朝相反的方向转账先拿哪把锁">两个人朝相反的方向转账，先拿哪把锁？</a></nav></details>
 <main id="main" class="reader" data-chapter="6" data-read="每个桶都加锁，快照为何还会少钱？">
 <header class="reader-head"><div class="kicker">第六章 / 主线 5/6 · 专题 07 · <a href="chapter6.html#group-06">查找表、快照与链表</a></div><h1>每个桶都加锁，快照为何还会少钱？</h1>
 <p class="subtitle">§6.3.1 · 全表快照、跨桶转账与锁顺序</p></header>
-<div class="prose"><p>第五章里，三个字段各自原子，拼成的订单却可能多出 45 股。现在每笔订单都能读到完整的一版。若要把多个桶的余额汇总成一份对账单，仍然会遇到相同的难题。</p>
-<p>把一张表按键拆成多个独立的桶，每桶有自己的读写锁。假定 A 和 B 分属不同桶，A 账户有 100，B 账户有 0。转账线程持有两个桶的写锁，完整转走 100。对账线程每次只拿一把读锁，读取 A，释放，再读取 B。它可能报告总额 200。反过来先读 B，则可能报 0。两次访问各自安全，拼出的快照却从未存在。</p>
+<div class="prose"><p>账户 A 有 100 元，B 一分钱也没有。把 A 的 100 元全部转到 B，两个账户加起来始终应该是 100 元。可对账程序有时算出 200 元，有时一分钱也找不到。</p>
+<p>两个账户分别在两张小表里，也就是两个不同的桶。转账时同时拿两把写锁，扣钱和加钱都做完才放手。对账时为了少挡一会儿别人，每次只拿一把读锁，读完一个账户就放开，再去读另一个。</p>
+<p>假如转账恰好发生在两次读取之间，先读 A 会算出多少？先读 B 呢？在下面的实验里换个顺序试试。</p>
 <div class="lab4 lab56" id="snapshot" data-experiment="snapshot"><noscript>启用 JavaScript 进行推演，或继续阅读下文。</noscript></div>
 
-<h2 id="把一致性的代价写进-api">把一致性的代价写进 API</h2>
+<p>先读 A，拿到转出前的 100 元。再读 B，拿到转入后的 100 元，同一笔钱算了两遍。先读 B 则正好相反，读到转入前的 0 元和转出后的 0 元。<strong>每次读都拿了锁，两个读数却来自不同的时间。</strong> 这和<a href="chapter5.html">第五章多出的 45 股</a>是同一个问题。</p>
+<h2 id="对账时哪些锁要一直拿着"><span id="把一致性的代价写进-api">对账时，哪些锁要一直拿着？</span></h2>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
-<th>接口</th>
-<th>承诺</th>
-<th>可以接受的成本</th>
+<th>这次要做什么</th>
+<th>需要读到什么</th>
+<th>一种做法</th>
 </tr>
 </thead>
 <tbody>
@@ -51,14 +53,14 @@
 <td>一把桶锁</td>
 </tr>
 <tr class="even">
-<td>巡检统计</td>
-<td>各桶都曾读到这些值，可能混合版本</td>
-<td>一桶一桶读取</td>
+<td>日常巡检</td>
+<td>各桶的大致情况，允许有时间差</td>
+<td>读完一桶就放开它的锁</td>
 </tr>
 <tr class="odd">
-<td>对账快照</td>
-<td>所有桶来自同一瞬间</td>
-<td>同时持有全部桶的读锁，或使用版本化快照</td>
+<td>正式对账</td>
+<td>所有账户在同一时刻的余额</td>
+<td>同时持有全部桶的读锁，或保留同一版快照</td>
 </tr>
 </tbody>
 </table></div>
@@ -67,18 +69,21 @@
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> <span class="op">(</span><span class="kw">auto</span> <span class="at">const</span><span class="op">&amp;</span> b <span class="op">:</span> buckets<span class="op">)</span></span>
 <span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    guards<span class="op">.</span>emplace_back<span class="op">(</span>b<span class="op">.</span>m<span class="op">);</span>  <span class="co">// 按编号递增，保留前面所有锁</span></span>
 <span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="co">// 取得最后一把锁后再复制。直到复制完成，guards 都要存活。</span></span></code></pre></div>
-<p>若所有修改都要对应桶的独占锁，那么取得最后一把读锁时所有桶同时被冻结，可选择这一刻作为线性化点。复制发生异常时 RAII 释放已有锁。若桶内存的是可变对象指针，只复制指针不能冻结对象内部，还需要版本或对象自己的保护。</p>
-<h2 id="跨桶写者遵守同一套顺序">跨桶写者遵守同一套顺序</h2>
+<p>注意 <code>guards</code> 放在循环外面。每拿一把锁，就把负责解锁的对象留在里面。如果只在循环体里声明一个局部变量，走到下一轮时上一把锁已经释放，效果就和开头一样了。</p>
+<p>假设所有修改余额的人都必须拿对应桶的写锁。拿到最后一把读锁时，前面拿到的锁都还在，这一刻所有账户都不能被修改。所以可以把<strong>最后一把锁拿到的瞬间</strong>选作这次快照的线性化点。复制中途抛出异常，<code>guards</code> 析构时也会释放已经到手的锁。</p>
+<p>如果表里存着指向可变对象的指针，复制完地址就解锁，别人仍然能改里面的余额。想保留那一刻的数值，就在保护下复制余额本身，或让快照指向一份之后不会再改的版本。</p>
+<h2 id="两个人朝相反的方向转账先拿哪把锁"><span id="跨桶写者遵守同一套顺序">两个人朝相反的方向转账，先拿哪把锁？</span></h2>
+<p>如果甲从 A 转到 B，一上来先锁 A，乙从 B 转到 A，一上来先锁 B，两人就可能各拿一把等着另一把。固定按桶编号从小到大拿锁，可以避开这个环。</p>
 <ol type="1">
-<li>先计算源、目标桶索引。处理同一账户，以及不同账户却在同一桶的情况。相同非递归 mutex 只能获取一次。</li>
-<li>不同桶按较小编号再较大编号取得独占锁。快照按同一顺序遍历，避免环路。</li>
-<li>两边都找到、余额足够、目标不会溢出之后，再执行两次不会抛出的数值修改。若要插入新键，提前处理分配失败和 rehash 引起的迭代器失效。</li>
-<li>解锁后再格式化、写文件或上报。把输出网络延迟放进全表临界区会阻塞写者。</li>
+<li>先算出转出和转入账户各在哪个桶。同一账户的转账可以直接拒绝。不同账户也可能在同一个桶，这时只拿一次独占锁。</li>
+<li>不同桶先拿编号小的，再拿编号大的。对账时也按这个顺序拿读锁。</li>
+<li>确认两边都找到了，余额足够，目标余额也不会溢出，再做两次不会抛异常的数值修改。如果允许新增账户，还要预先处理分配失败和扩容造成的迭代器失效。</li>
+<li>复制好要用的结果就放开锁。文件输出、格式化和网络上报都放在锁外，别让所有转账一起等。</li>
 </ol>
-<p><strong>常见陷阱</strong>　每次循环里单独声明一个局部 guard，在迭代结束就释放了锁。即使把快照结果放在同一个 vector 中，也只保留了值，没有保留锁。</p>
-<p><a href="ch6-table.cpp" download>运行转账实验</a>　代码使用三个初始余额各为 100,000 的账户。先从账户 1 向同桶的账户 9 转出 3，再由两个线程分别从 1 向 2 转 20,000、从 2 向 1 转 10,000。每次快照的总额都应为 300,000。最终余额应依次为 89,997、110,000、100,003。即使总额守恒，也要再核对各账户，因为少执行一笔完整的转账同样不会改变总额。</p>
+<p><a href="ch6-table.cpp" download>运行转账实验</a>。账户 1、2、9 起初各有 100,000 元。程序有 8 个桶，1 和 9 除以 8 余数相同，正好能测试同桶转账。先从 1 向 9 转 3 元。接下来两个线程各转一万次，一个从 1 向 2 每次转 2 元，另一个从 2 向 1 每次转 1 元。</p>
+<p>每次对账都该看到 300,000 元。全部结束后，三个账户的余额应该分别是 89,997、110,000、100,003 元。为什么还要查每个账户？试着少做一次转账，总数照样能对上。</p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="ch6-06.html">← 06</a><a href="chapter6.html#catalog-6">专题目录</a><a href="ch6-08.html">08 →</a></nav></div>
-<nav class="page-turns" aria-label="继续阅读"><a href="ch6-06.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>分桶查找表，让不同订单并发更新</a><a href="ch6-09.html"><small>下一篇主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>如何验收一个并发容器？</a></nav></main></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="ch6-06.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>分桶查找表，让不同订单并发更新</a><a href="ch6-09.html"><small>下一篇主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>换了一个更快的队列，怎么知道它还能正确工作？</a></nav></main></div>
 <footer class="site-foot"><div class="wrap">
 <a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
 <a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>

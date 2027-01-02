@@ -2,10 +2,10 @@ const lab = document.querySelector('#lab');
 if (lab) {
   const el = id => document.getElementById(id);
   if (lab.dataset.page === '16') {
-    lab.innerHTML = '<b>模拟器 · 单核基准 100 秒</b>' +
+    lab.innerHTML = '<b>同样的工作，单核要用 100 秒</b>' +
       [['n','核心数',1,128,1,4],['s','串行比例 (%)',0,100,1,10],['h','每新增一核的开销 (秒)',0,1,.01,0]]
       .map(([id,label,min,max,step,v])=>`<label>${label}<output id="${id}v"></output><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${v}"></label>`).join('')+
-      '<div id="stats" aria-live="polite"></div><svg viewBox="0 0 520 240" role="img" aria-label="横轴核心数，纵轴加速比"></svg><small>绿色实线 · 含开销　橙色虚线 · 经典模型</small><button>恢复默认</button>';
+      '<div id="stats" aria-live="polite"></div><svg viewBox="0 0 520 240" role="img" aria-label="横轴是核心数，纵轴是相对单核的加速比"></svg><small>实线算上了协调时间，虚线是没有额外开销时的速度。圆点标出你选的核心数。</small><button>恢复默认</button>';
     function plot(){
       for (const k of ['n','s','h']) el(k+'v').value=el(k).value;
       const n=+el('n').value, s=el('s').value/100,h=+el('h').value;
@@ -23,7 +23,7 @@ if (lab) {
     plot();
   } else {
     const mesi=lab.dataset.page==='10';
-    lab.innerHTML='<b>'+(mesi?'单条缓存行 · 初值 42，写入时加一':'交替写入 · A 写 a，B 写 b')+'</b><div class="pair"><strong></strong><strong></strong></div><p id="status" aria-live="polite"></p>';
+    lab.innerHTML='<b>'+(mesi?'两个核心读写同一条缓存行，初值为 42，每写一次加 1':'A 和 B 轮流写，各自只改自己的计数器')+'</b><div class="pair"><strong></strong><strong></strong></div><p id="status" aria-live="polite"></p>';
     const draw=(a,b,msg)=>{
       lab.querySelectorAll('strong').forEach((node,i)=>{node.textContent=i?b:a});
       el('status').textContent=msg;
@@ -34,13 +34,13 @@ if (lab) {
     let state, value, timer,step;
     function access(i,write){
       const j=1-i;
-      let action='本地读命中';
+      let action='本地副本有效，直接读就行';
       if(write){
-        action=state[j]!=='I'?'另一核心的副本失效':state[i]==='I'?'请求独占写权限':'本地写入';
+        action=state[j]!=='I'?'取得写权限，核 '+j+' 的副本失效':state[i]==='I'?'先取得这行的写权限':'已经有写权限，直接改';
         state[i]='M';state[j]='I';value++;
       }else if(state[i]==='I'){
-        if(state[j]==='I'){state[i]='E';action='首次读入，独占干净副本'}
-        else{state=['S','S'];action='两核心共享最新值'}
+        if(state[j]==='I'){state[i]='E';action='第一次读取，只有自己保留这行的副本'}
+        else{state=['S','S'];action='现在两个核心都能读到最新值'}
       }
       render('核心 '+i+(write?' 写入 · ':' 读取 · ')+action);
     }
@@ -48,11 +48,11 @@ if (lab) {
       draw(...state.map((s,i)=>'核 '+i+' · '+s+' / '+(s==='I'?'—':value)),msg);
     }
     function compare(){
-      draw('同一行 · '+Math.max(0,step-1)+' 次','分开 · 0 次',
-       '已写 '+step+' 次。'+(step?'最近写入者 '+(step%2?'A':'B')+'。':'')+'计数仅表示两核严格交替写入时的写权限转移，忽略首次获取和驱逐。');
+      draw('同一行 · '+Math.max(0,step-1)+' 次','分两行 · 0 次',
+       '已写 '+step+' 次。'+(step?'刚才是 '+(step%2?'A':'B')+' 写的。':'')+'上面统计写权限换了几次手。第一次取得权限不算，假设途中没有缓存行被换出。');
     }
     const stop=()=>clearInterval(timer);
-    const reset=()=>{stop();state=['I','I'];value=42;step=0;mesi?render('两份副本均无效。选择读写操作或播放示例。'):compare()};
+    const reset=()=>{stop();state=['I','I'];value=42;step=0;mesi?render('两边都没有有效副本。点「读 0」，让核 0 先读一次。'):compare()};
     if(mesi) ['读 0','读 1','写 0','写 1'].forEach((label,i)=>button(label,()=>{stop();access(i%2,i>1)}));
     else button('写一次',()=>{stop();step++;compare()});
     button('播放示例',()=>{

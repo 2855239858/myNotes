@@ -6,8 +6,8 @@
 <meta name="description" content="§3.2.7 · Transferring mutex ownership between scopes">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -31,7 +31,7 @@
 <main id="main" class="reader" data-chapter="3" data-read="跨作用域传锁与 NRVO">
 <header class="reader-head"><div class="kicker">第三章 / 拓展 · 专题 04 · <a href="chapter3.html#group-01">锁与接口设计</a></div><h1>跨作用域传锁与 NRVO</h1>
 <p class="subtitle">§3.2.7 · Transferring mutex ownership between scopes</p></header>
-<div class="prose"><p>辅助函数要在准备好订单数据后把临界区交还给调用者。若辅助函数一返回就解锁，另一个线程可以在准备和使用之间改变订单。先看一个始终在同一线程内执行的版本。</p>
+<div class="prose"><p><code>prepareData()</code> 把数据准备好了，<code>useData()</code> 正要用。假如这两次调用之间有人改了数据，刚才的准备工作就白做了。能不能让一个函数加锁，返回后再由另一个函数解锁？</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>mutex m<span class="op">;</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock<span class="op">&lt;</span><span class="bu">std::</span>mutex<span class="op">&gt;</span> acquire<span class="op">()</span> <span class="op">{</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>unique_lock lock<span class="op">(</span>m<span class="op">);</span></span>
@@ -42,9 +42,9 @@
 <span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">auto</span> lock <span class="op">=</span> acquire<span class="op">();</span></span>
 <span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    useData<span class="op">();</span> <span class="co">// 仍然持锁</span></span>
 <span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="op">}</span> <span class="co">// 在这里解锁</span></span></code></pre></div>
-<p>这里有两个问题。谁负责最终解锁？为什么 return 不需要显式写 move？</p>
+<p>先看一个看似矛盾的地方。<code>acquire()</code> 里的 <code>lock</code> 是局部变量，按理说函数一结束就该析构。为什么到了 <code>useData()</code> 那一行，线程还拿着锁？</p>
 <h2 id="管理责任可以移动线程所有权有约束">管理责任可以移动，线程所有权有约束</h2>
-<p>和 unique_ptr 一样，unique_lock 不可复制，可以移动。移动后源对象为空，目标对象接管管理责任。底层 mutex 在移动过程中没有解锁再加锁。</p>
+<p><code>unique_lock</code> 和 <code>unique_ptr</code> 一样，可以移动，不能复制。移动后，原来的对象变空，新对象负责在适当的时候解锁。整个过程都在调用 <code>process()</code> 的那个线程里发生，底层互斥量一直锁着。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
@@ -55,26 +55,28 @@
 </thead>
 <tbody>
 <tr class="odd">
-<td>lock.unlock()</td>
-<td>释放锁</td>
-<td>仍关联，可再次 lock</td>
+<td><code>lock.unlock()</code></td>
+<td>当前线程放开锁</td>
+<td>还记得 <code>m</code>，稍后可以再次调用 <code>lock()</code></td>
 </tr>
 <tr class="even">
-<td>lock.release()</td>
-<td>保持原状态</td>
-<td>解除关联，返回指针</td>
+<td><code>lock.release()</code></td>
+<td>原来锁着就仍然锁着</td>
+<td>交出指向 <code>m</code> 的指针，自己变空</td>
 </tr>
 <tr class="odd">
-<td>从 lock 移动构造</td>
+<td>从 <code>lock</code> 移动构造另一个管理器</td>
 <td>保持原状态</td>
-<td>源对象变空，目标接管</td>
+<td>原对象变空，新的对象接手</td>
 </tr>
 </tbody>
 </table></div>
+<p>特别留意 <code>release()</code> 这个名字。下面的 <code>b</code> 必须用 <code>adopt_lock</code>，因为 <code>a.release()</code> 并没有解锁。</p>
 <div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock a<span class="op">(</span>m<span class="op">);</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span><span class="op">*</span> p <span class="op">=</span> a<span class="op">.</span>release<span class="op">();</span> <span class="co">// m 仍被当前线程持有</span></span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>lock_guard b<span class="op">(*</span>p<span class="op">,</span> <span class="bu">std::</span>adopt_lock<span class="op">);</span></span></code></pre></div>
-<p><strong>谁获取 std::mutex，谁就必须负责解锁。</strong> A 加锁后把管理器移进线程 B 的 lambda，若 B 调用 unlock 或让仍持锁的管理器析构，都会触发未定义行为。若确实要把管理器交给工作线程，传递一个尚未持锁的对象，由工作线程负责获取和释放。</p>
+<p>跨线程又是另一回事。<strong>线程 A 锁住的 <code>std::mutex</code>，必须由 A 解锁。</strong> 即使把管理器移进线程 B 的 lambda，锁也仍归 A。B 主动调用 <code>unlock()</code>，或者让一个还持锁的管理器在 B 上析构，行为都是未定义的。</p>
+<p>如果想让工作线程自己管理这把锁，可以这样写。主线程先把管理器和 <code>m</code> 关联起来，等工作线程启动后再由它自己加锁和解锁。</p>
 <div class="sourceCode" id="cb3"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock pending<span class="op">(</span>m<span class="op">,</span> <span class="bu">std::</span>defer_lock<span class="op">);</span></span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>thread t<span class="op">([</span>lk <span class="op">=</span> <span class="bu">std::</span>move<span class="op">(</span>pending<span class="op">)]()</span> <span class="at">mutable</span> <span class="op">{</span></span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    lk<span class="op">.</span>lock<span class="op">();</span></span>
@@ -82,8 +84,9 @@
 <span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    lk<span class="op">.</span>unlock<span class="op">();</span></span>
 <span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="op">});</span></span>
 <span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>t<span class="op">.</span>join<span class="op">();</span></span></code></pre></div>
+<p>这里假设 <code>useData()</code> 不会抛异常，而且 <code>m</code> 一直活到 <code>t.join()</code> 返回以后。若工作线程可能抛异常，还得在线程内接住，不能让异常跑出线程入口。</p>
 <h2 id="扩展--return-lock-到底有没有移动">扩展 · return lock 到底有没有移动？</h2>
-<p>以 C++17 及以后、调用方直接初始化结果为例，假设 T 有可用的移动构造函数。</p>
+<p>只看源代码，不能断定 <code>return lock;</code> 一定移动了一次。下面假设使用 C++17 或更新版本，函数按值返回 <code>T</code>，调用方用结果直接初始化对象。<code>obj</code> 是函数内的普通局部变量，类型也是 <code>T</code>，它有可用的移动构造函数。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
@@ -94,39 +97,43 @@
 </thead>
 <tbody>
 <tr class="odd">
-<td>return T{}</td>
-<td>同类型 prvalue 直接构造结果</td>
+<td><code>return T{};</code></td>
+<td>同类型纯右值直接构造结果</td>
 <td>0</td>
 </tr>
 <tr class="even">
-<td>return obj</td>
-<td>执行 NRVO</td>
+<td><code>return obj;</code></td>
+<td>编译器采用 NRVO</td>
 <td>0</td>
 </tr>
 <tr class="odd">
-<td>return obj</td>
-<td>未执行 NRVO，隐式移动</td>
+<td><code>return obj;</code></td>
+<td>编译器未采用 NRVO，改用隐式移动</td>
 <td>1</td>
 </tr>
 <tr class="even">
-<td>return std::move(obj)</td>
-<td>显式转成 xvalue 后移动构造</td>
+<td><code>return std::move(obj);</code></td>
+<td>先转成将亡值（xvalue），再移动构造</td>
 <td>1</td>
 </tr>
 </tbody>
 </table></div>
-<p>NRVO（Named Return Value Optimization）允许局部对象和返回对象成为同一个对象。可以想象调用方预留了存储空间，acquire 直接在其中构造管理器。没有独立的源对象，也没有一次额外移动。</p>
-<p>若编译器没有执行 NRVO，符合条件的局部对象可以隐式移动。源管理器析构时已不持锁，最终仍由 process 中的对象解锁。C++23 将符合隐式移动条件的表达式视为 xvalue。</p>
+<p>NRVO 的全称是 Named Return Value Optimization，中文通常叫“具名返回值优化”。可以把它理解为 <code>process()</code> 已经给自己的 <code>lock</code> 留好了位置，<code>acquire()</code> 直接在那里构造对象。两个函数里的 <code>lock</code> 指的其实是同一个对象。既然只有一个对象，也就没有东西需要移动。</p>
+<p>编译器也可以不做这项优化。这时 <code>return lock;</code> 会隐式移动。<code>acquire()</code> 里的对象变空，析构时不会解锁。两条路走到最后，都是 <code>process()</code> 里的对象负责解锁。从 C++23 起，符合隐式移动条件的表达式在这里按将亡值处理。</p>
 <h2 id="为什么显式-move-会阻止-nrvo">为什么显式 move 会阻止 NRVO？</h2>
-<p>标准对 NRVO 允许的形式有明确限制。返回表达式要直接命名与返回类型相同（忽略顶层 cv）、非 volatile、自动存储期的局部对象，排除函数参数和异常处理器参数。</p>
-<p><code>std::move(obj)</code> 是函数调用表达式，作用近似于 <code>static_cast&lt;T&amp;&amp;&gt;(obj)</code>。即使仍指向同一个对象，表达式形式已不符合 NRVO。值类别本身不足以判断能否执行 NRVO。</p>
-<p>如果移动构造函数打印日志，NRVO 允许连这条日志一起省略。显式 move 后，普通 as-if 优化必须保留可观察行为。若没有可观察差异，优化器仍可能生成相同机器码。GCC 和 Clang 的 <code>-Wpessimizing-move</code> 可以帮助发现这类写法。</p>
+<p>看下面两种写法，第一种直接写出局部变量的名字，第二种写的是一个函数调用。</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="cf">return</span> obj<span class="op">;</span>               <span class="co">// 写法一，允许 NRVO</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="co">// return std::move(obj);  // 写法二，排除了 NRVO。试这一行时删掉上一行。</span></span></code></pre></div>
+<p>NRVO 要求返回表达式直接指名一个自动存储期的局部对象，类型与返回类型相同（忽略顶层 <code>const</code> 和 <code>volatile</code>），对象本身不能带 <code>volatile</code>。函数形参和异常处理器的参数也不在此列。</p>
+<p><code>std::move(obj)</code> 做的事近似于 <code>static_cast&lt;T&amp;&amp;&gt;(obj)</code>。它仍指向原对象，但已经不符合上面那种写法。所以在这里多写一个 <code>move</code>，反而会排除一次省掉移动的机会。</p>
+<p>可以在移动构造函数里打印一行日志来观察。采用 NRVO 时，连这行日志也允许消失。显式写了 <code>std::move</code> 后，编译器仍能按 as-if 规则优化，但必须保留打印日志这种可观察的效果。若没有这类差别，两种写法最后也可能生成相同的机器码。GCC 和 Clang 的 <code>-Wpessimizing-move</code> 可以帮你找到多余的 <code>move</code>。</p>
 <h2 id="不能复制也不能移动怎么办"><span id="自测不能复制也不能移动怎么办">不能复制也不能移动怎么办？</span></h2>
-<div class="sourceCode" id="cb4"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>mutex make1<span class="op">()</span> <span class="op">{</span> <span class="cf">return</span> <span class="bu">std::</span>mutex<span class="op">{};</span> <span class="op">}</span> <span class="co">// C++17 合法</span></span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="co">// std::mutex make2() { std::mutex m; return m; } // 不合法</span></span></code></pre></div>
-<p>第一种直接构造结果。第二种依赖可选 NRVO，仍需要合法的备用构造方式。类似地，局部 unique_lock 若声明为 const，就不能绑定到普通移动构造函数的非 const 右值引用。</p>
-<p>返回符合条件的局部变量时优先写 <code>return obj;</code>。按值传递具名管理器、从成员变量取走所有权时，通常仍需显式 <code>std::move</code>。</p>
-<p><strong>回到辅助函数。</strong> 如果后面只剩报文编码和网络发送，通常可以在锁内复制好 <code>R1</code> 所需的数据，直接返回副本。跨作用域持有锁会把使用者的整个工作都纳入临界区。只有调用者还要执行不可拆开的共享状态操作时，才有必要转交管理责任。</p>
+<div class="sourceCode" id="cb5"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>mutex make1<span class="op">()</span> <span class="op">{</span> <span class="cf">return</span> <span class="bu">std::</span>mutex<span class="op">{};</span> <span class="op">}</span> <span class="co">// C++17 合法</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="co">// std::mutex make2() { std::mutex m; return m; } // 不合法</span></span></code></pre></div>
+<p><code>std::mutex</code> 既不能复制，也不能移动。<code>make1</code> 从一开始就只构造一个结果对象。<code>make2</code> 却得保证即使编译器不做 NRVO，返回语句也合法，因此通不过编译。</p>
+<p>回到开头的例子，把 <code>lock</code> 声明为 <code>const</code> 也会遇到麻烦。普通的移动构造函数需要一个非 <code>const</code> 右值引用，而 <code>unique_lock</code> 又没有复制构造函数。</p>
+<p>所以，返回符合条件的局部对象时，直接写 <code>return obj;</code>。把一个已命名的锁管理器按值传给别的函数，或者从类成员里取走它，通常才需要显式写 <code>std::move</code>。</p>
+<p>最后再想一想，调用方究竟要用什么？如果只剩下给撤单请求 <code>R1</code> 编码并发送到网络，锁里复制好数据、按值返回就够了。把锁也一起返回，会让其他线程连网络发送都得等。只有后面还要接着修改同一份共享状态，而且中间不能让别人插手时，才值得把这把锁带出函数。</p>
 <p>延伸阅读 · <a href="https://eel.is/c++draft/class.copy.elision">复制消除规则</a> · <a href="https://eel.is/c++draft/stmt.return">返回语句</a> · <a href="https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#rf-return-move-local">F.48</a></p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="03.html">← 03</a><a href="chapter3.html#catalog-3">专题目录</a><a href="05.html">05 →</a></nav></div>
 <nav class="page-turns" aria-label="继续阅读"><a href="03.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>死锁与多锁算法</a><a href="05.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>线程安全的延迟初始化</a></nav></main></div>

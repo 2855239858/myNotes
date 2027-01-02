@@ -6,8 +6,8 @@
 <meta name="description" content="Redis 是按键存取数据的内存数据库。票务平台可以让多台应用服务器共用一份热门演出介绍，省去反复查库的开销。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -54,9 +54,10 @@
 <p>再想一步。所有详情都在整点过期，给有效期加一些随机偏移，可以分散不同键的回填时刻。最热的一场演出只对应一个键，给它抽一次随机时间仍会让所有用户在同一时刻看到它过期。对这个键，要单独做合并、提前刷新或降级。</p>
 <p>还有一种容易遗漏的旧值。甲读到林青，主办方随后把演员更正为郭禾并清掉缓存，甲却在这时才把林青写回去。给它 30 秒有效期，只能限制这次写入能维持多久，不能保证前 30 秒永远正确。需要立即更正时，可以把资料版本带进键，并让应用从可信来源取得当前版本。若每次查版本和查全文一样昂贵，就要重新衡量缓存的收益。</p>
 <h2 id="内存够放多少份和能接多少连接是两个问题">内存够放多少份，和能接多少连接是两个问题</h2>
-<p>抽样时按值类型和大小分组。若测得热点资料平均每键占 1,280 字节，八十万个活跃键就约占 977 MiB。<a href="https://redis.io/docs/latest/commands/memory-usage/">MEMORY USAGE 的定义</a>把数据和管理开销都计入键级估值。还要另外看进程常驻、分配器碎片、连接缓冲、复制和持久化的开销。上线时比较整批数据载入前后的内存变化，看看抽样有没有漏掉很少见的大对象。</p>
-<p>到期时间通常称为 TTL，决定一个键多久以后失效。<strong>驱逐</strong>则是内存紧张时，按策略提前腾出空间。S18 即使还剩 25 秒也可能被赶走。按<a href="https://redis.io/docs/latest/develop/reference/eviction/">驱逐策略说明</a>，选择近似最近最少使用的策略会优先淘汰较久没有被访问的键。</p>
-<p>选择 <code>noeviction</code> 时，读现有资料可能仍成功，需要更多内存的回填却会报错。驱逐次数很低、同一场新演出每次都查库，就该查应用有没有忽略写入错误。</p>
+<p>假设热门演出有 80 万份。从大大小小的介绍里各抽一些，用 <a href="https://redis.io/docs/latest/commands/memory-usage/">MEMORY USAGE</a> 量出每个键连同数据和管理信息平均占 1,280 字节。乘起来约 977 MiB。一台只有 1 GiB 内存的机器能放下吗？</p>
+<p>算到这里，留给其他开销的只剩约 47 MiB。进程本身、连接缓冲、分配器留下的空隙都要占空间。启用复制或追加日志后，部分缓冲甚至不计入 Redis 判断是否要驱逐数据的 <code>maxmemory</code>。我会把这批数据装进去，观察常驻内存涨了多少，再在正常写入和复制时看峰值。</p>
+<p>还有个更容易误判的现象。S18 刚写进去 5 秒，设了 30 秒才过期，怎么已经查不到了？有效期（TTL）管的是这个键多久以后过期。内存不够时，Redis 还可能按<a href="https://redis.io/docs/latest/develop/reference/eviction/">驱逐策略</a>提前腾出空间。例如选 <code>allkeys-lru</code>，它会从所有键中抽样，优先淘汰较久没用过的键。</p>
+<p>要是选了 <code>noeviction</code> 呢？现有介绍还能读，给新演出写缓存却可能收到内存不足的错误。若监控里几乎没有驱逐，某场新演出却每次都查数据库，先翻一下那条 <code>SET</code> 的返回值。</p>
 <p><a href="https://redis.io/docs/latest/develop/reference/clients/">客户端连接文档</a>给出常见默认上限 10,000，还会受到系统文件描述符限制。连接能同时存在，并不说明能同时运行相同数量的命令。<a href="https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/latency/">Redis 延迟诊断指南</a>解释了常规命令执行以单线程为主。若客户端耗时很高而 <a href="https://redis.io/docs/latest/commands/slowlog/">Slow Log</a>很干净，还得看先前命令造成的等待、客户端连接池和大响应传输，慢日志计的是命令执行时间。</p>
 <h2 id="再加几个分片哪部分工作会搬走">再加几个分片，哪部分工作会搬走</h2>
 <p>把不同键交给不同机器存放，叫作分片。<a href="https://github.blog/engineering/infrastructure/how-we-scaled-github-api-sharded-replicated-rate-limiter-redis/">GitHub 的限流器改造记录</a>描述了由客户端决定访问哪个分片、后端配有副本的做法。排查一台机器停机后流量去了哪里，先确认是谁在维护这张路由表。</p>

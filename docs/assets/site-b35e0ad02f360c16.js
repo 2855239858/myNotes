@@ -80,7 +80,7 @@
         const clipped = el.scrollWidth > el.clientWidth;
         if (clipped) el.tabIndex=0;
         else el.removeAttribute('tabindex');
-        if (!el.matches('.sd-article .scroll')) continue;
+        if (!el.matches('.scroll') || !el.querySelector('table')) continue;
         const tip = el.previousElementSibling;
         const needsTip = el.scrollWidth - el.clientWidth > 4;
         if (needsTip && !tip?.matches('.sd-table-tip')) {
@@ -154,10 +154,12 @@
     const query=input.value.trim().split(/\s+/).map(norm).filter(Boolean);
     const ranked=[];
     entries ??= window.notesIndex.map(([url,title,caption,body,sub=''])=>({
-      url,title,caption,sub,t:norm(title),c:norm(caption),b:norm(body),s:norm(sub)
+      url,title,caption,sub,t:norm(title),c:norm(caption),b:norm(body),s:norm(sub),
+      // Keep the word boundaries that norm removes. CAS outranks Cassandra.
+      words:(title.normalize('NFKC').match(/[a-z][a-z0-9_]*(?:\+\+)?/gi)||[]).map(norm)
     }));
-    for (const {url,title,caption,sub,t,c,b,s} of entries) {
-      const score=query.map(q=>t===q?40:t.includes(q)?20:s.includes(q)?14:c.includes(q)?10:b.includes(q)?2:0);
+    for (const {url,title,caption,sub,t,c,b,s,words} of entries) {
+      const score=query.map(q=>t===q?40:words.includes(q)?28:t.includes(q)?20:s.includes(q)?14:c.includes(q)?10:b.includes(q)?2:0);
       if(score.includes(0))continue;
       if(!query.length && !caption.includes('章节导读') && !url.endsWith('#case'))continue;
       ranked.push({url,title,caption,sub,score:score.reduce((n,x)=>n+x,0)});

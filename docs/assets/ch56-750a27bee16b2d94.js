@@ -16,19 +16,19 @@
     buttons.forEach((b,j) => b.setAttribute('aria-pressed', String(i === j)));
   }
   function publish() {
-    const [buttons, view] = setup('实验 · 补齐一条同步链',
-      '固定读取到 true，切换写入、读取与价格类型。假设没有其他同步。',
+    const [buttons, view] = setup('实验 · 看到 ready 为真，可以读价格了吗？',
+      '假设这次确实读到了 true，两个线程没有其他同步。点一下按钮，取消 release 或 acquire，看看只用 relaxed 会怎样。',
       ['写端 release','读端 acquire','价格改用原子']);
     const on = [true, true, false];
     function draw() {
       buttons.forEach((b,i) => b.setAttribute('aria-pressed', String(on[i])));
       const [release, acquire, atomic] = on, ok = release && acquire;
       const verdict = ok ? '保证读到 42' : atomic ? '允许读到 0 或 42' : '数据竞争 · 未定义行为';
-      const why = ok ? '两端配对，普通或原子的价格访问都有 happens-before。' :
-        atomic ? '价格用 relaxed 读写，消除了数据竞争，但标志没有传递这次价格更新。' :
-        '标志读到了 true，却缺少同步边。普通价格的读写没有顺序保证。';
+      const why = ok ? '读到的 true 就是这次 release 写的。行情线程先写好价格，交易线程才去读。' :
+        atomic ? '把价格也改为原子变量，两次访问就没有了数据竞争。但看到新标志，仍可能读到旧价格。' :
+        '读到了 true，可两个线程没有通过标志建立同步。普通整数的读写发生了数据竞争。';
       view.innerHTML = '<div class="path"><span>写价格 42<br>store · '+(release?'release':'relaxed')+
-        '</span><b>'+(ok?'同步 →':'缺边')+'</b><span>load · '+(acquire?'acquire':'relaxed')+
+        '</span><b>'+(ok?'同步 →':'未同步')+'</b><span>load · '+(acquire?'acquire':'relaxed')+
         '<br>读取价格</span></div><strong class="verdict">'+verdict+'</strong>'+why;
     }
     buttons.forEach((b,i) => b.onclick=()=>{on[i]=!on[i];draw()});
@@ -36,17 +36,17 @@
   }
   function buffer() {
     const [buttons, view] = setup('实验 · 哪些读数能同时出现？',
-      '选择两个线程共同使用的写 / 读顺序。每格显示一组 (r1, r2) 的标准允许性。',
+      '两个线程都先写 1，再读对方的值。选一组内存序，看看哪些读数组合符合 C++ 的规则。',
       ['relaxed / relaxed','release / acquire','全部 seq_cst']);
     function draw(mode) {
       select(buttons,mode);
       view.innerHTML='<div class="outcomes">'+['0, 0','0, 1','1, 0','1, 1'].map((p,j)=>{
         const blocked = mode===2 && j===0;
         return '<span class="'+(blocked?'blocked':'')+'">('+p+')　'+(blocked?'禁止':'允许')+'</span>';
-      }).join('')+'</div><strong class="verdict">'+(mode===2?'双零要求出现顺序环':'双零有合法解释')+
-        '</strong>'+['每个对象各自满足一致性，没有跨对象总序要求。',
-          '若两次都读初始值，就没有一次读自对方的发布。两对操作没有形成跨线程同步。',
-          '在 SC 总序中，写 x 要先于读 y，读 y 又要先于写 y。对称地，写 y 要先于写 x，矛盾。'][mode];
+      }).join('')+'</div><strong class="verdict">'+(mode===2?'不可能都读到 0':'两人都可能读到 0')+
+        '</strong>'+['x 和 y 各有自己的修改顺序，两边都可能读到对方的初值。',
+          '如果都读到了初值，就没有人读到对方用 release 写的 1，这两次读取也就没有和对方同步。',
+          '要同时读到 0，写 x 得排在写 y 前面，写 y 又得排在写 x 前面。四步无法排成同一个顺序。'][mode];
     }
     buttons.forEach((b,i)=>b.onclick=()=>draw(i));
     draw(1);
@@ -73,37 +73,37 @@
     again.onclick=()=>{step=0;draw()};
     draw();
   }
-  const empty = ['持有头锁','尚未入队','C 检查到空并释放尾锁，仍持有头锁。'];
-  const push = ['尚未入睡','队列有 1 项','P 取得尾锁，填入任务后释放尾锁。'];
+  const empty = ['拿着头锁','还没入队','C 发现队列是空的。它刚放开尾锁，头锁还在手里。'];
+  const push = ['还没睡下','队列有 1 项','P 拿到尾锁，放进一条消息，又放开尾锁。'];
   const balance = ['100 + 0','尚未读取','A 有 100，B 有 0。两者属于不同桶。'];
   switch(root.dataset.experiment) {
     case 'publish': publish(); break;
     case 'buffer': buffer(); break;
     case 'wake':
-      timeline('实验 · 把入队放在检查与等待之间','单个消费者 C，单个生产者 P。切换方案后逐步执行同一段交错。',[
+      timeline('实验 · 消息到了，为什么没醒？','消费者 C 刚看完队列，生产者 P 就放进一条消息。试试先拿一次头锁再通知，会有什么不同。',[
         ['直接通知','消费者 C','生产者 P',[empty,push,
-          ['尚未入睡','已通知','P 立即通知。等待集合还是空的。'],
+          ['还没睡下','已通知','P 发完了通知。这时还没有人在等。'],
           ['等待中','不再有操作','C 释放头锁并睡眠。任务仍在队列里，C 可能一直等下去。']]],
-        ['先交接头锁','消费者 C','生产者 P',[empty,push,
-          ['持有头锁','等头锁','P 尝试拿头锁，被 C 挡住，尚不能通知。'],
-          ['进入等待','通过头锁','C 原子地释放头锁并进入等待。P 取得并释放头锁。'],
+        ['先拿一次头锁','消费者 C','生产者 P',[empty,push,
+          ['拿着头锁','等头锁','头锁还在 C 手中。P 拿不到头锁，暂时还不能发通知。'],
+          ['进入等待','已放开头锁','C 放开头锁，同时进入等待。P 这才拿到头锁，随即放开。'],
           ['被唤醒','已通知','P 通知 C，C 重新获取头锁，检查时发现任务。'],
-          ['取走任务','队列已空','C 从头部摘下这一个节点。']]]
+          ['取走任务','队列已空','C 从队首摘下节点，取走了这条消息。']]]
       ]); break;
     case 'snapshot':
-      timeline('实验 · 账户总额到底是多少？','一次转账把 A 的 100 全部转给 B。写者始终同时持有两把写锁。',[
+      timeline('实验 · 账户总额到底是多少？','从 A 向 B 转 100 元。转账时同时锁住两个账户。对账时，试试先查 A 和先查 B。',[
         ['先读 A','真实余额 A + B','读者记录',[balance,
           ['100 + 0','A = 100','读 A 后放开第一把锁。'],
           ['0 + 100','A = 100','转账完成，两个余额已经一起改变。'],
-          ['0 + 100','合计 200','读到 B = 100。旧 A 和新 B 被重复计算。']]],
+          ['0 + 100','合计 200','又读到 B 有 100 元。同一笔钱在 A 和 B 各算了一次。']]],
         ['先读 B','真实余额 A + B','读者记录',[balance,
           ['100 + 0','B = 0','读 B 后放开第一把锁。'],
           ['0 + 100','B = 0','转账完成。'],
-          ['0 + 100','合计 0','读到 A = 0。旧 B 和新 A 都没有这笔钱。']]],
+          ['0 + 100','合计 0','又读到 A 是 0 元。这一次，两个账户都没算进这笔钱。']]],
         ['保留两把锁','真实余额 A + B','读者记录',[balance,
-          ['100 + 0','已锁 A、B','按桶编号递增获取读锁，复制 A = 100。'],
-          ['100 + 0','合计 100','写者不能取得两把独占锁。读者复制 B = 0 后释放读锁。'],
-          ['0 + 100','合计 100','现在转账才能完成，快照对应转账之前的完整状态。']]]
+          ['100 + 0','已锁 A、B','按桶号从小到大拿到两把读锁，先读出 A 有 100 元。'],
+          ['100 + 0','合计 100','转账还得等。对账线程查完 B 的 0 元，才放开两把锁。'],
+          ['0 + 100','合计 100','现在才轮到转账。刚才记下的两个余额都来自转账之前。']]]
       ]); break;
   }
 })();

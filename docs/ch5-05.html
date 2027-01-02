@@ -6,8 +6,8 @@
 <meta name="description" content="§5.3.1–2、§5.3.6 · Synchronizes-with / Happens-before">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script><script defer src="assets/ch56-e610d02a09bd7fbd.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script><script defer src="assets/ch56-750a27bee16b2d94.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -23,16 +23,16 @@
 <div class="wrap reading">
 <details class="chapter-rail" open>
 <summary>第五章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
-<nav aria-label="章节主线"><a href="chapter5.html">章节导读</a><a href="ch5-01.html"><span class="ordinal">01</span>从一个对象里找出发生冲突的位置</a><a href="ch5-04.html"><span class="ordinal">04</span>原子指针、复合值与对象寿命</a><a href="ch5-05.html" aria-current="page"><span class="ordinal">05</span>看到 ready，能读价格了吗？</a><a href="ch5-09.html"><span class="ordinal">09</span>从一次发布到可复用的行情槽</a></nav>
+<nav aria-label="章节主线"><a href="chapter5.html">章节导读</a><a href="ch5-01.html"><span class="ordinal">01</span>两个线程各改一个字段，会互相干扰吗？</a><a href="ch5-04.html"><span class="ordinal">04</span>原子指针、复合值与对象寿命</a><a href="ch5-05.html" aria-current="page"><span class="ordinal">05</span>看到 ready，能读价格了吗？</a><a href="ch5-09.html"><span class="ordinal">09</span>同一块内存，什么时候能写下一条行情？</a></nav>
 <nav aria-label="本章资料" class="rail-end"><a href="chapter5.html#catalog-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
 <a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
 <a href="labs.html#labs-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
-<a href="chapter5-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#一条证明要交代四个动作">一条证明要交代四个动作</a><a href="#换回整份订单还能用同一条证明吗">换回整份订单，还能用同一条证明吗？</a><a href="#最常漏掉的是读自哪一次写">最常漏掉的是“读自哪一次写”</a><a href="#在日志上怎么画">在日志上怎么画</a></nav></details>
+<a href="chapter5-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#为什么这一次能读到-42">为什么这一次能读到 42？</a><a href="#换回整份订单还能用同一条证明吗">换回整份订单，还能用同一条证明吗？</a><a href="#两个人都写了-true读到的是谁的">两个人都写了 true，读到的是谁的？</a><a href="#换一段代码自己试试">换一段代码，自己试试</a></nav></details>
 <main id="main" class="reader" data-chapter="5" data-read="看到 ready，能读价格了吗？">
 <header class="reader-head"><div class="kicker">第五章 / 主线 3/4 · 专题 05 · <a href="chapter5.html#group-05">同步关系与内存序</a></div><h1>看到 ready，能读价格了吗？</h1>
 <p class="subtitle">§5.3.1–2、§5.3.6 · Synchronizes-with / Happens-before</p></header>
-<div class="prose"><p>订单有三个数量字段。先把它们缩成一个普通的价格字段，保留同一个问题。读者看到 <code>ready</code> 时，写者之前准备的数据对它可见吗？</p>
-<p>一个写者，一个读者，只发布一次。线程启动前 <code>ready</code> 为 false，<code>price</code> 为 0。写者用 release 发布，读者用 acquire 获取。若把一端改成只保证标志本身原子性和一致性的 relaxed，结果如何？</p>
+<div class="prose"><p>行情线程收到了新价格 42，它把价格写到一个普通的 <code>int</code> 里，再用原子变量 <code>ready</code> 通知交易线程。把标志改成原子的，价格本身还要不要也改成原子的？</p>
+<p>先看最简单的一次报价。只有一个线程写，一个线程读，开始时 <code>ready</code> 为 <code>false</code>，<code>price</code> 是 0。看代码时，先猜下面三种情况会怎样。两边保留 <code>release</code> 和 <code>acquire</code>，只去掉其中一个，或者把价格也改成原子变量。</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> price <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic<span class="op">&lt;</span><span class="dt">bool</span><span class="op">&gt;</span> ready<span class="op">{</span><span class="kw">false</span><span class="op">};</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a></span>
@@ -42,28 +42,32 @@
 <span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="co">// 交易线程</span></span>
 <span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>ready<span class="op">.</span>load<span class="op">(</span><span class="bu">std::</span>memory_order_acquire<span class="op">))</span> <span class="op">{</span> <span class="co">// L</span></span>
-<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    <span class="ot">assert</span><span class="op">(</span>price <span class="op">==</span> <span class="dv">42</span><span class="op">);</span>                     <span class="co">// R</span></span>
-<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    <span class="at">const</span> <span class="dt">int</span> observed <span class="op">=</span> price<span class="op">;</span>               <span class="co">// R</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    <span class="ot">assert</span><span class="op">(</span>observed <span class="op">==</span> <span class="dv">42</span><span class="op">);</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
 <div class="lab4 lab56" id="publish" data-experiment="publish"><noscript>启用 JavaScript 进行推演，或继续阅读下文。</noscript></div>
 
-<h2 id="一条证明要交代四个动作">一条证明要交代四个动作</h2>
-<ol type="1">
-<li>W <strong>sequenced-before</strong> S。写价格在本线程先于发布标志。</li>
-<li>L 读到 S 写的 true。本例只有 S 能写 true。相匹配的 release 和 acquire 在同一原子对象上建立 <strong>synchronizes-with</strong>。</li>
-<li>L <strong>sequenced-before</strong> R。读取价格发生在条件成立之后。</li>
-<li>对这里的普通 acquire/release，利用传递性得到 W <strong>happens-before</strong> R。W 写入 42 后再无其他写，断言成立。</li>
-</ol>
-<p>L 若读到 false，代码不会访问价格。这条路径安全，但没有保证本次一定看到 true。若 S 或 L 换成 relaxed，读到 true 仍然可能。此时没有其他同步，普通 W 与 R 缺少顺序，执行出现数据竞争。把价格也改成原子并使用 relaxed 可以消除这对访问的数据竞争，却仍可能看到初值。</p>
+<h2 id="为什么这一次能读到-42"><span id="一条证明要交代四个动作">为什么这一次能读到 42？</span></h2>
+<p>从断言往上找。交易线程在 R 读价格，行情线程在 W 写价格。它们没拿同一把锁，代码里还有什么能把 W 和 R 的先后定下来？</p>
+<ul>
+<li>行情线程先把价格写成 42，才会把标志设为真。也就是 W → S。</li>
+<li>交易线程先检查标志，通过才会去读价格。也就是 L → R。这两段线程内部的顺序都叫 <em>sequenced-before</em>。</li>
+<li>现在看中间的 S → L。只有 S 写过 <code>true</code>，所以 L 一旦读到 <code>true</code>，就知道这次 <code>acquire</code> 读到了哪一次 <code>release</code> 的结果。S 与 L 之间的这种同步叫 <em>synchronizes-with</em>。</li>
+</ul>
+<p>把三段连起来，W → S → L → R，于是 W <strong>happens-before</strong> R。之后没人再改价格，读到的就是 42。L 如果读到 <code>false</code> 呢？交易线程不会去碰 <code>price</code>，这也安全，只是还没拿到这份报价。</p>
+<p>试着在上面的实验里先关掉 <code>release</code> 或 <code>acquire</code>，让这一端改用 <code>relaxed</code>。标志依然可以读到 <code>true</code>，S 和 L 却不再同步。这时读写普通 <code>price</code> 会发生数据竞争，行为未定义。不能把它理解成“偶尔读到上次的价格”。</p>
+<p>接着把价格也换成原子变量，仍然用 <code>relaxed</code> 读写价格。这次没有数据竞争了，可因为标志那边还没恢复同步，价格读到 0 或 42 都有可能。</p>
 <h2 id="换回整份订单还能用同一条证明吗">换回整份订单，还能用同一条证明吗？</h2>
-<p>可以。假设 O-1042 的终态只发布一次，W 是依次写入成交 55、仍有效 0、已撤销 45 三个普通字段，R 是读者在看到 true 后复制三项。只要三次写都在 S 前，三次读都在 L 后，且没有其他写者或重用，证明对每一对冲突访问都成立。</p>
-<p>若只写完前两项就先将 <code>ready</code> 设为 true，再写最后一项，读者可能与最后一次写发生数据竞争。把标志的 store 改成 seq_cst 也无法让最后一项进入已经完成的发布。</p>
-<h2 id="最常漏掉的是读自哪一次写">最常漏掉的是“读自哪一次写”</h2>
-<p>两个行情源都可以写 true 时，单看数值无法认定 L 读自哪位写者。即使两位写者都用 release，它们对同一份普通价格的写也需要彼此有序。可用每个源一份不可变版本，或者在同一把锁内完成更新。</p>
-<p>另一种情形是发布后马上覆盖价格。S→L 只覆盖 S 之前的动作，不能把之后的写放到 R 后面。循环复用需要<a href="ch5-09.html">反向确认</a>。</p>
-<h2 id="在日志上怎么画">在日志上怎么画</h2>
-<p>给同一请求的事件标上 W、S、L、R。先标每线程内的顺序，再根据协议标出 L 能读到的每个来源。若某条路径缺边，时间戳、睡眠和“机器上一直如此”都无法补上。可回看<a href="19.html">第三章的 happens-before</a>，用解锁和加锁替换中间两个动作。</p>
+<p>可以。假设 <code>O-1042</code> 的最终状态只发布一次。把 W 换成依次写好已成交 55 股、仍有效 0 股、已撤销 45 股。把 R 换成复制这三列。所有写都在 S 之前，所有读都在 L 之后，期间没有人再改这份订单，那么刚才的推理对三列分别都成立。</p>
+<p>现在故意把“已撤销 45 股”挪到 <code>ready.store</code> 后面。交易线程看见 <code>true</code> 就开始读，写最后一列的线程可能还没动手。这两次普通读写之间没有同步。就算把 <code>store</code> 加强到 <code>seq_cst</code>，也没法把它后面的写入算进这次发布。</p>
+<h2 id="两个人都写了-true读到的是谁的"><span id="最常漏掉的是读自哪一次写">两个人都写了 true，读到的是谁的？</span></h2>
+<p>假如两个行情源都用 <code>release</code> 把 <code>ready</code> 设成 <code>true</code>，交易线程只看真假，认不出是哪一个行情源发来的通知。更早就有个麻烦，两边如果同时改同一份普通价格，它们之间也需要同步。可以让每个行情源各自发布一份只读快照，或用同一把锁保护更新和读取。</p>
+<p>即使只有一个行情源，写完 42 就紧接着写 43 也有同样的风险。我们已经知道第一次写排在读之前，还得让写入方知道<a href="ch5-09.html">什么时候读完了</a>，才好把 42 覆盖掉。</p>
+<h2 id="换一段代码自己试试"><span id="在日志上怎么画">换一段代码，自己试试</span></h2>
+<p>在纸上写下普通数据的写入 W 和读取 R。找出中间传消息的 S 和 L，圈出所有可能让 L 读到 <code>true</code> 的写入。逐个检查，每一种情况下都能把 W 排到 R 前面吗？</p>
+<p>日志里哪个时间戳更早、线程睡过多久，都回答不了这个问题。也可以回看<a href="19.html">第三章的同一个例子</a>，试着把 S 和 L 换成一把锁的解锁与加锁。</p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="ch5-04.html">← 04</a><a href="chapter5.html#catalog-5">专题目录</a><a href="ch5-06.html">06 →</a></nav></div>
-<nav class="page-turns" aria-label="继续阅读"><a href="ch5-04.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>原子指针、复合值与对象寿命</a><a href="ch5-09.html"><small>下一篇主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>从一次发布到可复用的行情槽</a></nav></main></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="ch5-04.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>原子指针、复合值与对象寿命</a><a href="ch5-09.html"><small>下一篇主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>同一块内存，什么时候能写下一条行情？</a></nav></main></div>
 <footer class="site-foot"><div class="wrap">
 <a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
 <a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>

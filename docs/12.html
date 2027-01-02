@@ -6,8 +6,8 @@
 <meta name="description" content="操作系统 · Futex / Fast path / Slow path">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -31,14 +31,15 @@
 <main id="main" class="reader" data-chapter="3" data-read="Linux mutex 如何等待">
 <header class="reader-head"><div class="kicker">第三章 / 拓展 · 专题 12 · <a href="chapter3.html#group-10">缓存、竞争与调度</a></div><h1>Linux mutex 如何等待</h1>
 <p class="subtitle">操作系统 · Futex / Fast path / Slow path</p></header>
-<div class="prose"><p>采样显示网关每秒执行很多次 <code>lock()</code>，系统调用跟踪里却几乎看不到 <code>futex</code>。这两个观察可以同时成立。Linux 上常见的普通 pthread mutex 在无竞争时可以在用户态通过原子操作完成快速路径。C++ 标准没有指定 <code>std::mutex</code> 的实现。</p>
+<div class="prose"><p>在网关里给 <code>lock()</code> 加上计数，每秒调用很多次。再用 <code>strace</code> 跟踪，几乎没见到 <code>futex</code> 系统调用。锁被编译器优化掉了吗？</p>
+<p>很可能这些锁大部分时间没人抢。在 Linux 上，常见的普通 pthread 互斥量可以只用用户态的原子操作完成一次无竞争的加锁。真要让线程睡下去，才需要内核帮忙。<code>futex</code> 就是 Linux 提供的这样一种等待和唤醒机制。C++ 标准没有规定 <code>std::mutex</code> 必须这样实现。</p>
 <h2 id="从一次-cas-到休眠">从一次 CAS 到休眠</h2>
-<p>假设用 0 表示空闲，1 表示持有，2 表示持有且可能有人在等。这里的 0、1、2 只为演示一种实现，不应依赖 <code>std::mutex</code> 的内部布局。</p>
+<p>把记录锁状态的整数叫作“锁字”。下面借三个数字说明一种常见的思路。0 代表空闲，1 代表有人持锁，2 代表有人持锁而且可能还有人在等。这是为了讲清过程选的编码，不能拿它去读 <code>std::mutex</code> 的内部数据。</p>
 <ol type="1">
-<li>线程 A 用原子比较交换把空闲状态改成已持有，成功时取得 acquire 语义。</li>
-<li>B 竞争失败，可能短暂自旋，再按协议标记存在等待者。</li>
-<li>B 调用 FUTEX_WAIT，传入锁字地址和预期值 2。若值已改变，返回 EAGAIN，B 重新检查。</li>
-<li>A 以 release 语义解锁，必要时调用 FUTEX_WAKE。醒来的 B 还需按锁协议重试。</li>
+<li>A 尝试把 0 改成 1。比较和修改合在一次原子操作里，叫比较交换（CAS）。如果原来确实是 0，A 就拿到了锁，根本不必进内核。</li>
+<li>B 也试了一次，发现锁还在 A 手里。它可能先在原地试几次，仍没拿到，就把状态标成 2，提醒解锁的人可能有人在等。</li>
+<li>B 调用 <code>FUTEX_WAIT</code>，交给内核锁字的地址和期望值 2。它的意思是“如果这里还是 2，我就等”。</li>
+<li>A 把锁字改回 0。看到之前的值是 2，A 会用 <code>FUTEX_WAKE</code> 唤醒等待者。B 醒来以后还要重新尝试加锁。</li>
 </ol>
 <h2 id="为什么等待前必须再比较">为什么等待前必须再比较？</h2>
 <div class="scroll"><table>
@@ -67,10 +68,12 @@
 </tr>
 </tbody>
 </table></div>
-<p>如果 B 无条件睡下去，下一次唤醒可能永远不来。Futex 将比较锁字与进入等待原子地协调起来。此处 A 已将锁字从 2 改为 0，B 对 2 的等待条件不成立，调用返回 <code>EAGAIN</code>。若 B 先完成比较并开始阻塞，A 在解锁后就能通过唤醒操作找到等待者。</p>
+<p>如果 B 直接睡下去，它就错过了 A 的通知。以后再也没人来碰这把锁的话，谁来叫醒 B？</p>
+<p>关键在第三步。内核把“检查这里是不是 2”和“开始等待”连成一个原子操作。如果 A 已经把 2 改回 0，B 的等待就会立即失败，错误码是 <code>EAGAIN</code>。B 回到用户态重新检查即可。反过来，如果 B 已经开始等待，A 随后的唤醒操作就能找到它。</p>
 <h2 id="被唤醒就持锁了吗">被唤醒就持锁了吗？</h2>
-<p>普通 FUTEX_WAKE 只是让等待者重新有机会运行。另一个线程可能先取得锁。返回还可能与信号、超时或虚假唤醒有关。正确实现必须重新检查状态，并处理等待者标记和内存顺序。不能把一次 WAIT/WAKE 当作完整的 C++ mutex。</p>
-<p><strong>怎样判断是不是该调锁？</strong> 在 Linux 上，可用 <code>strace -f -c -e futex ./app</code> 粗看进程各线程的调用量。条件变量、线程退出和其他库操作也可能用到 futex。把采样与业务锁的等待时间、调度记录放在一起看。跟踪工具本身会影响时延，性能基线应单独测量。</p>
+<p>还没有。普通的 <code>FUTEX_WAKE</code> 只是让 B 有机会重新运行。等它真跑起来，另一个线程 C 可能已经拿到了锁。等待也可能因信号、超时或其他原因返回，所以每次回来都要重新检查。</p>
+<p>完整的互斥量还要维护等待者的标记，并且保证下一位持锁者能看见前一位的修改。通常解锁用 <code>release</code> 语义，成功加锁用 <code>acquire</code> 语义。单独一对 <code>WAIT</code> 和 <code>WAKE</code> 解决不了这些事。</p>
+<p><strong>怎么查自己的程序？</strong> 可以先用 <code>strace -f -c -e futex ./app</code> 看各线程总共发出了多少次这类系统调用。条件变量、线程退出和一些库操作也会用到 <code>futex</code>。看到调用多，还得把时间和具体的锁、线程调度记录对上。跟踪本身会拖慢程序，测正常时延时记得另跑一轮。</p>
 <p>参考 · <a href="https://man7.org/linux/man-pages/man2/futex.2.html">futex(2)</a> · <a href="https://man7.org/linux/man-pages/man2/FUTEX_WAIT.2const.html">FUTEX_WAIT</a></p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="11.html">← 11</a><a href="chapter3.html#catalog-3">专题目录</a><a href="13.html">13 →</a></nav></div>
 <nav class="page-turns" aria-label="继续阅读"><a href="11.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>缓存行争用与伪共享</a><a href="13.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>自旋锁的成本</a></nav></main></div>

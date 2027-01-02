@@ -6,8 +6,8 @@
 <meta name="description" content="WebSocket 是让客户端和服务器在同一条连接上随时双向发送消息的协议。群里出现新消息时，服务端可以主动推送，手机不用每隔几秒发请求询问。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -55,11 +55,13 @@
 <p><a href="https://slack.engineering/real-time-messaging/">Slack 的实时消息架构</a>区分维护用户连接和订阅的网关服务，以及按频道组织工作的频道服务。分开这两类状态，能按频道寻找需要转发的网关，也能让网关就近把消息送给连接着的设备。下面的数字用于估算，不是该团队的实测数据。</p>
 <p>假设群里有 600 个在线接收连接，分布在 8 台网关上。一条输入变成多份输出的过程叫扇出。每秒有 20 条新消息，每条应用数据约 1 KiB。</p>
 <p>若频道服务按网关合并，同一条消息先跨机传 8 份，合计每秒约 160 KiB。网关最终仍要发送 12,000 份，合计每秒约 11.72 MiB。减少内部流量以后，最忙网关的出口仍可能成为瓶颈，还要看这 600 条连接是否均匀分布。</p>
-<p>空闲成本则是另一道题。<a href="https://websockets.readthedocs.io/en/15.0/topics/memory.html">Python websockets 15 的内存说明</a>给出了 asyncio 实现的示例基线，默认每连接约 64 KiB，关闭压缩约 14 KiB。</p>
-<p>若一台机器保持 50,000 条连接，按前一个口径粗算约 3.05 GiB，还没有加入应用会话、积压消息和操作系统缓冲。关闭压缩可能减少连接内存，却会增加部分消息的传输字节，需要用自己的消息内容测量。</p>
+<p>现在让群里所有人都停下来，一条消息也不发。网关的出口带宽降下来了，内存也会跟着空出来吗？</p>
+<p>只要连接还开着，网关就得记住每个连接的状态。以 <a href="https://websockets.readthedocs.io/en/15.0/topics/memory.html">Python websockets 15 的 asyncio 实现</a>为例，默认设置下每条连接约用 64 KiB，完全关闭压缩后约用 14 KiB。</p>
+<p>一台机器挂着 50,000 条连接，光这一项就从 <code>50,000 × 64 KiB ≈ 3.05 GiB</code> 变成了约 684 MiB。应用自己的会话、积压的消息和操作系统的缓冲区还没算。关掉压缩可能会多发不少字节，所以还得拿同一批聊天消息比较两次的出口流量。</p>
 <h2 id="一个慢接收者能拖住整群吗">一个慢接收者能拖住整群吗</h2>
 <p>若程序顺序遍历连接，并且每次都等对方的发送缓冲有空位再继续，排在慢设备后面的群友也要等。把发送改成独立任务，又可能在持续拥塞时堆出越来越多的待发数据。当发送端因为接收端跟不上而被迫放慢，这种作用叫反压。<a href="https://websockets.readthedocs.io/en/15.0/topics/broadcast.html">websockets 关于广播与反压的讨论</a>说明了这种矛盾。</p>
-<p>先区分可覆盖的状态和需要保留的历史。「正在输入」的旧状态可以被新状态替代，聊天正文则需要保留可恢复的顺序。可以给每个连接设待发字节上限。慢设备超过上限时暂停实时推送或断开，恢复后从持久历史补齐。上限越小，峰值内存越可控，重连与补读压力也可能越大。</p>
+<p>可以先给每个连接的待发队列定一个字节上限。假设上限是 256 KiB，即使只有 1,000 台设备同时把队列积满，光排队的消息就有约 250 MiB。这个数字还没算消息在程序里的管理开销，也没考虑不同连接能否共用同一份内容。</p>
+<p>碰到上限时，旧的“正在输入”提示可以直接换成最新状态。聊天正文还得按顺序补回来，可以暂停推送或断开连接，让设备恢复后从已保存的历史中接着读。上限定得越小，越要留意重连和补读带来的流量。</p>
 <p>如果设备已经收到 G84，却缺少 G83，不能简单把最大的已见序号当作连续确认点。可保存连续前缀 G82，并暂存乱序到达的 G84。等 G83 补回再推进。这个策略还要求序列定义明确。若存在对该设备不可见的消息或永久跳号，就要由服务端给出可继续读取的位置，不能无限等待一个本就不存在的编号。</p>
 <h2 id="先复现资源压力再验证送达">先复现资源压力，再验证送达</h2>
 <p>在实验室依次连接业务事件、WebSocket 和自定义服务，末端代表接收端处理工作。平稳等间隔输入每秒 100 条，每条 4 KiB，持续 5 秒。把 WebSocket 放到一台 2 核、8 GiB 的自建服务器，操作系统需要用文件描述符跟踪打开的连接，给这台主机的描述符上限填 65,536，每连接基线内存 64 KiB。</p>

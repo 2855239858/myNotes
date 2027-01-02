@@ -6,8 +6,8 @@
 <meta name="description" content="并发操作的同步 · 30 题自测和模拟面试">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script><script defer src="assets/quiz-5bd22fce90e586b7.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script><script defer src="assets/quiz-5bd22fce90e586b7.js"></script>
 </head><body class="" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -21,107 +21,107 @@
 </div></header>
 <main class="wrap quiz" id="main" data-key="yunchuan.cxx.ch4.v1"><nav class="crumbs" aria-label="位置"><a href="review.html">章节自测</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter4.html">并发操作的同步</a></nav><div class="line"><h1>第四章 · 掌握进度</h1><output id="score" aria-live="polite">0 / 30</output></div>
 <progress max="30" value="0" aria-label="掌握进度"></progress>
-<p>点击题目查看或隐藏答案。能独立讲清原理并举出实例后，再勾选左侧圆圈。</p>
+<p>先试着说出自己的答案，再点题目核对。能独立解释并举出例子了，就勾选左边的圆圈。</p>
 <nav><button id="interview">开始模拟面试</button><button id="filter" aria-pressed="false">只看未掌握</button><button id="expand">全部展开</button><button id="copy">复制复习清单</button></nav>
 <p id="notice" role="status"></p><textarea hidden aria-label="复习清单"></textarea>
 <nav id="controls" hidden><button id="prev">上一题</button><output id="position"></output><button id="next">下一题</button></nav>
-<div class="questions"><section><h2><span></span>条件变量与队列</h2>
+<div class="questions"><section><h2><span></span>等消息的线程醒来后，该检查什么？</h2>
 <article id="question-01"><label><input type="checkbox" aria-label="掌握第 1 题"></label>
-<details><summary><i>01</i>先通知，消费者后启动，会永远睡下去吗？</summary><div class="answer">通知本身不会保留。若生产者已经在同一互斥协议下把持久谓词设为真，消费者检查时会直接通过。
-<p><b>追问　</b>连续到达成交和撤销确认，只有一个 ready 标志能保留两条消息吗？</p><a href="ch4-01.html" target="_blank" rel="noopener">回看 01 · 条件变量到底在等什么？ ↗</a></div></details></article>
+<details><summary><i>01</i>生产者已经写好数据、发完通知，读者才启动。读者还要等下一次通知吗？</summary><div class="answer">不用。前提是生产者在锁内写好数据并把 ready 设为真，读者拿同一把锁检查时它仍为真。带谓词的 wait 会直接通过。留到现在的是状态，那次通知并不会保存下来。
+<p><b>追问　</b>如果成交和撤单确认先后到达，两次都只写 ready = true，读者怎么知道要处理几条消息？</p><a href="ch4-01.html" target="_blank" rel="noopener">回看 01 · 条件变量把线程唤醒后，为什么还要再检查一次？ ↗</a></div></details></article>
 <article id="question-02"><label><input type="checkbox" aria-label="掌握第 2 题"></label>
-<details><summary><i>02</i>wait 为什么要接收 unique_lock？</summary><div class="answer">需要原子地解锁并进入等待，返回前重新加锁。调用者随后仍持锁。
-<p><b>追问　</b>如果等待时一直占着生产者需要的锁，会发生什么？</p><a href="ch4-01.html" target="_blank" rel="noopener">回看 01 · 条件变量到底在等什么？ ↗</a></div></details></article>
+<details><summary><i>02</i>等数据前已经拿到了锁，为什么还要把 unique_lock 传给 wait？</summary><div class="answer">wait 要把解锁和进入等待连成一个不可分割的动作，让生产者能拿到锁来写数据。读者醒来后，wait 还要重新拿到这把锁才返回。unique_lock 支持这两步。
+<p><b>追问　</b>要是读者自己先解锁，再去等待，生产者恰好在中间发出通知，会发生什么？</p><a href="ch4-01.html" target="_blank" rel="noopener">回看 01 · 条件变量把线程唤醒后，为什么还要再检查一次？ ↗</a></div></details></article>
 <article id="question-03"><label><input type="checkbox" aria-label="掌握第 3 题"></label>
-<details><summary><i>03</i>已经没有虚假唤醒，还需要 while 吗？</summary><div class="answer">需要。有人可能先取得锁，消费唯一任务并使条件再次变假。
-<p><b>追问　</b>说明一次 notify_all 后两个消费者竞争的交错。</p><a href="ch4-01.html" target="_blank" rel="noopener">回看 01 · 条件变量到底在等什么？ ↗</a></div></details></article>
+<details><summary><i>03</i>用不带谓词的 wait 等消息。假设线程从来不会无故醒来，外面的 while 能换成 if 吗？</summary><div class="answer">不能。队列里只放进一条消息，notify_all 却叫醒了甲乙两人。甲先拿到锁，取走消息。乙拿到锁时队列已经空了，还得重新检查一次，不能直接读队首。
+<p><b>追问　</b>乙这次是被别人抢先了。如果是虚假唤醒，哪些步骤会不同？</p><a href="ch4-01.html" target="_blank" rel="noopener">回看 01 · 条件变量把线程唤醒后，为什么还要再检查一次？ ↗</a></div></details></article>
 <article id="question-04"><label><input type="checkbox" aria-label="掌握第 4 题"></label>
-<details><summary><i>04</i>ready 改为 atomic，能否直接绕过等待者的 mutex？</summary><div class="answer">一般不行。条件检查与进入等待间仍可能发生状态改变和通知。
-<p><b>追问　</b>区分 atomic::wait 等待值变化和条件变量等待复合谓词。</p><a href="ch4-01.html" target="_blank" rel="noopener">回看 01 · 条件变量到底在等什么？ ↗</a></div></details></article>
+<details><summary><i>04</i>ready 已改成原子变量，发布者能不拿读者的锁，直接写入并通知条件变量吗？</summary><div class="answer">这样写仍可能漏通知。读者刚查到假，发布者就写成真并发完通知。此时读者还没进入等待，等它睡下可能再没人叫它。原子操作只管标志本身，不能消掉检查和入睡之间的空隙。
+<p><b>追问　</b>改用 C++20 的 atomic::wait，标志从 0 变成 1 又变回 0，读者能保证发现中间那次变化吗？</p><a href="ch4-01.html" target="_blank" rel="noopener">回看 01 · 条件变量把线程唤醒后，为什么还要再检查一次？ ↗</a></div></details></article>
 <article id="question-05"><label><input type="checkbox" aria-label="掌握第 5 题"></label>
-<details><summary><i>05</i>notify_one 会挑选谓词为真的人吗？</summary><div class="answer">不会检查业务谓词。等待条件不同的线程可能被错误唤醒。
-<p><b>追问　</b>为什么有界队列适合分开维护数据和空间两个条件变量？</p><a href="ch4-01.html" target="_blank" rel="noopener">回看 01 · 条件变量到底在等什么？ ↗</a></div></details></article>
+<details><summary><i>05</i>有人在等空位，有人在等数据。notify_one 会自动挑出现在能继续的那个人吗？</summary><div class="answer">不会。它从等待同一条件变量的线程中唤醒一个，并不检查各人的条件。刚腾出空位时若叫醒了等数据的人，等空位的生产者仍可能睡着。
+<p><b>追问　</b>给有界队列分设 data 和 space 两个条件变量，放入一项、取走一项、关闭队列时分别该通知谁？</p><a href="ch4-01.html" target="_blank" rel="noopener">回看 01 · 条件变量把线程唤醒后，为什么还要再检查一次？ ↗</a></div></details></article>
 <article id="question-06"><label><input type="checkbox" aria-label="掌握第 6 题"></label>
-<details><summary><i>06</i>关闭一个已满的有界队列应该唤醒谁？</summary><div class="answer">在锁内记录关闭，同时唤醒生产者和消费者，约定拒绝新写入并允许排空。
-<p><b>追问　</b>已入队的成交和等在队外的撤销确认，close 后分别由谁接管？</p><a href="ch4-02.html" target="_blank" rel="noopener">回看 02 · 从线程安全队列到可靠关闭 ↗</a></div></details></article>
+<details><summary><i>06</i>队列只能放一条，已经放入成交消息，撤单确认还堵在入口。没人出队，管理线程先关了队列，接下来谁能继续？</summary><div class="answer">关闭时在锁内记下 closed，再通知等数据和等空位的两组线程。生产者醒来后发现入口已关，提交确认会返回失败。消费者仍能取到成交，再取才会收到结束标记。
+<p><b>追问　</b>若入口已经告诉上游收到了确认，关闭后靠什么补回这条没入队的消息？</p><a href="ch4-02.html" target="_blank" rel="noopener">回看 02 · 队列满了，怎样让生产者和消费者都能退出？ ↗</a></div></details></article>
 <article id="question-07"><label><input type="checkbox" aria-label="掌握第 7 题"></label>
-<details><summary><i>07</i>队首元素复制失败，为什么队列还可能停住？</summary><div class="answer">元素仍在但唯一唤醒被失败者用掉，其他线程可能仍在睡眠。
-<p><b>追问　</b>如何用指针转移或通知交接保证进展？</p><a href="ch4-02.html" target="_blank" rel="noopener">回看 02 · 从线程安全队列到可靠关闭 ↗</a></div></details></article>
+<details><summary><i>07</i>两个消费者原本都在等。唯一被叫醒的人复制队首元素时抛了异常，元素还完好地留在队里，为什么可能没人再来取？</summary><div class="answer">另一个消费者还睡着，队列里有元素本身不会触发第二次通知。可以在失败时再通知一位消费者，也可以先在锁外构造消息，队列里只移动拥有这条消息的指针。
+<p><b>追问　</b>如果移动到一半抛异常，原对象的内容已经变了，补发一次通知还缺什么保障？</p><a href="ch4-02.html" target="_blank" rel="noopener">回看 02 · 队列满了，怎样让生产者和消费者都能退出？ ↗</a></div></details></article>
 </section>
-<section><h2><span></span>一次性事件</h2>
+<section><h2><span></span>后台任务怎样把值或异常交回来？</h2>
 <article id="question-08"><label><input type="checkbox" aria-label="掌握第 8 题"></label>
-<details><summary><i>08</i>future.valid() 为真能证明什么？</summary><div class="answer">只说明有关联共享状态。可能还在运行、已失败或正等待延迟执行。
-<p><b>追问　</b>如何非阻塞地区分 ready、timeout 和 deferred？</p><a href="ch4-03.html" target="_blank" rel="noopener">回看 03 · 后台任务的结果归谁？ ↗</a></div></details></article>
+<details><summary><i>08</i>拿到一个 future，看到 valid() 返回真，可以认定报价算好了吗？</summary><div class="answer">只能确定这个句柄还连着一份共享状态。计算可能正在进行，可能已经留下值或异常，也可能还在等人启动。想看当前是否就绪，可以对有效句柄调用 wait_for(0ms)。
+<p><b>追问　</b>它返回 ready、timeout 和 deferred 时，下一步各有什么选择？</p><a href="ch4-03.html" target="_blank" rel="noopener">回看 03 · 用 future 取回后台任务的结果 ↗</a></div></details></article>
 <article id="question-09"><label><input type="checkbox" aria-label="掌握第 9 题"></label>
-<details><summary><i>09</i>wait 和 get 对任务异常的行为有何区别？</summary><div class="answer">wait 只等就绪。get 读取值或重抛保存的异常，普通 future 之后失效。
-<p><b>追问　</b>重复读取应该改用什么类型？</p><a href="ch4-03.html" target="_blank" rel="noopener">回看 03 · 后台任务的结果归谁？ ↗</a></div></details></article>
+<details><summary><i>09</i>后台函数抛出异常，为什么先对 future 调用 wait() 能正常返回，接着 get() 却失败了？</summary><div class="answer">把异常存好，任务也算有了结果。wait() 只等这份共享状态就绪。调用 get() 取结果时，里面的异常才会重新抛出来。普通 future 用到这一步就失效了，即使这次没取到值。
+<p><b>追问　</b>如果两个模块都要观察同一个异常，该在第一次取值前做什么？</p><a href="ch4-03.html" target="_blank" rel="noopener">回看 03 · 用 future 取回后台任务的结果 ↗</a></div></details></article>
 <article id="question-10"><label><input type="checkbox" aria-label="掌握第 10 题"></label>
-<details><summary><i>10</i>两次 launch::async 调用为什么可能串行？</summary><div class="answer">若返回的临时 future 被立即销毁，最后释放异步状态时可能等待线程结束。
-<p><b>追问　</b>最后一个句柄在持锁时析构会产生什么依赖？</p><a href="ch4-03.html" target="_blank" rel="noopener">回看 03 · 后台任务的结果归谁？ ↗</a></div></details></article>
+<details><summary><i>10</i>连续两行都指定 launch::async，也都没保存返回的 future。这两个任务能重叠执行吗？</summary><div class="answer">两次正常启动、没有其他人保留句柄时，不能。第一行结束就销毁了唯一的临时 future。第一项任务若还在运行，当前线程得等它结束才会执行第二行。
+<p><b>追问　</b>如果销毁最后一个句柄时还握着后台任务要用的锁，两边各在等什么？</p><a href="ch4-03.html" target="_blank" rel="noopener">回看 03 · 用 future 取回后台任务的结果 ↗</a></div></details></article>
 <article id="question-11"><label><input type="checkbox" aria-label="掌握第 11 题"></label>
-<details><summary><i>11</i>默认 async 能保证后台工作已经启动吗？</summary><div class="answer">不能。实现可以选择 deferred，直到第一次非定时等待才在等待线程中执行。
-<p><b>追问　</b>为什么只轮询 wait_for(0ms) 可能永远没有进展？</p><a href="ch4-03.html" target="_blank" rel="noopener">回看 03 · 后台任务的结果归谁？ ↗</a></div></details></article>
+<details><summary><i>11</i>用 std::async 启动计算时省略策略，能保证它在后台运行吗？</summary><div class="answer">不能。实现可以选延迟执行，先把函数和参数存下来。等有人第一次调用不带时限的 wait() 或 get()，计算才在那个线程里进行。
+<p><b>追问　</b>若调用者只反复调用 wait_for(0ms)，看见 deferred 后又继续轮询，计算什么时候才会开始？</p><a href="ch4-03.html" target="_blank" rel="noopener">回看 03 · 用 future 取回后台任务的结果 ↗</a></div></details></article>
 <article id="question-12"><label><input type="checkbox" aria-label="掌握第 12 题"></label>
-<details><summary><i>12</i>packaged_task 与 async 应该怎样选？</summary><div class="answer">需要自己控制任务在哪个线程和什么时候执行时用 packaged_task。async 由策略决定执行。
-<p><b>追问　</b>会话线程编码并发出 R1 的任务完成，是否代表交易场所已撤销订单？</p><a href="ch4-03.html" target="_blank" rel="noopener">回看 03 · 后台任务的结果归谁？ ↗</a></div></details></article>
+<details><summary><i>12</i>一段编码工作只能在持有连接的会话线程上做。怎样让提交它的人得到结果？</summary><div class="answer">可以把函数装进 packaged_task，先取出 future，再把任务移进会话线程的队列。会话线程取出并调用它，返回值或异常就能交给提交者。std::async 的启动策略不能指定这个已有线程。
+<p><b>追问　</b>任务只负责编码和本地发送。它的 get() 正常返回时，还缺什么证据才能告诉客户撤单成功？</p><a href="ch4-03.html" target="_blank" rel="noopener">回看 03 · 用 future 取回后台任务的结果 ↗</a></div></details></article>
 <article id="question-13"><label><input type="checkbox" aria-label="掌握第 13 题"></label>
-<details><summary><i>13</i>promise 的提供者被销毁时，等待者会怎样？</summary><div class="answer">若尚未兑现而放弃共享状态，future 将就绪并在 get 时抛出 broken_promise 对应的 future_error。
-<p><b>追问　</b>提供者一直存活却忘记兑现会怎样？</p><a href="ch4-04.html" target="_blank" rel="noopener">回看 04 · 一次性结果、异常与多个等待者 ↗</a></div></details></article>
+<details><summary><i>13</i>一份 promise 还没存入值或异常就被销毁了，等它的人会一直等下去吗？</summary><div class="answer">只要它还关联着那份共享状态，销毁时就会留下一个异常，唤醒等待者。调用者执行 get() 时会收到 future_error，错误码是 broken_promise。
+<p><b>追问　</b>要是 promise 一直留在表里，却再也没人给它写结果，等待者还能指望收到同样的异常吗？</p><a href="ch4-04.html" target="_blank" rel="noopener">回看 04 · 回报到了，怎样把结果交给等它的人？ ↗</a></div></details></article>
 <article id="question-14"><label><input type="checkbox" aria-label="掌握第 14 题"></label>
-<details><summary><i>14</i>同一 promise 收到两次结果会怎样？</summary><div class="answer">第二次满足同一状态会抛 promise_already_satisfied 对应的 future_error。
-<p><b>追问　</b>R1 如何用一次受保护的表项移除决定谁能完成？</p><a href="ch4-04.html" target="_blank" rel="noopener">回看 04 · 一次性结果、异常与多个等待者 ↗</a></div></details></article>
+<details><summary><i>14</i>回报线程先给同一份 promise 写了成功，超时线程又想写超时。哪个值会留下？</summary><div class="answer">第一份值保留，第二次写会抛出 future_error，错误码是 promise_already_satisfied。可以让两方先在同一把锁内尝试取走等待记录，只允许真正取到记录的线程写结果。
+<p><b>追问　</b>为什么仅仅在锁里查到“这条记录还在”，随后解锁再写，仍可能让两人都动手？</p><a href="ch4-04.html" target="_blank" rel="noopener">回看 04 · 回报到了，怎样把结果交给等它的人？ ↗</a></div></details></article>
 <article id="question-15"><label><input type="checkbox" aria-label="掌握第 15 题"></label>
-<details><summary><i>15</i>如何让来自裸线程的异常由调用者处理？</summary><div class="answer">在线程入口捕获，再把 current_exception 交给有效 promise 的 set_exception，等待者通过 get 重抛。
-<p><b>追问　</b>如果异常直接逃出线程入口会怎样？</p><a href="ch4-04.html" target="_blank" rel="noopener">回看 04 · 一次性结果、异常与多个等待者 ↗</a></div></details></article>
+<details><summary><i>15</i>自己用 std::thread 启动解码函数，怎样让发起请求的线程捕获解码错误？</summary><div class="answer">在工作线程里捕获异常，用 std::current_exception() 取得当前异常，再交给相应 promise 的 set_exception。发起者在自己的线程调用 get()，就能在那里捕获原来的异常。
+<p><b>追问　</b>如果异常直接逃出工作线程的入口函数，主线程在 join() 外面写 try 和 catch 能接住吗？</p><a href="ch4-04.html" target="_blank" rel="noopener">回看 04 · 回报到了，怎样把结果交给等它的人？ ↗</a></div></details></article>
 <article id="question-16"><label><input type="checkbox" aria-label="掌握第 16 题"></label>
-<details><summary><i>16</i>shared_future 可以安全地把结果引用永久交给调用者吗？</summary><div class="answer">不能。普通 T 的 get 返回 const T&amp;，必须保证共享状态仍存活，内部可变数据也有同步要求。
-<p><b>追问　</b>每个消费者为什么应持有自己的共享句柄？</p><a href="ch4-04.html" target="_blank" rel="noopener">回看 04 · 一次性结果、异常与多个等待者 ↗</a></div></details></article>
+<details><summary><i>16</i>用 shared_future&lt;T&gt; 给几个人共享一个普通对象，读者能一直保存 get() 返回的引用吗？</summary><div class="answer">get() 返回的是共享状态中那个值的常量引用。一旦共享状态被销毁，再用引用就不安全了。可以让每位读者保留自己的 shared_future，或者直接复制需要的值。
+<p><b>追问　</b>如果结果里有个指向可修改数据的指针，读者都拿着自己的句柄，还需要保护哪些读写？</p><a href="ch4-04.html" target="_blank" rel="noopener">回看 04 · 回报到了，怎样把结果交给等它的人？ ↗</a></div></details></article>
 </section>
-<section><h2><span></span>时间预算</h2>
+<section><h2><span></span>说好等 100 ms，从哪一刻算起？</h2>
 <article id="question-17"><label><input type="checkbox" aria-label="掌握第 17 题"></label>
-<details><summary><i>17</i>为什么用 steady_clock 计算请求延迟？</summary><div class="answer">单调时间适合测间隔，system_clock 可能被校时，high_resolution_clock 未必单调。
-<p><b>追问　</b>不同主机的 steady_clock 时间戳能直接相减吗？</p><a href="ch4-05.html" target="_blank" rel="noopener">回看 05 · 一次等待，只有一份时间预算 ↗</a></div></details></article>
+<details><summary><i>17</i>排查一次请求等了多久，为什么通常用 steady_clock？</summary><div class="answer">它稳定前进，不会因校准日历时间而倒退。system_clock 适合记录几点发生了什么，校时却可能改变两次读数的差。high_resolution_clock 的计时单位细，也未必单调。
+<p><b>追问　</b>把两台机器各自读到的 steady_clock 数字直接相减，缺少了什么共同依据？</p><a href="ch4-05.html" target="_blank" rel="noopener">回看 05 · 只等 100 ms，为什么过了 175 ms 才超时？ ↗</a></div></details></article>
 <article id="question-18"><label><input type="checkbox" aria-label="掌握第 18 题"></label>
-<details><summary><i>18</i>1250 ms 转为整数秒会发生什么？</summary><div class="answer">duration_cast 向零截断为 1 秒。需要向上取整时可用 chrono::ceil。
-<p><b>追问　</b>不足 1 ms 的预算被截断为 0 后可能出现什么循环？</p><a href="ch4-05.html" target="_blank" rel="noopener">回看 05 · 一次等待，只有一份时间预算 ↗</a></div></details></article>
+<details><summary><i>18</i>把 1250 ms 用 duration_cast 转成整数秒，250 ms 去哪儿了？</summary><div class="answer">转换到整数秒时向零截断，结果只剩 1 秒。想保留小数可以用浮点秒，得到 1.25 秒。若约定不足一秒按一秒算，C++17 的 chrono::ceil 可以向上取整到 2 秒。
+<p><b>追问　</b>把剩余 0.7 ms 截断成整数毫秒，再反复交给 wait_for，为什么可能白白耗费处理器时间？</p><a href="ch4-05.html" target="_blank" rel="noopener">回看 05 · 只等 100 ms，为什么过了 175 ms 才超时？ ↗</a></div></details></article>
 <article id="question-19"><label><input type="checkbox" aria-label="掌握第 19 题"></label>
-<details><summary><i>19</i>每次虚假唤醒都执行 wait_for(100ms) 有什么问题？</summary><div class="answer">手写循环会不断刷新预算。用一次带谓词的 wait_for 或复用固定 deadline。
-<p><b>追问　</b>R1 排队 35 ms，编码和发送 20 ms，100 ms 总预算还剩多少？</p><a href="ch4-05.html" target="_blank" rel="noopener">回看 05 · 一次等待，只有一份时间预算 ↗</a></div></details></article>
+<details><summary><i>19</i>手写循环每次都调用不带谓词的 wait_for(100ms)。条件一直为假，第 25、50、75 ms 各醒一次，此后不再唤醒。忽略开销，会等到什么时候？</summary><div class="answer">最后一次在第 75 ms 醒来，又从头等 100 ms，所以停在第 175 ms。改成一次带谓词的 wait_for，或始终等到同一截止时刻，这个例子就只等到第 100 ms。
+<p><b>追问　</b>若从接到请求开始总共只有 100 ms，排队用了 35 ms，编码发送又用 20 ms，这时还剩多久？</p><a href="ch4-05.html" target="_blank" rel="noopener">回看 05 · 只等 100 ms，为什么过了 175 ms 才超时？ ↗</a></div></details></article>
 <article id="question-20"><label><input type="checkbox" aria-label="掌握第 20 题"></label>
-<details><summary><i>20</i>无谓词 wait_until 返回 no_timeout 说明业务完成了吗？</summary><div class="answer">不能证明，可能被通知或虚假唤醒。必须持锁检查条件。
-<p><b>追问　</b>谓词版返回 true 能否证明在截止点前已经完成？</p><a href="ch4-05.html" target="_blank" rel="noopener">回看 05 · 一次等待，只有一份时间预算 ↗</a></div></details></article>
+<details><summary><i>20</i>不带谓词的 wait_until 返回 no_timeout，能直接取走队首消息吗？</summary><div class="answer">还要在拿回锁后检查队列。可能根本没有新消息，只是虚假唤醒，也可能另一位消费者先取走了唯一的一条。no_timeout 不能说明队列现在有数据。
+<p><b>追问　</b>期限已到，等待者还没拿回锁，其他线程这时才写好数据。带谓词的版本仍可能返回真吗？</p><a href="ch4-05.html" target="_blank" rel="noopener">回看 05 · 只等 100 ms，为什么过了 175 ms 才超时？ ↗</a></div></details></article>
 <article id="question-21"><label><input type="checkbox" aria-label="掌握第 21 题"></label>
-<details><summary><i>21</i>future 等待超时能取消后台任务吗？</summary><div class="answer">不能。后台仍可能继续，最后一个 async 句柄析构还可能等待。
-<p><b>追问　</b>怎样把放弃等待、请求停止与资源回收分开？</p><a href="ch4-05.html" target="_blank" rel="noopener">回看 05 · 一次等待，只有一份时间预算 ↗</a></div></details></article>
+<details><summary><i>21</i>调用 future.wait_for 等到超时，后台计算会跟着停止吗？</summary><div class="answer">不会。调用者这次没等到，任务仍可以继续。若直接丢掉由 launch::async 启动的最后一个句柄，析构时还可能等后台线程结束。
+<p><b>追问　</b>若希望调用者到期先返回，谁来请求任务停止、保存它仍在用的数据并等待它退出？</p><a href="ch4-05.html" target="_blank" rel="noopener">回看 05 · 只等 100 ms，为什么过了 175 ms 才超时？ ↗</a></div></details></article>
 </section>
-<section><h2><span></span>任务编排与阶段同步</h2>
+<section><h2><span></span>多项任务怎样配合，出错后谁来收尾？</h2>
 <article id="question-22"><label><input type="checkbox" aria-label="掌握第 22 题"></label>
-<details><summary><i>22</i>并行快排的左右分支何时可以独立执行？</summary><div class="answer">分区后各自拥有互不冲突的数据时。先启动一支，计算另一支，合并时再取值。
-<p><b>追问　</b>如何避免递归创建过量线程？</p><a href="ch4-06.html" target="_blank" rel="noopener">回看 06 · 用返回值和消息组织并发 ↗</a></div></details></article>
+<details><summary><i>22</i>快速排序选出基准值后，就能马上把左右两边交给不同线程了吗？</summary><div class="answer">还要先完成分区，确认两边都有各自可以独立修改的数据。然后可以另起任务排左边，当前线程排右边，等到拼接结果才取回左边。
+<p><b>追问　</b>每次递归都创建新线程可能耗尽资源。换成固定线程池后，怎样防止池里所有人都在等排队中的子任务？</p><a href="ch4-06.html" target="_blank" rel="noopener">回看 06 · 哪些计算可以分头做，哪些更新得排好队？ ↗</a></div></details></article>
 <article id="question-23"><label><input type="checkbox" aria-label="掌握第 23 题"></label>
-<details><summary><i>23</i>状态机收到上一会话的迟到批准，能否直接采用？</summary><div class="answer">要核对会话和请求标识，再按业务处理旧授权或补偿。不能应用到当前会话。
-<p><b>追问　</b>上一笔 R1 的回报能否直接清掉新的 R2 待撤标记？</p><a href="ch4-06.html" target="_blank" rel="noopener">回看 06 · 用返回值和消息组织并发 ↗</a></div></details></article>
+<details><summary><i>23</i>甲申请取款后取消并退卡。乙也在等银行批准，甲的批准消息现在才到。控制器该怎么办？</summary><div class="answer">先比对会话号和请求号，不能凭当前正在等批准就给乙出钞。再查甲那笔授权是否已预留资金，按原请求处理解除预留或人工核对。
+<p><b>追问　</b>订单上的 R1 已被拒绝，现在正等 R2，怎么防止迟到的 R1 回报把 R2 的待撤标记清掉？</p><a href="ch4-06.html" target="_blank" rel="noopener">回看 06 · 哪些计算可以分头做，哪些更新得排好队？ ↗</a></div></details></article>
 <article id="question-24"><label><input type="checkbox" aria-label="掌握第 24 题"></label>
-<details><summary><i>24</i>实验版 then 回调为什么接收前置 future？</summary><div class="answer">前一步就绪时可能保存了异常，回调可取值、恢复或将异常继续传播。
-<p><b>追问　</b>为什么不能假定一定切换到 UI 线程？</p><a href="ch4-07.html" target="_blank" rel="noopener">回看 07 · 任务完成后，下一步由谁执行？ ↗</a></div></details></article>
+<details><summary><i>24</i>实验版 then 为什么把前一步的 future 传给回调，不直接传验证通过后的令牌？</summary><div class="answer">验证也可能失败。回调对前一步的结果调用 get()，成功时拿令牌读资料，失败时能捕获异常、决定是否恢复。让异常继续抛出，下一份结果就会保存这个错误。
+<p><b>追问　</b>若回调最后要更新一个可能已经关闭的窗口，怎样选择执行线程并检查窗口是否还在？</p><a href="ch4-07.html" target="_blank" rel="noopener">回看 07 · 等所有任务完成，还是先用最早返回的结果？ ↗</a></div></details></article>
 <article id="question-25"><label><input type="checkbox" aria-label="掌握第 25 题"></label>
-<details><summary><i>25</i>when_all 就绪是否表示所有分片成功？</summary><div class="answer">只保证都已就绪。结果集合中每份 future 仍可能保存异常。
-<p><b>追问　</b>怎样避免第一个异常掩盖其余错误？</p><a href="ch4-07.html" target="_blank" rel="noopener">回看 07 · 任务完成后，下一步由谁执行？ ↗</a></div></details></article>
+<details><summary><i>25</i>用实验版 when_all 等三个分片。A 返回 17，C 返回 21，B 解析失败。等完后能把 38 当作完整总数吗？</summary><div class="answer">不能。外层结果就绪只说明每个分片都交回了值或异常。先取出按输入顺序排列的句柄，再分别调用 get()。B 的那次调用会抛异常，38 只覆盖 A 和 C。
+<p><b>追问　</b>若要一次列出所有出错的分片，应该把捕获异常的代码放在哪里？</p><a href="ch4-07.html" target="_blank" rel="noopener">回看 07 · 等所有任务完成，还是先用最早返回的结果？ ↗</a></div></details></article>
 <article id="question-26"><label><input type="checkbox" aria-label="掌握第 26 题"></label>
-<details><summary><i>26</i>when_any 等到的是第一个成功结果吗？</summary><div class="answer">最先就绪的候选也可能失败或无效。仍要过滤，并安排其他任务退出或回收。
-<p><b>追问　</b>如果多个候选已就绪，能否从索引推出精确先后？</p><a href="ch4-07.html" target="_blank" rel="noopener">回看 07 · 任务完成后，下一步由谁执行？ ↗</a></div></details></article>
+<details><summary><i>26</i>同时查几个副本，实验版 when_any 的外层结果已经就绪。怎样判断选中的副本能不能用？</summary><div class="answer">先对外层调用 get() 取得下标和整组句柄，再对选中的句柄调用 get()。它可能抛异常，也可能返回过旧的版本。若没拿到可用的值，就从剩下的候选里继续找，直到满足要求、候选用完或时间到。
+<p><b>追问　</b>如果登记前已经有多个副本就绪，能根据选中的下标还原谁最早返回吗？</p><a href="ch4-07.html" target="_blank" rel="noopener">回看 07 · 等所有任务完成，还是先用最早返回的结果？ ↗</a></div></details></article>
 <article id="question-27"><label><input type="checkbox" aria-label="掌握第 27 题"></label>
-<details><summary><i>27</i>latch 和 barrier 在复用方面有什么区别？</summary><div class="answer">latch 归零一次后不能重置，barrier 每阶段完成后进入下一轮。
-<p><b>追问　</b>一名工作线程可以对同一个 latch 递减多次吗？</p><a href="ch4-08.html" target="_blank" rel="noopener">回看 08 · 一次倒计时与多轮会合 ↗</a></div></details></article>
+<details><summary><i>27</i>启动时等配置全部读完，每轮对账又等各人交齐数字。这两处分别用 latch 还是 barrier？</summary><div class="answer">启动只等一次，latch 从未完成的任务数减到零就可以了。对账要重复很多轮，barrier 等本轮到齐、完成汇总，再开始下一轮，能反复使用。
+<p><b>追问　</b>一个线程连做两份加载工作，能不能给同一个 latch 减两次计数？要满足什么条件？</p><a href="ch4-08.html" target="_blank" rel="noopener">回看 08 · 用 latch 等一次，用 barrier 等每一轮 ↗</a></div></details></article>
 <article id="question-28"><label><input type="checkbox" aria-label="掌握第 28 题"></label>
-<details><summary><i>28</i>为什么每轮一次 barrier 仍可能导致数据竞争？</summary><div class="answer">放行后下一轮写入可能和上轮读者冲突。完成函数、第二道屏障或双缓冲可保护读取窗口。
-<p><b>追问　</b>完成函数为什么不应依赖固定线程身份？</p><a href="ch4-08.html" target="_blank" rel="noopener">回看 08 · 一次倒计时与多轮会合 ↗</a></div></details></article>
+<details><summary><i>28</i>三个线程写好各自的数字，过了屏障再让线程 0 求和。为什么仍可能出错？</summary><div class="answer">一放行，线程 2 就可能把下一轮的数字写进去，线程 0 却还在读上一轮的值。对普通整数这样并发读写会有数据竞争。可以在屏障的完成函数里求和，或者等大家读完再过第二道屏障。
+<p><b>追问　</b>若求和移入完成函数，能假定每轮都由线程 0 来执行吗？</p><a href="ch4-08.html" target="_blank" rel="noopener">回看 08 · 用 latch 等一次，用 barrier 等每一轮 ↗</a></div></details></article>
 <article id="question-29"><label><input type="checkbox" aria-label="掌握第 29 题"></label>
-<details><summary><i>29</i>arrive_and_drop 会影响哪几轮？</summary><div class="answer">为本轮贡献一次到达，并减少后续轮次的预期计数。它不能任意增加下一轮人数。
-<p><b>追问　</b>它与实验版 flex_barrier 的策略有何差异？</p><a href="ch4-08.html" target="_blank" rel="noopener">回看 08 · 一次倒计时与多轮会合 ↗</a></div></details></article>
+<details><summary><i>29</i>三个人一起对账，其中一人写完这轮的数字后调用 arrive_and_drop()，这一轮和下一轮各等几个人？</summary><div class="answer">这轮仍算三个人，退出者已经用这次调用报告了到达。以后每轮只等两人。汇总时要一并跳过已退出者的位置，否则会把他留下的旧数字再加一次。
+<p><b>追问　</b>若下一轮反而要从三人增加到四人，C++20 的 barrier 和实验版 flex_barrier 有什么区别？</p><a href="ch4-08.html" target="_blank" rel="noopener">回看 08 · 用 latch 等一次，用 barrier 等每一轮 ↗</a></div></details></article>
 <article id="question-30"><label><input type="checkbox" aria-label="掌握第 30 题"></label>
-<details><summary><i>30</i>R1 在 100 ms 超时，101 ms 的有效撤销确认还能丢弃吗？</summary><div class="answer">不能。O-1042 原有 100 股，已成交 40 股，待撤时又成交 15 股。确认按订单关联、排序和去重规则处理后，应为已成交 55、已撤 45、仍有效 0。调用方保留超时结果。
-<p><b>追问　</b>若回调已移走 promise 但尚未设值，谁仍有权完成？</p><a href="ch4-09.html" target="_blank" rel="noopener">回看 09 · 一笔请求，三条完成路径 ↗</a></div></details></article>
+<details><summary><i>30</i>O-1042 共 100 股，成交 40 股后申请撤单 R1，等待时又成交 15 股。第 100 ms 处理超时的线程先取走记录，告诉客户超时。第 101 ms 才收到有效的撤单确认。客户上次拿到的结果和订单现在的状态分别是什么？</summary><div class="answer">客户上次拿到的仍是 TimedOut。订单上还记着 R1，处理确认时可以找到这次撤单。核对顺序、排除重复后，余下的 45 股全部撤销。最后是已成交 55 股、仍有效 0 股、已撤销 45 股。
+<p><b>追问　</b>如果回调在第 99 ms 就取走了记录，第 103 ms 才写入结果，第 100 ms 等待者可能看到什么？处理超时的线程还能再写一份结果吗？</p><a href="ch4-09.html" target="_blank" rel="noopener">回看 09 · 撤单请求超时了，迟到的确认怎么处理？ ↗</a></div></details></article>
 </section></div><div class="quiz-end"><p id="save">进度仅保存在当前浏览器。模拟面试会打乱全部 30 题，每次显示一题。</p><button id="reset">重置掌握进度</button></div>
 </main>
 <footer class="site-foot"><div class="wrap">

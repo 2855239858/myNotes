@@ -6,8 +6,8 @@
 <meta name="description" content="硬件原理 · Cache line bouncing / False sharing">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script><script defer src="assets/labs-710378211e683fba.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script><script defer src="assets/labs-2183bc14c4782b84.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -31,28 +31,32 @@
 <main id="main" class="reader" data-chapter="3" data-read="缓存行争用与伪共享">
 <header class="reader-head"><div class="kicker">第三章 / 拓展 · 专题 11 · <a href="chapter3.html#group-10">缓存、竞争与调度</a></div><h1>缓存行争用与伪共享</h1>
 <p class="subtitle">硬件原理 · Cache line bouncing / False sharing</p></header>
-<div class="prose"><p>两个线程各写自己的计数器，吞吐量却比单线程低。先检查地址布局。写权限通常按整条缓存行协调，两个变量即使没有数据竞争，也可能反复让对方的副本失效。</p>
-<p>做个预测。A 和 B 严格交替写 10 次，共有几次写权限从一核移到另一核？第一笔由 A 取得权限，不计转移。点击“播放示例”，比较同一行与分开存放两种布局。</p>
+<div class="prose"><p>给每个工作线程分一个计数器。A 只改 <code>a</code>，B 只改 <code>b</code>，它们从来不读对方的数。为什么把 <code>a</code> 和 <code>b</code> 放远一点，程序就有可能跑得更快？</p>
+<p>对 C++ 程序来说，这是两个独立的对象。对处理器来说，它们可能刚好在同一条缓存行里。A 改 <code>a</code> 时要拿到整行的写权限。轮到 B 改 <code>b</code>，这条缓存行的写权限又要交给 B。两人没碰同一个变量，却一直在争同一行。</p>
+<p>让 A、B 轮流写，一共写 10 次。第一笔由 A 取得权限，还不算一次转移。猜猜接下来要转移几次，再点“播放示例”。</p>
 <div id="lab" data-page="11"><noscript>启用 JavaScript 进行交互实验，或继续阅读下方推导。</noscript></div>
 
-<p>同一行时，第一次之后的 9 笔写入都需要转移写权限。分开后，两个核心可以分别保持各自的写权限。模拟器忽略了驱逐与其他访问，并未测量真实处理器的传输次数或延迟。</p>
+<p>同一行时，从第二笔到第十笔，每次都换人写，所以一共转移 9 次。分成两行后，两人各写各的，再也不用交出写权限。这是刻意安排的交替顺序，忽略了缓存行被换出等情况。图里数的是模型中的转移次数，具体会慢多少还得在机器上测。</p>
 <h2 id="真共享和伪共享怎么区分">真共享和伪共享怎么区分？</h2>
 <ul>
-<li>两个线程都对 total 执行 fetch_add，属于真共享。即使使用 relaxed，读改写仍需原子完成。给 total 加填充无法拆开它本身。</li>
-<li>两线程分别写 a 和 b，但它们落在同一行，属于伪共享。一个写、另一个频繁读邻近字段也会受影响。纯读通常没有这种失效开销。</li>
+<li><strong>真共享。</strong> 如果两个线程都对 <code>total</code> 调用 <code>fetch_add</code>，它们要改的是同一个数。就算内存序选 <code>relaxed</code>，每次读、加、写仍要合成一个原子操作。在 <code>total</code> 两侧留再多空隙也拆不开这个数。</li>
+<li><strong>伪共享。</strong> 如果两个线程分别改 <code>a</code> 和 <code>b</code>，仅仅因为挨得太近才互相影响，分开放就可能有帮助。即使 B 只读 <code>b</code>，A 频繁改 <code>a</code> 也会让 B 的副本反复失效。两个线程都只读时，就没有这种写入带来的失效。</li>
 </ul>
 <h2 id="把独立计数器分开">把独立计数器分开</h2>
+<p>在 C++17 里，可以让数组里的<strong>每一个元素</strong>都按建议的间距对齐。</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;atomic&gt;</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;new&gt;</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="kw">struct</span> <span class="kw">alignas</span><span class="op">(</span><span class="bu">std::</span>hardware_destructive_interference_size<span class="op">)</span> Slot <span class="op">{</span></span>
 <span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>atomic<span class="op">&lt;</span><span class="dt">unsigned</span> <span class="dt">long</span> <span class="dt">long</span><span class="op">&gt;</span> count<span class="op">{</span><span class="dv">0</span><span class="op">};</span></span>
 <span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span>
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>Slot per_worker<span class="op">[</span><span class="dv">8</span><span class="op">];</span></span></code></pre></div>
-<p>64 字节很常见，但并非通用保证。C++17 的这个常量是实现给出的建议间距，编译目标变化时要注意 ABI 一致性。只给包含 a、b 的外层结构对齐，内部成员仍可能相邻。另一个常量 hardware_constructive_interference_size 可供安排经常一起读取的字段时参考。</p>
+<p>这里把 <code>alignas</code> 写在 <code>Slot</code> 上。假如只给整个数组的起点对齐，数组里的两个计数器仍可能紧挨在一起。</p>
+<p>很多机器的缓存行是 64 字节，但 C++ 没有规定这个数字。<code>std::hardware_destructive_interference_size</code> 是实现给出的建议间距，改变编译目标时它也可能变化。若多个库共享 <code>Slot</code> 的定义，要确保它们对这个类型的大小和对齐方式达成一致，否则会有二进制兼容（ABI）问题。另一个常量 <code>std::hardware_constructive_interference_size</code> 则供需要经常一起读取的字段参考。</p>
 <h2 id="如何验证收益">如何验证收益？</h2>
-<p>固定总操作数，把两个工作线程放在不同物理核。依次测同一计数器、相邻计数器、分离计数器，再用 perf c2c 对照热点地址。填充会扩大工作集，可能增加缓存和 TLB 压力。</p>
-<p>如果只关心最终总数，让每个线程在局部累加，结束时才各做一次全局原子加法。16 个线程各处理一百万项，全局 RMW 从 1600 万次降为 16 次，代价是中途统计不再实时。也可以让主线程在所有工作线程 <code>join</code> 后一次汇总各自的普通计数。</p>
-<p><strong>换成成交量还能这样做吗？</strong> 监控系统的“本分钟消息数”也许允许延迟汇总。决定还能成交多少股的 <code>working</code> 若还停在 60，系统就可能在另 15 股已经成交后做出错误决定。先区分统计用途和决策用途，再改变数据的更新时间。</p>
+<p>把两个工作线程固定到不同的物理核上，保持总操作次数不变，依次测三种布局。先让两人写同一个计数器，再分别写相邻的计数器，最后把两个计数器分开。后两次只改间距。如果分开以后明显变快，再用 <a href="21.html"><code>perf c2c</code></a> 对照频繁争用的地址。</p>
+<p>也别急着给所有字段都补齐到一行。空隙越多，同样多的数据要占的缓存和内存页也越多，保存地址映射的缓存（TLB）也可能装不下。</p>
+<p>如果只关心最后的总数，还可以换个算法。16 个线程各处理一百万项，原来每处理一项就得更新全局计数器，一共 1600 万次。现在每个线程先在本地数，结束时只往全局加一次，总共就 16 次原子更新。甚至可以一直用普通的局部计数，等主线程对所有工作线程执行完 <code>join()</code> 再汇总。代价是运行途中看不到实时总数。</p>
+<p><strong>订单的剩余量也能等到最后再合计吗？</strong> 统计“本分钟收到多少条消息”，晚几秒汇总也许可以接受。但 60 股中已经成交了 15 股，接下来决定还能成交多少股时，程序就必须知道现在只剩 45 股。要不要推迟更新，取决于下一个读数的人会拿这个数做什么。</p>
 <p>参考 · <a href="https://docs.kernel.org/kernel-hacking/false-sharing.html">Linux 内核的 False Sharing 指南</a></p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="10.html">← 10</a><a href="chapter3.html#catalog-3">专题目录</a><a href="12.html">12 →</a></nav></div>
 <nav class="page-turns" aria-label="继续阅读"><a href="10.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>缓存一致性与 MESI</a><a href="12.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>Linux mutex 如何等待</a></nav></main></div>

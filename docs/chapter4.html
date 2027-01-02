@@ -6,8 +6,8 @@
 <meta name="description" content="请求在 100 ms 超时，晚到 1 ms 的确认还有效吗？">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -23,156 +23,159 @@
 <div class="wrap reading">
 <details class="chapter-rail" open>
 <summary>第四章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
-<nav aria-label="章节主线"><a href="chapter4.html" aria-current="page">章节导读</a><a href="ch4-01.html"><span class="ordinal">01</span>条件变量到底在等什么？</a><a href="ch4-04.html"><span class="ordinal">04</span>一次性结果、异常与多个等待者</a><a href="ch4-05.html"><span class="ordinal">05</span>一次等待，只有一份时间预算</a><a href="ch4-09.html"><span class="ordinal">09</span>一笔请求，三条完成路径</a></nav>
+<nav aria-label="章节主线"><a href="chapter4.html" aria-current="page">章节导读</a><a href="ch4-01.html"><span class="ordinal">01</span>条件变量把线程唤醒后，为什么还要再检查一次？</a><a href="ch4-04.html"><span class="ordinal">04</span>回报到了，怎样把结果交给等它的人？</a><a href="ch4-05.html"><span class="ordinal">05</span>只等 100 ms，为什么过了 175 ms 才超时？</a><a href="ch4-09.html"><span class="ordinal">09</span>撤单请求超时了，迟到的确认怎么处理？</a></nav>
 <nav aria-label="本章资料" class="rail-end"><a href="#catalog-4"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
 <a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
 <a href="labs.html#labs-4"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
-<a href="chapter4-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#先推演一次迟到的回报">先推演一次迟到的回报</a><a href="#从一条回报拆出四个问题">从一条回报拆出四个问题</a><a href="#选型速查">选型速查</a><a href="#版本边界">版本边界</a><a href="#三个可运行的实验">三个可运行的实验</a><a href="#45-复习时先画一条失败路径">§4.5 复习时先画一条失败路径</a><a href="#path">主线阅读</a><a href="#catalog-4">全部专题</a></nav></details>
+<a href="chapter4-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#先推演一次迟到的回报">先推演一次迟到的回报</a><a href="#从一条回报拆出四个问题">从一条回报拆出四个问题</a><a href="#选型速查">选型速查</a><a href="#哪些接口需要新版-c">哪些接口需要新版 C++？</a><a href="#三个可运行的实验">三个可运行的实验</a><a href="#45-回调先拿到记录为什么还会超时">§4.5 回调先拿到记录，为什么还会超时？</a><a href="#path">主线阅读</a><a href="#catalog-4">全部专题</a></nav></details>
 <main id="main" class="reader" data-chapter="4" data-read="并发操作的同步">
 <header class="reader-head"><div class="kicker">第四章　/　导读</div><h1>并发操作的同步</h1>
 <p class="question">请求在 100 ms 超时，晚到 1 ms 的确认还有效吗？</p></header>
-<div class="prose"><p>调用方记录“撤单超时”，对账页面却显示“已撤 45 股”。客服拿着两张截图来找你。<strong>哪一张错了？</strong></p>
-<p>第三章里，网关为订单 <code>O-1042</code> 接纳了一次撤单请求 <code>R1</code>。现在调用方给了 100 ms 的时间预算。在第 101 ms 收到有效撤销确认时，要让网关既能对调用方说明它等到了什么，也能准确记录交易场所最终做了什么。</p>
-<p>先在纸上画两列。左列记录“本次调用的结果”，右列记录“这张订单的数量”。每来一条消息，先判断它有权改变哪一列。这就是本章选择同步工具的依据。</p>
+<div class="prose"><p>客服发来两张截图。一张是客户点击撤单后看到的“等待超时”，另一张是稍后查到的“已撤销 45 股”。客户最关心的是，剩下的股票还有可能成交吗？</p>
+<p>只看第一张图，答不上来。请求从网关发出去，交易场所处理它，再把结果发回来，这几步都要时间。客户等了 100 ms，看到的超时只说明<strong>这次调用没等到撤单答复</strong>。交易场所也许还在处理，也许早就撤掉了余下的股票，只是确认消息还在路上。</p>
+<p>多线程程序里经常遇到这样的事。一段代码要等另一段代码做完某件事才能继续，两段代码却各有各的执行进度。怎样等才不浪费处理器？错过一次通知会不会一直等下去？如果有人决定不等了，谁来处理迟到的消息？这些都属于本章说的<strong>同步</strong>。</p>
 <h2 id="先推演一次迟到的回报">先推演一次迟到的回报</h2>
-<p>假设同一进程内使用单调时钟，请求进入网关时为 0 ms。以下是一个确定的交错。有效确认与成交已经关联到正确订单，并按协议顺序处理。</p>
+<p>订单 <code>O-1042</code> 一共 100 股，已经成交 40 股。第三章里，两个线程收到了客户重复提交的撤单请求 <code>R1</code>，网关只接纳一次。这次接着往下看。网关把请求发出后，交易场所发回的消息统称为<strong>回报</strong>，其中既有新成交的消息，也有撤单究竟成没成功的答复。</p>
+<p>以下用同一进程里的时钟，从网关接到请求开始计时。数量依次是<strong>已成交、仍有效、已撤销</strong>。仍有效的股票还有可能成交。先假设回报已经找对了订单，按业务顺序处理过，重复的消息也已剔除。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
 <th>时刻</th>
-<th>收到的事件</th>
-<th>调用方所等的结果</th>
-<th>订单 O-1042</th>
+<th>网关做了什么</th>
+<th>调用方看到什么</th>
+<th>订单记录</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
 <td>0 ms</td>
-<td>接纳 R1，登记等待者，发出指令</td>
-<td>尚未就绪</td>
-<td>已成交 40，仍有效 60，待撤</td>
+<td>记下谁在等 R1，发出撤单指令</td>
+<td>等待答复</td>
+<td>待撤，(40, 60, 0)</td>
 </tr>
 <tr class="even">
 <td>等待中</td>
-<td>又成交 15 股</td>
-<td>仍未收到 R1 的最终答复</td>
-<td>已成交 55，仍有效 45，待撤</td>
+<td>收到一笔 15 股的成交，记入订单</td>
+<td>继续等撤单答复</td>
+<td>待撤，(55, 45, 0)</td>
 </tr>
 <tr class="odd">
 <td>100 ms</td>
-<td>超时处理先取走等待记录并写入结果</td>
-<td>返回 TimedOut</td>
-<td>保留 55 和 45，继续等业务回报</td>
+<td>处理超时的线程先取走等待记录，写入超时结果</td>
+<td>返回 <code>TimedOut</code></td>
+<td>仍在等 R1 的确认，(55, 45, 0)</td>
 </tr>
 <tr class="even">
 <td>101 ms</td>
-<td>收到有效撤销确认并提交订单更新</td>
-<td>原来的返回值不变</td>
-<td>已成交 55，已撤 45，仍有效 0</td>
+<td>核对撤单确认，把余下 45 股记为已撤销</td>
+<td>上一次调用的结果不变</td>
+<td>已撤销，(55, 0, 45)</td>
 </tr>
 </tbody>
 </table></div>
-<p>两张截图可以同时正确。<strong>一次调用只能完成一次，订单还可以继续接收事件。</strong> 因此回报到达时有两件工作。它必须按业务协议更新订单，还可以尝试唤醒仍在等待本次答复的调用方。若只写成“找不到等待者就丢弃消息”，第 101 ms 的确认就会被漏掉。若没有后续对账，这 45 股会一直留在待撤状态。</p>
+<p>为什么只撤掉 45 股？发出指令时确实还剩 60 股，可在撤单生效之前又成交了 15 股。把这两笔成交加起来，这张订单已经成交了 55 股。到最后一行，才有依据告诉客户余下的 45 股已经撤销。</p>
+<p>这里很容易写出一个貌似省事的判断。回报来了，先查有没有人等它，没人等就直接返回。这样一来，最后一行的确认根本到不了订单处理代码。要改对，先分开保存两件事。<strong>等待记录里写谁在等答复，订单里还得记着哪笔撤单正在办理。</strong> 前者用完可以删除，后者要留到能判断回报是否有效。</p>
 <h2 id="从一条回报拆出四个问题"><span id="一条消息走过四种等待">从一条回报拆出四个问题</span></h2>
 <h3 id="一谁来接收下一条消息">一、谁来接收下一条消息？</h3>
-<p>I/O 线程收到成交或撤单回报后，把有独立寿命的消息投给对应的订单处理线程。工作线程等待 <code>closed || !queue.empty()</code>，醒来仍需重新检查。即使两条消息在工作线程醒前都已到达，队列也必须保留两条。只用一个布尔标志就可能丢掉其中一条。</p>
-<p><a href="ch4-01.html">§4.1　条件变量</a>讲清检查和入睡之间的窗口。<a href="ch4-02.html">可关闭队列</a>进一步处理“没数据可取”和“以后也不会再来数据”这两个不同状态。</p>
+<p>假设网络线程连续收到成交和撤单确认，处理订单的线程还没来得及运行。要是两次都只把 <code>ready</code> 设成 <code>true</code>，等它醒来只知道有事要做，已经分不清有几件事。把两条消息分别存进队列，工作线程就能依次取出它们。</p>
+<p>队列暂时为空时，工作线程可以交出锁，先睡一会儿。有了数据再唤醒它，让它拿回锁看看还有没有消息可取。这里用到的工具叫<a href="ch4-01.html">条件变量</a>。若队列已经关闭，取完最后一条后就该退出了。<a href="ch4-02.html">可关闭队列</a>还会讲到另一种等待，队列装满时，写入的人也可能被堵住。</p>
 <h3 id="二谁来给调用方一个结果">二、谁来给调用方一个结果？</h3>
-<p>本次调用只需要一个结果。先用能唯一识别这次调用的键，在等待表里登记 <code>O-1042</code> 的 <code>R1</code> 对应的 <code>promise</code>，再发送命令。回报、超时和断线都可以尝试取走这条记录，成功取走的人负责使共享状态就绪。其他人不能再次兑现。结果里可以携带异常，等待者调用 <code>get()</code> 时再处理。</p>
-<p><a href="ch4-03.html">§4.2　后台任务</a>适合有明确返回值的计算。网络回报由外部事件触发，可用<a href="ch4-04.html">一次性结果</a>把请求和响应关联起来。</p>
+<p>如果工作只是算一次报价，函数返回就是计算结束，可以直接<a href="ch4-03.html">取回后台任务的返回值</a>。撤单麻烦些。本地发送函数返回时，远方的交易场所可能还没收到指令。</p>
+<p>这时可以用 C++ 提供的一对对象。网关用 <code>promise</code> 写入结果，调用者用 <code>future</code> 等待并读取这个结果。网关先把 <code>promise</code> 和这次调用的编号一起存进表，再发送请求。回报、超时、断线都可能结束这次等待。让它们用同一把锁从表里取记录，先取到的那个线程写结果，其他线程就取不到第二份了。<a href="ch4-04.html">用 promise 传递答复或异常</a>会把这几步写成代码。</p>
 <h3 id="三100-ms-从哪里开始算">三、100 ms 从哪里开始算？</h3>
-<p>如果排队用了 35 ms，准备发送又用了 20 ms，剩余预算只有 45 ms。入口保存 <code>deadline = start + 100ms</code>，后续等待共用它。每一步都重新等待 100 ms，就会把用户只给一次的预算花上好几遍。</p>
-<p><a href="ch4-05.html">§4.3　截止时间实验</a>演示虚假唤醒怎样延长等待。普通互斥量的加锁、调度延迟仍可能让调用者晚于期限返回。</p>
+<p>如果排队用了 35 ms，准备和发送又用了 20 ms，就只剩 45 ms 可以等答复。接到请求时就算好截止时间，后面每一步都看同一个时刻。若每次醒来发现事情还没办妥，就从头再等 100 ms，整段等待会被一再拉长。</p>
+<p>可以在<a href="ch4-05.html">截止时间实验</a>里试着多唤醒几次。即使代码始终沿用同一个截止时刻，线程醒来后还要等处理器、等锁，实际返回也可能更晚。</p>
 <h3 id="四谁还必须继续运行">四、谁还必须继续运行？</h3>
-<p>订单处理线程既要收回报又要分发结果，就不能在发出命令后同步等自己收回报。把决定交给事件处理函数，等待放在其他线程，或用续接安排就绪后的工作。批量对账另有一个需求，要等所有分片都交齐记录，才能宣布这一轮完成。</p>
-<p><a href="ch4-06.html">§4.4　消息与返回值</a>解释这两类任务的结构差异。<a href="ch4-07.html">任务组合</a>和<a href="ch4-08.html">多轮会合</a>分别处理前置任务就绪和参与者到齐。最后用<a href="ch4-09.html">三条完成路径</a>把选择落到同一张请求表上。</p>
+<p>如果唯一能读取网络回报的线程发完请求，马上停下来等这份答复，哪怕报文已经到达网卡，程序里也没人把它读出来。可以让发起请求的线程等，网络线程继续收消息。也可以事先登记好答复到来后要做的事，让当前线程先去处理别的请求。</p>
+<p><a href="ch4-06.html">用返回值和消息组织工作</a>讨论哪些计算可以独立进行。若要核对一天的成交，还得把不同分片的结果放在一起看。接下来分别讲<a href="ch4-07.html">怎样等多份结果</a>和<a href="ch4-08.html">怎样让同一批线程一轮一轮地汇总</a>。最后<a href="ch4-09.html">回到 R1</a>，看回报、超时和断线恰好撞在一起怎么办。</p>
 <h2 id="选型速查">选型速查</h2>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
-<th>需求</th>
-<th>首选工具</th>
-<th>还需回答什么</th>
+<th>我想做什么</th>
+<th>可以从这里开始</th>
+<th>写代码前再想一步</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td>反复等待共享状态</td>
-<td>mutex + condition_variable</td>
-<td>谓词和关闭标记由谁保护？</td>
+<td>反复从队列里取消息</td>
+<td><code>mutex</code> 和 <code>condition_variable</code></td>
+<td>队列空了，是再等一会儿，还是可以退出了？</td>
 </tr>
 <tr class="even">
-<td>启动一次计算并取值</td>
-<td>async + future</td>
-<td>允许 deferred 吗？最后一个句柄在哪里销毁？</td>
+<td>启动一次计算，稍后取值</td>
+<td><code>async</code> 和 <code>future</code></td>
+<td>如果计算推迟到取值时才执行，能接受吗？</td>
 </tr>
 <tr class="odd">
-<td>由指定线程或队列执行任务</td>
-<td>packaged_task</td>
-<td>谁调度执行？任务被丢弃怎么办？</td>
+<td>必须在指定线程上执行函数</td>
+<td><code>packaged_task</code></td>
+<td>谁取出任务来执行？如果没人执行，等结果的人怎么办？</td>
 </tr>
 <tr class="even">
-<td>外部事件兑现一次结果</td>
-<td>promise + future</td>
-<td>如何处理重复、异常与失联？</td>
+<td>收到外部回报后才知道结果</td>
+<td><code>promise</code> 和 <code>future</code></td>
+<td>重复回报、断线和异常分别由谁处理？</td>
 </tr>
 <tr class="odd">
-<td>多个消费者观察同一次结果</td>
-<td>shared_future</td>
-<td>每人是否保留副本？返回引用能活多久？</td>
+<td>多人读同一次计算的结果</td>
+<td><code>shared_future</code></td>
+<td>读者手里的引用什么时候失效？</td>
 </tr>
 <tr class="even">
-<td>一次性到齐</td>
-<td>C++20 latch</td>
-<td>失败者会递减吗？</td>
+<td>等几项准备工作都结束</td>
+<td>C++20 的 <code>latch</code></td>
+<td>一项失败，谁来报告它已经结束？</td>
 </tr>
 <tr class="odd">
-<td>多轮共同推进</td>
-<td>C++20 barrier</td>
-<td>谁到达、谁退出、谁做阶段汇总？</td>
+<td>每一轮都等大家到齐</td>
+<td>C++20 的 <code>barrier</code></td>
+<td>谁负责汇总？什么时候能覆盖上轮数据？</td>
 </tr>
 </tbody>
 </table></div>
-<p><strong>和第三章对照。</strong> <code>call_once</code> 解决“谁负责成功初始化一次”，latch 解决“多份工作是否全部完成”。mutex 保护临界区，condition_variable 让线程在条件不成立时暂时交出锁。共享指针延长对象寿命，<code>shared_future</code> 共享一次计算的就绪状态。两者都不会自动保护结果内部的可变字段。</p>
-<h2 id="版本边界">版本边界</h2>
-<p>原书 §4.4.3–4.4.10 介绍了 Concurrency TS。本站把实验接口与正式标准分开说明。代码片段默认 C++17，省略头文件和上下文。latch 与 barrier 的可运行示例采用 C++20。原书中的 <code>then</code> 是实验版 future 的成员，<code>when_all</code> 和 <code>when_any</code> 是实验版自由函数，<code>flex_barrier</code> 是独立的实验类型。这些 Concurrency TS 接口均未进入 C++17、20 或 23 标准库。</p>
+<p>容易和第三章混淆的有两处。几个线程都想初始化同一份配置，只需其中一个成功，用 <code>call_once</code>。几个线程各读一份不同的配置，要等它们全读完，才适合用 <code>latch</code>。另外，<code>shared_ptr</code> 可以让对象多活一阵，<code>shared_future</code> 可以让多个人等同一个结果。两者都不会替读者锁住对象里还能修改的字段。</p>
+<h2 id="哪些接口需要新版-c"><span id="版本边界">哪些接口需要新版 C++？</span></h2>
+<p>除了特别标出的地方，本章片段使用 C++17，省略头文件和外围代码。多轮汇总的程序使用 C++20。</p>
+<p>原书 §4.4.3–4.4.10 还讲了 Concurrency TS，一份收录并发实验接口的技术规范。其中 <code>then</code> 是实验版 future 的成员，<code>when_all</code> 和 <code>when_any</code> 是独立函数，<code>flex_barrier</code> 是实验类型。C++17、20 和 23 标准库都没有照搬这几项接口。读到这些例子时，可以先看清任务怎样衔接，再看标准库里有哪些可行的写法。</p>
 <h2 id="三个可运行的实验">三个可运行的实验</h2>
-<p>下载源码，在支持相应标准的 GCC 环境分别编译，保留断言。</p>
+<p>下载源文件，在支持相应标准的 GCC 环境里分别编译，保留断言。每个程序检查的现象不同。</p>
 <ul>
-<li><a href="ch4-sync.cpp" download>ch4-sync.cpp</a> · 检查 1000 个任务 ID 是否恰好取出一次、关闭与排空、延迟执行、任务异常、broken_promise 和多读者。</li>
-<li><a href="ch4-replies.cpp" download>ch4-replies.cpp</a> · 模拟迟到回报、100 轮响应与超时竞争、断线清理，无真实网络请求。</li>
-<li><a href="ch4-phases.cpp" download>ch4-phases.cpp</a> · 用 latch 协调启动，用 barrier 汇总两轮结果，期望依次得到 6 和 12。</li>
+<li><a href="ch4-sync.cpp" download>ch4-sync.cpp</a> 让两个消费者分着取 1000 个编号。合并并排序后，每个编号应恰好出现一次。程序还检查关闭后如何取完余下的数据，以及延迟执行、任务抛异常、提供结果的人提前退出和多人读取同一个结果。</li>
+<li><a href="ch4-replies.cpp" download>ch4-replies.cpp</a> 先让一份答复迟到，再让回报和超时竞争 100 轮，最后模拟断线。每轮都要核对等到的值和成功取走记录的线程是否相符。程序没有连接交易场所。</li>
+<li><a href="ch4-phases.cpp" download>ch4-phases.cpp</a> 用 <code>latch</code> 协调启动，用 <code>barrier</code> 汇总两轮数据。三个线程第一轮分别写 1、2、3，第二轮写 2、4、6，两次求和应依次得到 6 和 12。</li>
 </ul>
 <div class="sourceCode" id="cb1"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">g++</span> <span class="at">-std</span><span class="op">=</span>c++17 <span class="at">-O2</span> <span class="at">-pthread</span> ch4-sync.cpp <span class="at">-o</span> sync-demo <span class="kw">&amp;&amp;</span> <span class="ex">./sync-demo</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="ex">g++</span> <span class="at">-std</span><span class="op">=</span>c++17 <span class="at">-O2</span> <span class="at">-pthread</span> ch4-replies.cpp <span class="at">-o</span> replies <span class="kw">&amp;&amp;</span> <span class="ex">./replies</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="ex">g++</span> <span class="at">-std</span><span class="op">=</span>c++20 <span class="at">-O2</span> <span class="at">-pthread</span> ch4-phases.cpp <span class="at">-o</span> phases <span class="kw">&amp;&amp;</span> <span class="ex">./phases</span></span></code></pre></div>
-<h2 id="45-复习时先画一条失败路径">§4.5　复习时先画一条失败路径</h2>
-<p>把回报到达时间提前到 99 ms。回调线程已经取走请求表里的记录，此时突然被调度器暂停，到 103 ms 才调用 <code>set_value</code>。先试着回答，100 ms 的等待方能看到什么？</p>
+<h2 id="45-回调先拿到记录为什么还会超时"><span id="45-复习时先画一条失败路径">§4.5　回调先拿到记录，为什么还会超时？</span></h2>
+<p>把开头的顺序改一下。第 99 ms，处理回报的函数就从表里取走了记录。它刚释放表锁就被暂停，直到第 103 ms 才调用 <code>set_value</code> 写下结果。第 100 ms，等答复的线程还可能看到超时吗？</p>
 <details>
-<summary>展开核对　手里有完成权，共享状态就已经就绪了吗？</summary>
+<summary>展开看第 99 ms 到第 103 ms 之间发生了什么</summary>
 
-<p>100 ms 时 <code>wait_until</code> 可能报告超时。但回调线程已经拿走了记录，超时处理不能再兑现另一个结果。如果调用方继续 <code>get()</code>，可能一直等到 103 ms 以后。这个例子的规则是先拿到记录的人负责完成。若接口还要求到期即放弃等待，应允许调用方独立返回，并把后台完成和清理安排给仍然存活的对象。</p>
+<p>可能。第 100 ms，等待表里已经没有记录，结果却还没写好。此时 <code>wait_until</code> 可以返回 <code>timeout</code>，后来调用 <code>get()</code> 仍可能读到成功。对照<a href="ch4-09.html">两种不同的超时</a>，看看哪一种才会给调用方留下 <code>TimedOut</code>。</p>
 </details>
 
-<p><strong>用三条验收条件检查实现。</strong></p>
+<p>读完后，试着用三种办法让程序出错。</p>
 <ol type="1">
-<li>让回报、超时和断线以不同顺序到达。每个已登记请求恰好得到一个值或异常。关停并等待相关线程退出后，没有无人负责的请求。</li>
-<li>让有效确认迟到，再重复投递相同业务事件。调用方只结束一次，订单最终为 55 股已成交、45 股已撤销、0 股仍有效。重复事件不改变数量。</li>
-<li>让队列满、消费者空等或线程池耗尽。指出哪个执行者会让等待结束。如果它正在等被自己阻塞的另一项任务，就还欠一条退出路径。</li>
+<li>改变回报、超时和断线的先后顺序。每个登记过的请求最后都应该有一个值或异常。所有相关线程退出后，表里也不该剩下无人处理的记录。</li>
+<li>让确认晚到，再投递一次相同的确认。调用方仍只收到一次超时，订单最后仍应是 <code>(55, 0, 45)</code>。这项检查还要配合<a href="order-demo.cpp" download>订单状态机示例</a>，单跑等待表的程序看不到股数变化。</li>
+<li>让队列装满，或让线程池里的线程全都停下来等待。逐个问它们在等谁。如果必须靠某个也被堵住的线程才能继续，就找到了卡住的原因。</li>
 </ol>
-<p>第二条需要把等待协议与订单业务逻辑一起验证。上面的 <code>ch4-replies.cpp</code> 只验证等待方的完成权。接下来若要把订单快照交给不持订单锁的读者，就要进一步证明读者看到的是哪个版本。第五章从这里讨论内存模型。</p>
+<p>还有一个看起来很简单的需求。订单从 <code>(55, 45, 0)</code> 变成 <code>(55, 0, 45)</code> 时，监控页面要显示这三个数。要是页面分三次读取，会不会把同一批 45 股算上两遍？第五章从这个问题讲起。</p>
 <p><a href="chapter4-review.html">30 题自测与随机面试</a> · <a href="chapter3.html">回看第三章</a></p>
-<p>章节结构依据 <a href="https://www.manning.com/books/c-plus-plus-concurrency-in-action-second-edition">Manning 第二版目录</a> 与 <a href="https://livebook.manning.com/book/c-plus-plus-concurrency-in-action-second-edition/chapter-4">第四章介绍</a>。这是按章节组织的中文学习笔记，例程重新编写。可关闭的有界队列、订单回报与现代 C++ 对照属于工程补充。标准语义可查阅 <a href="https://eel.is/c++draft/thread">C++ 工作草案</a> 与 <a href="https://en.cppreference.com/w/cpp/experimental/concurrency">Concurrency TS 接口索引</a>。</p>
+<p>本章依照 <a href="https://www.manning.com/books/c-plus-plus-concurrency-in-action-second-edition">Manning 第二版目录</a> 和<a href="https://livebook.manning.com/book/c-plus-plus-concurrency-in-action-second-edition/chapter-4">第四章介绍</a>组织，示例重新编写。可关闭的有界队列和订单回报是工程补充。要核对具体接口，可以查 <a href="https://eel.is/c++draft/thread">C++ 工作草案</a>和 <a href="https://en.cppreference.com/w/cpp/experimental/concurrency">Concurrency TS 接口索引</a>。</p>
 <div id="path" class="end-route"><h2>沿主线继续读</h2>
-<p>拆开本地等待和交易结果。让回报、超时、断线竞争一次完成权，给每条等待路径安排出口。</p><ol class="route"><li><a href="ch4-01.html"><span>用谓词描述何时可以继续</span><small>专题 01 · 条件变量到底在等什么？</small></a></li><li><a href="ch4-04.html"><span>让一个结果只兑现一次</span><small>专题 04 · 一次性结果、异常与多个等待者</small></a></li><li><a href="ch4-05.html"><span>共享同一个截止点</span><small>专题 05 · 一次等待，只有一份时间预算</small></a></li><li><a href="ch4-09.html"><span>处理迟到的业务回报</span><small>专题 09 · 一笔请求，三条完成路径</small></a></li></ol></div>
-<details class="catalog" id="catalog-4"><summary aria-label="第四章 · 9 篇专题目录"><span>第四章 · 9 篇专题目录</span><span class="less">收起</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><div class="topics"><div id="group-01" class="topic-label">等待与唤醒</div><a class="topic" href="ch4-01.html"><span class="ordinal">01</span><span>条件变量到底在等什么？</span><span class="route-badge">主线</span><span class="lab-badge" title="互动实验"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg><span>实验</span></span></a><a class="topic" href="ch4-02.html"><span class="ordinal">02</span><span>从线程安全队列到可靠关闭</span></a><div id="group-03" class="topic-label">异步结果与截止时间</div><a class="topic" href="ch4-03.html"><span class="ordinal">03</span><span>后台任务的结果归谁？</span></a><a class="topic" href="ch4-04.html"><span class="ordinal">04</span><span>一次性结果、异常与多个等待者</span><span class="route-badge">主线</span></a><a class="topic" href="ch4-05.html"><span class="ordinal">05</span><span>一次等待，只有一份时间预算</span><span class="route-badge">主线</span><span class="lab-badge" title="互动实验"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg><span>实验</span></span></a><div id="group-06" class="topic-label">任务依赖与协作</div><a class="topic" href="ch4-06.html"><span class="ordinal">06</span><span>用返回值和消息组织并发</span></a><a class="topic" href="ch4-07.html"><span class="ordinal">07</span><span>任务完成后，下一步由谁执行？</span></a><a class="topic" href="ch4-08.html"><span class="ordinal">08</span><span>一次倒计时与多轮会合</span></a><div id="group-09" class="topic-label">回报与超时</div><a class="topic" href="ch4-09.html"><span class="ordinal">09</span><span>一笔请求，三条完成路径</span><span class="route-badge">主线</span></a></div></details>
+<p>调用者已经等到超时，订单还在等交易场所的答复。让我们分别看看，这两次等待各在什么时候结束。</p><ol class="route"><li><a href="ch4-01.html"><span>醒来后再查一次条件</span><small>专题 01 · 条件变量把线程唤醒后，为什么还要再检查一次？</small></a></li><li><a href="ch4-04.html"><span>把答复交给等它的人</span><small>专题 04 · 回报到了，怎样把结果交给等它的人？</small></a></li><li><a href="ch4-05.html"><span>算一算还剩多少时间</span><small>专题 05 · 只等 100 ms，为什么过了 175 ms 才超时？</small></a></li><li><a href="ch4-09.html"><span>处理晚到的撤单确认</span><small>专题 09 · 撤单请求超时了，迟到的确认怎么处理？</small></a></li></ol></div>
+<details class="catalog" id="catalog-4"><summary aria-label="第四章 · 9 篇专题目录"><span>第四章 · 9 篇专题目录</span><span class="less">收起</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><div class="topics"><div id="group-01" class="topic-label">等待与唤醒</div><a class="topic" href="ch4-01.html"><span class="ordinal">01</span><span>条件变量把线程唤醒后，为什么还要再检查一次？</span><span class="route-badge">主线</span><span class="lab-badge" title="互动实验"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg><span>实验</span></span></a><a class="topic" href="ch4-02.html"><span class="ordinal">02</span><span>队列满了，怎样让生产者和消费者都能退出？</span></a><div id="group-03" class="topic-label">异步结果与截止时间</div><a class="topic" href="ch4-03.html"><span class="ordinal">03</span><span>用 future 取回后台任务的结果</span></a><a class="topic" href="ch4-04.html"><span class="ordinal">04</span><span>回报到了，怎样把结果交给等它的人？</span><span class="route-badge">主线</span></a><a class="topic" href="ch4-05.html"><span class="ordinal">05</span><span>只等 100 ms，为什么过了 175 ms 才超时？</span><span class="route-badge">主线</span><span class="lab-badge" title="互动实验"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg><span>实验</span></span></a><div id="group-06" class="topic-label">任务依赖与协作</div><a class="topic" href="ch4-06.html"><span class="ordinal">06</span><span>哪些计算可以分头做，哪些更新得排好队？</span></a><a class="topic" href="ch4-07.html"><span class="ordinal">07</span><span>等所有任务完成，还是先用最早返回的结果？</span></a><a class="topic" href="ch4-08.html"><span class="ordinal">08</span><span>用 latch 等一次，用 barrier 等每一轮</span></a><div id="group-09" class="topic-label">回报与超时</div><a class="topic" href="ch4-09.html"><span class="ordinal">09</span><span>撤单请求超时了，迟到的确认怎么处理？</span><span class="route-badge">主线</span></a></div></details>
 <div class="chapter-exits">
 <a href="labs.html#labs-4"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>做本章实验</a>
 <a href="chapter4-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a>
 
 <a href="chapter5.html">下一章 · C++ 内存模型与原子操作 →</a>
 </div></div>
-<nav class="page-turns" aria-label="继续阅读"><a href="cpp-concurrency.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>并发编程目录</a><a href="ch4-01.html"><small>开始主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>条件变量到底在等什么？</a></nav></main></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="cpp-concurrency.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>并发编程目录</a><a href="ch4-01.html"><small>开始主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>条件变量把线程唤醒后，为什么还要再检查一次？</a></nav></main></div>
 <footer class="site-foot"><div class="wrap">
 <a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
 <a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>

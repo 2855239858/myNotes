@@ -6,8 +6,8 @@
 <meta name="description" content="架构设计 · Read-Copy-Update">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -31,7 +31,8 @@
 <main id="main" class="reader" data-chapter="3" data-read="RCU 与安全回收">
 <header class="reader-head"><div class="kicker">第三章 / 拓展 · 专题 18 · <a href="chapter3.html#group-15">可扩展性与架构</a></div><h1>RCU 与安全回收</h1>
 <p class="subtitle">架构设计 · Read-Copy-Update</p></header>
-<div class="prose"><p>网关有一份路由配置，部署时整体替换。第 7 篇用 <code>shared_ptr</code> 让读取旧地址的请求保留自己的版本。为了少做一次引用计数更新，有人提议改成原子裸指针。试着在读取地址和真正使用之间插入一次更新。</p>
+<div class="prose"><p>网关换了一份路由配置。新请求马上可以用新地址，已经在处理的请求还要读旧配置。第 7 篇里，每个请求拿着一份 <code>shared_ptr</code>，最后一个用完的人自然会把旧配置释放掉。</p>
+<p>现在想省去读请求更新引用计数的开销，把配置换成一个原子裸指针。假设只有一个线程更新配置，下面两段代码分别在两个线程里执行。旧配置什么时候可以删？</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co">// Reader</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span><span class="op">*</span> p <span class="op">=</span> current<span class="op">.</span>load<span class="op">(</span><span class="bu">std::</span>memory_order_acquire<span class="op">);</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>use<span class="op">(*</span>p<span class="op">);</span></span>
@@ -39,15 +40,15 @@
 <span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="co">// Writer，危险示例</span></span>
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span><span class="op">*</span> old <span class="op">=</span> current<span class="op">.</span>exchange<span class="op">(</span>next<span class="op">,</span> <span class="bu">std::</span>memory_order_acq_rel<span class="op">);</span></span>
 <span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="kw">delete</span> old<span class="op">;</span></span></code></pre></div>
-<p>读者刚取得 V1，写者就发布 V2 并释放 V1。读者继续解引用 p 时发生 use-after-free。即使改成顺序一致的原子操作，旧对象的生命周期也没有延长。</p>
+<p>让读线程在 <code>load</code> 后停一下。它手里的 <code>p</code> 指向旧配置 V1。这时更新线程把 <code>current</code> 换成 V2，随即删掉 V1。等读线程继续执行 <code>use(*p)</code>，它就访问了已经释放的对象。哪怕把原子操作都改成 <code>seq_cst</code>，也挡不住这种顺序。</p>
 <h2 id="把发布和回收分成两步">把发布和回收分成两步</h2>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
-<th>时间</th>
-<th>旧读者 A</th>
-<th>写者</th>
-<th>新读者 B</th>
+<th>步骤</th>
+<th>请求 A</th>
+<th>更新线程</th>
+<th>请求 B</th>
 </tr>
 </thead>
 <tbody>
@@ -77,15 +78,22 @@
 </tr>
 </tbody>
 </table></div>
-<p>宽限期（grace period）保证相关的先前读临界区已经结束。写者无须等到某个瞬间全系统都没有读者。读者不能在退出后继续使用借来的指针，除非另有生命周期保护。</p>
+<p>RCU 给读线程划出了一段可以放心使用指针的时间，叫作<strong>读临界区</strong>。更新线程先让后来的请求能找到 V2，再等可能拿着 V1 的那些读临界区结束。这段等待叫<strong>宽限期</strong>（grace period）。</p>
+<p>看看表里的最后一行。B 还在读，为什么能释放 V1？因为 B 用的是 V2。只要原先可能用到 V1 的读临界区都结束了，就可以回收 V1，系统不必等到一个请求也没有。</p>
 <h2 id="概念伪代码">概念伪代码</h2>
 <pre class="text"><code>读者    进入读临界区 → 通过 RCU 接口取得指针 → 使用 → 退出
 写者    协调其他写者 → 发布替代版本 → 等待宽限期 → 回收旧版本</code></pre>
-<p>也可把回收工作登记为回调，让写者继续执行。长时间不退出的读者会拖延回收，更新频繁时要监控待回收内存。RCU 可以只替换部分节点，写者之间的冲突仍需单独处理。</p>
-<p>shared_ptr 允许副本跨作用域长期保存，通常要更新引用计数。RCU 能降低特定场景的读侧成本，代价是更严格的借用和回收协议。选用具体库前检查读侧能否阻塞、线程注册和退出要求。</p>
+<p>更新线程也可以登记一个回调，等宽限期结束再由回调释放 V1，自己继续工作。如果有个请求迟迟不退出读临界区，旧版本就会堆积起来。更新频繁时，要留意还有多少内存等着释放。</p>
+<p>这个例子每次替换整份配置。RCU 也能只替换链表中的一个节点。如果多个线程同时更新，仍得约定谁先改，防止后一次修改覆盖前一次。</p>
+<p>如果要把配置长期保存在别处，复制一份 <code>shared_ptr</code> 往往更省心。读得多、每次只用很短时间，才值得衡量 RCU 能省下多少开销。具体能不能在读临界区里阻塞，线程是否需要注册和注销，要看所用的 RCU 实现。</p>
 <h2 id="能把指针直接传进工作队列吗">能把指针直接传进工作队列吗？</h2>
-<p>假设 I/O 线程在读临界区拿到了地址，随后把地址写入异步任务就退出了。回收者看见旧读者都已退出，便可释放旧配置。工作线程可能此后才开始运行。<strong>安全期覆盖的是读取协议约定的范围，无法从任务之间的业务关系自动延长。</strong></p>
-<p>若任务只需接入地址，在读临界区内复制地址即可。若需要原来的整份配置，选用能取得独立所有权的接口。若允许使用最新配置，可以由工作线程在真正执行时自行进入读临界区。三种做法支持的版本语义不同。</p>
+<p>假设 I/O 线程把 <code>p</code> 放入任务队列就退出了读临界区。工作线程还没开始执行，宽限期可能已经过去了。<strong>队列里保存的只是一个地址，RCU 并不知道还有人打算用它。</strong></p>
+<p>怎么改取决于任务需要哪份数据。</p>
+<ul>
+<li>只需要服务器地址，就在读临界区内把地址字符串复制出来，随任务传走。</li>
+<li>必须使用请求到达时的整份配置，就让任务在离开读临界区前取得能独立保留该版本的对象，例如由安全接口返回的 <code>shared_ptr</code>。</li>
+<li>允许用最新配置，就让工作线程真正开始执行时再进入读临界区，自己查一次。</li>
+</ul>
 <p>参考 · <a href="https://docs.kernel.org/RCU/whatisRCU.html">Linux 内核 RCU 入门</a></p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="17.html">← 17</a><a href="chapter3.html#catalog-3">专题目录</a><a href="19.html">19 →</a></nav></div>
 <nav class="page-turns" aria-label="继续阅读"><a href="17.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>分片锁与线程封闭</a><a href="19.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>如何证明 happens-before</a></nav></main></div>

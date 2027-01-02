@@ -6,8 +6,8 @@
 <meta name="description" content="§3.2.1–3.2.3 · Mutex、RAII 与接口设计">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -31,45 +31,56 @@
 <main id="main" class="reader" data-chapter="3" data-read="一把锁保护什么？">
 <header class="reader-head"><div class="kicker">第三章 / 主线 1/4 · 专题 01 · <a href="chapter3.html#group-01">锁与接口设计</a></div><h1>一把锁保护什么？</h1>
 <p class="subtitle">§3.2.1–3.2.3 · Mutex、RAII 与接口设计</p></header>
-<div class="prose"><p>客户端为订单 <code>O-1042</code> 重试撤单请求 <code>R1</code>。两个线程都在查询时看到“可撤”，随后都提交命令。它们都遵守“每次读写要加锁”的规定，却没有人保护从判断到提交的整段操作。把问题缩成一个任务栈，就能看清两次调用之间的空隙。</p>
-<p>假设栈里只剩一个元素。A 和 B 都调用了加锁的 <code>empty()</code>，都得到 false。接着 A 弹出元素，B 再执行 <code>top()</code> 时栈已经空了。每个函数都可以没有数据竞争（data race），整个操作仍然存在竞态条件（race condition）。</p>
+<div class="prose"><p>栈里只剩最后一个任务，编号是 42。两个线程都想取走它。有人提议给 <code>empty()</code>、<code>top()</code> 和 <code>pop()</code> 这三个函数都加上同一把锁 <code>m</code>。这样够了吗？</p>
+<p>让 A 先调用 <code>empty()</code>。栈里还有任务，所以它解锁后返回 <code>false</code>。就在 A 准备调用 <code>top()</code> 时，B 把 42 取走了。等 A 再拿到锁，栈已经空了。</p>
+<p><code>empty()</code> 没有答错，它只是没法替 A 留住那个任务。两个线程每次访问栈都拿了同一把锁，冲突的读写有明确的先后，所以这里没有<strong>数据竞争</strong>（data race）。程序会不会出错，却取决于 B 恰好在哪一步插进来。这叫<strong>竞态条件</strong>（race condition），也常译作“竞争条件”。</p>
 <h2 id="把检查和修改放进同一个操作">把检查和修改放进同一个操作</h2>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> IntStack <span class="op">{</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>mutex m<span class="op">;</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>stack<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> data<span class="op">;</span></span>
 <span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span><span class="op">:</span></span>
-<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>optional<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> try_pop<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span> push<span class="op">(</span><span class="dt">int</span> n<span class="op">)</span> <span class="op">{</span></span>
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>        <span class="bu">std::</span>lock_guard guard<span class="op">(</span>m<span class="op">);</span></span>
-<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>data<span class="op">.</span>empty<span class="op">())</span> <span class="cf">return</span> <span class="bu">std::</span>nullopt<span class="op">;</span></span>
-<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span> n <span class="op">=</span> data<span class="op">.</span>top<span class="op">();</span></span>
-<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>        data<span class="op">.</span>pop<span class="op">();</span></span>
-<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> n<span class="op">;</span></span>
-<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span></code></pre></div>
-<p>把检查、读取、删除放进一个临界区，调用者只需处理有值和空栈两种结果。当两个消费者争抢最后一个元素时，允许的结果只有两种。A 取到、B 拿到空值，或者相反。若改成泛型容器，还要考虑元素在移动或返回时抛出异常是否会丢失数据。</p>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>        data<span class="op">.</span>push<span class="op">(</span>n<span class="op">);</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>optional<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> try_pop<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>        <span class="bu">std::</span>lock_guard guard<span class="op">(</span>m<span class="op">);</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>data<span class="op">.</span>empty<span class="op">())</span> <span class="cf">return</span> <span class="bu">std::</span>nullopt<span class="op">;</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>        <span class="dt">int</span> n <span class="op">=</span> data<span class="op">.</span>top<span class="op">();</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>        data<span class="op">.</span>pop<span class="op">();</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> n<span class="op">;</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span></code></pre></div>
+<p>先调用 <code>push(42)</code>，再让两个线程各调用一次 <code>try_pop()</code>。从检查栈空不空到删掉栈顶元素，线程一直拿着 <code>m</code>。这段持锁执行的代码就是临界区。无论谁先拿到锁，都只能有一个人取到 42，另一个拿到 <code>std::nullopt</code>。</p>
+<p>这里存的是整数，复制不会抛异常。把 <code>int</code> 换成复制时可能失败的对象，还要考虑<a href="ch6-02.html">取到一半抛异常，任务会不会丢</a>。</p>
 <h2 id="互斥和可见性">互斥和可见性</h2>
-<ul>
-<li>同一时刻只有一个线程能独占同一把 mutex。所有访问都要遵循同一同步协议。用两把互不相关的锁分别保护读和写，仍可能发生数据竞争。</li>
-<li>对同一 mutex 的解锁与随后成功取得所有权的加锁建立 synchronizes-with 关系。写线程先锁住并写入 42，解锁后读线程再锁住，在没有其他写入时就能读到 42。若读线程先拿到锁，仍可能读到初值。</li>
-<li>失败的 <code>try_lock()</code> 不建立这种同步关系，也允许虚假失败。失败无法证明另一个线程正持有锁。</li>
-</ul>
+<p>同一把互斥量有两个作用。</p>
+<p><strong>第一，别人进不来。</strong> A 在临界区里改栈时，B 必须等它出来。前提是两人拿的确实是同一把锁。如果 A 拿一把锁写，B 拿另一把锁读，两个人仍然能同时碰到那块内存。</p>
+<p><strong>第二，后来的人能看见前面的人做过的修改。</strong> 假设 A 在锁内把计数器改成 42，解锁后 B 才成功加锁。只要中间没人再改，B 就能读到 42。C++ 把这种由解锁到随后成功加锁的关系称为 <code>synchronizes-with</code>。</p>
+<p>谁先拿到锁则没有保证。B 先拿到锁，读到初值完全正常。B 如果只试了 <code>try_lock()</code> 就失败了，既不能直接去读，也不能断定 A 正持有锁，因为标准允许这次尝试无故失败。</p>
 <h2 id="让作用域负责解锁">让作用域负责解锁</h2>
-<p>RAII 把资源的释放绑定到析构。具名 guard 在正常返回、提前返回和异常展开时都会解锁。手写一对 lock/unlock 容易漏掉异常路径。</p>
+<p>上面的 <code>try_pop()</code> 有两处 <code>return</code>，哪一处负责解锁？两处都不用手写 <code>unlock()</code>。局部对象 <code>guard</code> 在构造时加锁，离开作用域时析构并解锁。即使函数因为异常提前退出，栈展开时也会执行析构函数。这就是 RAII 在锁上的用法。</p>
+<p>不过，给这个局部对象起名字很重要。看看下面两行。</p>
 <div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>lock_guard<span class="op">&lt;</span><span class="bu">std::</span>mutex<span class="op">&gt;{</span>m<span class="op">};</span> <span class="co">// 反例，分号处已析构</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="op">++</span>counter<span class="op">;</span>                      <span class="co">// 没有受到保护</span></span></code></pre></div>
-<p>将第一行改成 <code>std::lock_guard guard(m);</code>。这里用了 C++17 的类模板实参推导，C++11 可写成 <code>std::lock_guard&lt;std::mutex&gt; guard(m);</code>。</p>
+<p>第一行创建了一个临时对象。它在分号处就销毁了，所以第二行执行时已经没人持锁。改成 <code>std::lock_guard guard(m);</code>，<code>guard</code> 就能活到当前作用域结束。这里用了 C++17 的类模板实参推导，C++11 要把类型写全，写成 <code>std::lock_guard&lt;std::mutex&gt; guard(m);</code>。</p>
 <blockquote>
-<p>自动解锁不会撤销半途完成的修改。离开临界区之前，包括抛出异常时，都要考虑数据是否仍满足不变量。</p>
+<p>自动解锁不会撤销已经做过的修改。如果改了第一个字段就抛异常，接手这把锁的人会看到什么？</p>
 </blockquote>
 <h2 id="别把临界区里的引用带出去">别把临界区里的引用带出去</h2>
-<p>返回内部数据的引用、迭代器、指针或 string_view 后，调用者使用它时锁通常已经释放。优先返回独立副本。浅拷贝若仍指向同一个可变对象，也需要单独同步。类似地，向回调传递内部对象可能让对方保存引用。</p>
+<p>例如，<code>auto&amp; item = stack.peek();</code> 取得了栈顶元素的引用。即使 <code>peek()</code> 查找时加了锁，函数返回后，另一个线程也可能马上把这个元素删掉。此时再用 <code>item</code>，就可能访问一个已经销毁的对象。</p>
+<p>返回指针、迭代器或 <code>string_view</code> 也有这种风险。可以在锁里复制出调用者需要的数据，再按值返回。要检查副本有没有继续指向原来的可变对象。还要留意传给回调的引用，回调可能把它存起来，等锁释放后再用。</p>
 <h2 id="把同一条规则用到撤单">把同一条规则用到撤单</h2>
-<p>订单有两条不变量。已成交、仍有效和已撤销的数量之和始终为 100 股。同一时刻至多有一份待撤请求。一次成交可能把 <code>(40, 60, 0)</code> 改为 <code>(55, 45, 0)</code>，查询不能在两次字段更新中间读出 <code>(55, 60, 0)</code>。</p>
-<p>查询订单时可以在锁内返回“当前剩余 60 股”的副本。要决定发送资格，就应在同一把锁内检查剩余量、检查请求号和待撤标记，再登记 <code>R1</code>。只有获得资格的提交者能执行后续发送。把网络 I/O 留在锁外，登记失败或投递失败时按约定返回，别再用一次独立查询替代提交结果。</p>
+<p>订单 <code>O-1042</code> 一共 100 股，已成交 40 股，还有 60 股能成交。客户端重发了同一个撤单请求 <code>R1</code>。每次对外展示订单时，下面两条规则都得成立。我们把这种规则叫作<strong>不变量</strong>（invariant）。</p>
+<ul>
+<li><strong>数量要对得上。</strong> 若又成交 15 股，查询者可以看见原来的 40 和 60，也可以看见更新后的 55 和 45。读到 55 和 60 就多算了 15 股。把已撤销的数量也算进去，三项必须合计 100 股。</li>
+<li><strong>同一时间只能有一个待处理的撤单请求。</strong> 第一个线程检查到还有余量、请求没处理过、没有其他撤单在等答复，就在放开锁之前记下 <code>R1</code>。第二个线程随后再查，会看到已经登记过了。</li>
+</ul>
+<p>把“还剩 60 股”返回给客户看，给一份副本就行。要决定谁可以发送指令，就得像 <code>try_pop()</code> 一样，把检查和登记放在一个操作里。登记成功的线程在解锁后发送。万一发送失败，还得按 <code>R1</code> 查清这条指令的去向，不能仅凭“还有 60 股”就再发一次。</p>
 <details>
 <summary>如果两个线程已经各自从队列中取走一份相同的 R1，try_pop 还管用吗？</summary>
 
-<p>队列可能完全正确，每个入队元素都只取了一次。此时还需要订单对象按业务请求号去重。测试时分开记录队列元素 ID 和业务请求 ID，才能看出多出的一次指令来自哪层。</p>
+<p>假设客户端重试，队列就收到了两条记录，编号分别是 17 和 18，里面写的却都是 <code>R1</code>。两个消费者一人取走一条，队列做得完全正确。订单还需要按 <code>R1</code> 去重。排查时同时记录队列里的元素编号和业务请求号，就能区分“同一条记录被取了两次”和“同一个请求来了两遍”。</p>
 </details>
 
 <p><a href="supplement.html#stack">演示 · 双元素栈的交错</a> · <a href="supplement.html#cancel">从栈到订单撤单</a></p>

@@ -1,14 +1,14 @@
 <section id="case" class="order">
   <div class="case-heading"><span class="kicker">订单推演　/　O-1042</span><a href="#topics">跳到目录 ↓</a></div>
   <h2>超时之后，订单还能撤销吗？</h2>
-  <p>买入 100 股，已成交 40 股。网关接到撤单 R1，调用方给出 100 ms 的等待预算。沿时间线推演一次，分清等待结果、订单状态和读者看到的版本。</p>
+  <p>客户想买 100 股，已成交 40 股。这时他提交撤单请求 R1，只愿意等 100 ms。还有 60 股没成交，最后能全部撤掉吗？</p>
   <div class="case-interactive" hidden>
     <div class="event-track" role="group" aria-label="选择订单事件">
       <button data-step="0">起点<span>部分成交</span></button>
       <button data-step="1">0 ms<span>接纳 R1</span></button>
       <button data-step="2">等待中<span>又成交 15</span></button>
       <button data-step="3">100 ms<span>等待超时</span></button>
-      <button data-step="4">101 ms<span>确认并提交</span></button>
+      <button data-step="4">101 ms<span>确认撤销</span></button>
     </div>
     <div aria-live="polite" aria-atomic="true">
       <div class="balance" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -19,8 +19,8 @@
     <div class="event-controls"><button id="event-back">上一步</button><button class="primary" id="event-next">下一步</button><a id="case-reading"></a></div>
   </div>
   <details class="event-notes">
-    <summary>核对完整记录与模型假设</summary>
-    <p>这是进程内的教学模型。只处理已关联、排序并去重的有效回报，不含改单、成交更正和撤销成交。等待结果以超时方先取得完成权为准。</p>
+    <summary>一次看完五步记录</summary>
+    <p>为了看清先后，这里假设每条回报都找到了对应订单，已经按顺序处理并排除了重复消息。第 100 ms，处理超时的线程先取走等待记录。这次不考虑改单、成交更正或撤销成交。</p>
     <div class="scroll"><table>
       <thead><tr><th>事件</th><th>已成交</th><th>仍有效</th><th>已撤销</th><th>调用方</th></tr></thead>
       <tbody>
@@ -31,13 +31,13 @@
         <tr><td>101 ms 确认</td><td>55</td><td>0</td><td>45</td><td>已超时</td></tr>
       </tbody>
     </table></div>
-    <p><a href="order-demo.cpp" download>下载 C++17 断言测试</a>，再看 <a href="supplement.html#cancel">R1 被拒绝或全部成交时的分支</a>。</p>
+    <p><a href="order-demo.cpp" download>下载 C++17 示例</a>，也可以看看<a href="supplement.html#cancel">撤单被拒绝或余下股票全部成交时，订单会怎样变化</a>。</p>
   </details>
 </section>
 <div class="checkpoint">
-  <h3>把同一份记录交给两个读者</h3>
+  <h3>现在换你来查这张订单</h3>
   <details><summary>监控显示 145 股，交易所多成交了吗？</summary>
-    <p>读者在确认前取到已成交 55 和仍有效 45，确认后读到已撤销 45。单个字段都曾经正确，三次读却把两个版本拼在一起。<a href="chapter5.html">第五章讨论怎样发布一致视图</a>。</p></details>
+    <p>确认前，监控先查到已成交 55 股、仍有效 45 股。等它再查已撤销量时，确认已经到了，读数也是 45。每一列都曾经正确，同一批 45 股却被加了两遍。<a href="chapter5.html">第五章讲怎样一次读到同一版数据</a>。</p></details>
   <details><summary>日志显示回报已入队，客服为什么还看到待撤？</summary>
-    <p>入队只说明容器接收了消息。沿同一个回报 ID 依次找领取、提交和查询记录，定位消息是在排队、处理，还是已提交却读到了旧版本。<a href="chapter6.html">第六章逐段检查交付协议</a>。</p></details>
+    <p>上面把收到确认和修改订单放在了同一步。真实程序里，工作线程也许还没取出这条消息。沿着回报编号，查查谁取走了它、什么时候改的订单、页面又读到了哪一版。<a href="chapter6.html">跟着第六章往下查</a>。</p></details>
 </div>

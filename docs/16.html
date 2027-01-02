@@ -6,8 +6,8 @@
 <meta name="description" content="交互实验 · 固定工作量下的加速比与并行效率">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script><script defer src="assets/labs-710378211e683fba.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script><script defer src="assets/labs-2183bc14c4782b84.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -31,23 +31,25 @@
 <main id="main" class="reader" data-chapter="3" data-read="Amdahl 定律实验室">
 <header class="reader-head"><div class="kicker">第三章 / 拓展 · 专题 16 · <a href="chapter3.html#group-15">可扩展性与架构</a></div><h1>Amdahl 定律实验室</h1>
 <p class="subtitle">交互实验 · 固定工作量下的加速比与并行效率</p></header>
-<div class="prose"><p>交易日结束，要重放固定数量的订单事件。单核用时 100 秒。先设额外开销为 0，保持串行比例 10%，把核心数从 4 增至 64，再保持 64 核，把串行比例降到 2%。试着分别记录节省的秒数与加速比。</p>
+<div class="prose"><p>每天收盘后，系统要把当天的订单重放一遍。单核跑完要 100 秒，其中 10 秒要按顺序执行。现在有 4 个核心，换成 64 核能省多少时间？换完机器后，如果再把原先串行的 8 秒工作改成可以并行，哪次改动更划算？</p>
+<p>两次改动后，单核都还要跑 100 秒。最后一种方案有 2 秒串行，98 秒能并行。把下面的额外开销调到 0，分别试试 4 核加 10% 串行、64 核加 10% 串行、64 核加 2% 串行。记下每次跑完要花几秒。</p>
 <div id="lab" data-page="16"><noscript>启用 JavaScript 进行交互实验，或继续阅读下方推导。</noscript></div>
 
 <details>
 <summary>展开核对　哪一步节省的时间更多？</summary>
 
-<p>第一步从 32.50 秒降至约 11.41 秒，节省 21.09 秒。第二步从 11.41 秒降至约 3.53 秒，再省约 7.88 秒。按绝对秒数，第一步省得多。按相对前一步的提速倍数，第二步约为 3.23 倍，高于第一步的 2.85 倍。比较方案时先选定指标。</p>
+<p>换机器后，用时从 32.50 秒降到约 11.41 秒，省了 21.09 秒。随后改程序，用时从 11.41 秒降到约 3.53 秒，又省了 7.88 秒。</p>
+<p>如果问哪一步省下的<strong>秒数</strong>多，答案是换机器。要是问每一步都比改动前<strong>快了多少倍</strong>，换机器是原来速度的 2.85 倍，改程序是 3.23 倍。两次比较用的起点不同。</p>
 </details>
 
 <h2 id="公式怎么读">公式怎么读？</h2>
-<p>设 s 为串行时间占比，N 为核心数。理想分配时，串行部分不变，并行部分平均分给 N 个核心。</p>
+<p>把 100 秒拆开看。串行部分占 <code>s</code>，用多少核都得花这段时间。剩下的 <code>1 − s</code> 如果能均分给 <code>N</code> 个核心，每个核心只需完成其中的 <code>1/N</code>。</p>
 <ul>
 <li>时间 T(N) = 100 × [s + (1 − s) / N] 秒。</li>
 <li>加速比 S(N) = 100 / T(N)。效率 E(N) = S(N) / N。</li>
 <li>无额外开销时，若 s &gt; 0，加速比上限为 1 / s。</li>
 </ul>
-<p>串行 10 秒、可并行 90 秒，用四核需 10 + 90 / 4 = 32.5 秒，加速约 3.08 倍。即使有无限多核心，仍至少需要 10 秒。</p>
+<p>以四核为例，10 秒串行工作照做，90 秒的并行工作只需 22.5 秒，一共 32.5 秒。速度是单核的 3.08 倍，平均每核发挥了理想值的约 77%。下表每个数字都以单核为基准。注意第一列，即使并行部分几乎不花时间，那 10 秒也省不掉。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
@@ -85,7 +87,12 @@
 </tbody>
 </table></div>
 <h2 id="为什么加核心反而变慢">为什么加核心反而变慢？</h2>
-<p>实验允许每增加一个核心就增加 h 秒协调时间，即额外加上 h × (N − 1)。这是教学假设，真实锁等待和带宽开销未必线性。将 h 设为 0.1 秒，s 设为 10%，比较 30 核和 64 核。30 核约为 <code>13 + 2.9 = 15.9</code> 秒，64 核约为 <code>11.41 + 6.3 = 17.71</code> 秒。后者节省的计算时间已无法抵消新增协调时间。</p>
+<p>把协调开销调到每多一核增加 0.1 秒，串行比例仍取 10%。这回先算 30 核，再算 64 核。</p>
+<ul>
+<li>30 核的计算时间是 13 秒，加上协调的 2.9 秒，一共 15.9 秒。</li>
+<li>64 核只花约 11.41 秒计算，可协调要花 6.3 秒，一共约 17.71 秒。</li>
+</ul>
+<p>多用 34 个核心，计算只省了约 1.59 秒，协调却多花 3.4 秒。这里把协调时间写成 <code>h × (N − 1)</code>，方便单独观察它的影响。实际程序里的锁等待、内存带宽争用未必随核心数匀速增长。</p>
 <p>本实验估算的是<strong>同一批工作全部跑完要多久</strong>。在线服务持续有新订单到达，单笔撤单会不会超时还受突发流量、排队位置和调度影响，不能从这条曲线直接读出。</p>
 <p>参考 · Gene M. Amdahl，1967 年，<a href="https://doi.org/10.1145/1465482.1465560">Validity of the single processor approach to achieving large scale computing capabilities</a>。</p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="15.html">← 15</a><a href="chapter3.html#catalog-3">专题目录</a><a href="17.html">17 →</a></nav></div>

@@ -6,8 +6,8 @@
 <meta name="description" content="用锁设计并发数据结构 · 30 题自测和模拟面试">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script><script defer src="assets/quiz-5bd22fce90e586b7.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script><script defer src="assets/quiz-5bd22fce90e586b7.js"></script>
 </head><body class="" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -21,107 +21,107 @@
 </div></header>
 <main class="wrap quiz" id="main" data-key="yunchuan.cxx.ch6.v1"><nav class="crumbs" aria-label="位置"><a href="review.html">章节自测</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter6.html">用锁设计并发数据结构</a></nav><div class="line"><h1>第六章 · 掌握进度</h1><output id="score" aria-live="polite">0 / 30</output></div>
 <progress max="30" value="0" aria-label="掌握进度"></progress>
-<p>点击题目查看或隐藏答案。能独立讲清原理并举出实例后，再勾选左侧圆圈。</p>
+<p>先试着说出自己的答案，再点题目核对。能独立解释并举出例子了，就勾选左边的圆圈。</p>
 <nav><button id="interview">开始模拟面试</button><button id="filter" aria-pressed="false">只看未掌握</button><button id="expand">全部展开</button><button id="copy">复制复习清单</button></nav>
 <p id="notice" role="status"></p><textarea hidden aria-label="复习清单"></textarea>
 <nav id="controls" hidden><button id="prev">上一题</button><output id="position"></output><button id="next">下一题</button></nav>
-<div class="questions"><section><h2><span></span>接口与栈</h2>
+<div class="questions"><section><h2><span></span>从栈里取东西，接口要保证什么？</h2>
 <article id="question-01"><label><input type="checkbox" aria-label="掌握第 1 题"></label>
-<details><summary><i>01</i>每个方法都上锁，O-1042 为什么仍会发出两次撤单？</summary><div class="answer">两个线程都可能先查到可撤。应将检查和登记 R1 合成一次条件更新，只有成功者提交撤单命令。本地待撤期间仍可能成交，最终撤销量要按有效回报确认。
-<p><b>追问　</b>100 ms 超时后才到的有效回报如何处理？</p><a href="ch6-01.html" target="_blank" rel="noopener">回看 01 · 先定义一次操作，再决定锁放在哪里 ↗</a></div></details></article>
+<details><summary><i>01</i>订单表的每个方法都加了锁，O-1042 怎么还能发出两条撤单指令？</summary><div class="answer">两个线程可以先后查到还有余量、没人申请撤单，随后各自登记并发出请求。把查找、判断和登记合为一次操作，只让登记成功的人发送。待撤期间仍可能成交，能撤多少要看最后的有效回报。
+<p><b>追问　</b>调用方等了 100 ms 就走了，稍后才收到的有效确认还要不要处理？</p><a href="ch6-01.html" target="_blank" rel="noopener">回看 01 · 先定义一次操作，再决定锁放在哪里 ↗</a></div></details></article>
 <article id="question-02"><label><input type="checkbox" aria-label="掌握第 2 题"></label>
-<details><summary><i>02</i>怎样找失败操作的线性化点？</summary><div class="answer">找调用与返回之间一个能解释失败的瞬间。例如持锁看到队列为空的时刻，之后有入队不推翻这个结论。
-<p><b>追问　</b>操作重叠时返回顺序决定串行顺序吗？</p><a href="ch6-01.html" target="_blank" rel="noopener">回看 01 · 先定义一次操作，再决定锁放在哪里 ↗</a></div></details></article>
+<details><summary><i>02</i>取队首失败，函数还没返回就有人放进一条，刚才返回空还算对吗？</summary><div class="answer">如果持锁检查时确实为空，就能把那一刻选作失败操作的线性化点。后来有人入队，不会推翻检查时的结果。
+<p><b>追问　</b>两次调用有重叠时，谁先返回，谁就一定先起作用吗？</p><a href="ch6-01.html" target="_blank" rel="noopener">回看 01 · 先定义一次操作，再决定锁放在哪里 ↗</a></div></details></article>
 <article id="question-03"><label><input type="checkbox" aria-label="掌握第 3 题"></label>
-<details><summary><i>03</i>try_pop 一定不会阻塞吗？</summary><div class="answer">通常表示不等元素到来，但内部仍可能等锁。若要求立即返回，需另行定义拿不到锁与队列空的差别。
-<p><b>追问　</b>try_lock 失败能否推断队列状态？</p><a href="ch6-01.html" target="_blank" rel="noopener">回看 01 · 先定义一次操作，再决定锁放在哪里 ↗</a></div></details></article>
+<details><summary><i>03</i>名字叫 try_pop，就保证完全不用等吗？</summary><div class="answer">很多实现只保证不等新元素到来，内部仍可能要等锁。若连锁也不能等，应分开报告“没拿到锁”和“已检查，队列为空”。
+<p><b>追问　</b>try_lock 失败时，能推断队列里有没有元素吗？</p><a href="ch6-01.html" target="_blank" rel="noopener">回看 01 · 先定义一次操作，再决定锁放在哪里 ↗</a></div></details></article>
 <article id="question-04"><label><input type="checkbox" aria-label="掌握第 4 题"></label>
-<details><summary><i>04</i>为什么不直接返回受保护元素的引用？</summary><div class="answer">调用方拿到它时锁常已释放，另一线程可以删除或改写。可按值、独立所有权或带锁访问对象返回。
-<p><b>追问　</b>带锁结果被长期保存有什么风险？</p><a href="ch6-01.html" target="_blank" rel="noopener">回看 01 · 先定义一次操作，再决定锁放在哪里 ↗</a></div></details></article>
+<details><summary><i>04</i>查一条记录，为什么不直接返回它的引用？</summary><div class="answer">函数里的锁已放开，别人可能删掉记录或正在修改它。可以返回副本、把对象交给调用者保管，或用一个持锁期间才能访问的对象。
+<p><b>追问　</b>调用者把带着锁的结果保留了很久，其他更新会怎样？</p><a href="ch6-01.html" target="_blank" rel="noopener">回看 01 · 先定义一次操作，再决定锁放在哪里 ↗</a></div></details></article>
 <article id="question-05"><label><input type="checkbox" aria-label="掌握第 5 题"></label>
-<details><summary><i>05</i>为什么不能组合 empty、top 和 pop？</summary><div class="answer">各次加锁之间栈可能改变，检查结果失效，或两位消费者复制到同一栈顶。应一次完成检查和取走。
-<p><b>追问　</b>哪一步要在删除前完成？</p><a href="ch6-02.html" target="_blank" rel="noopener">回看 02 · 线程安全栈怎样做到异常时不丢元素？ ↗</a></div></details></article>
+<details><summary><i>05</i>empty、top、pop 各自都安全，连着调用怎么还会丢任务？</summary><div class="answer">两次调用之间栈顶可能变了。两人都读到 20，先后弹掉的却是 20 和 10。可以在同一个临界区判断、取值、删除。
+<p><b>追问　</b>如果复制任务可能失败，哪一步该在删除前完成？</p><a href="ch6-02.html" target="_blank" rel="noopener">回看 02 · 线程安全栈怎样做到异常时不丢元素？ ↗</a></div></details></article>
 <article id="question-06"><label><input type="checkbox" aria-label="掌握第 6 题"></label>
-<details><summary><i>06</i>怎样保证复制抛异常时栈顶不丢？</summary><div class="answer">在锁内先从不被改变的源复制，成功后再删除，返回路径也要无异常。RAII 只负责释放锁。
-<p><b>追问　</b>返回局部 T 为什么还要考虑移动异常？</p><a href="ch6-02.html" target="_blank" rel="noopener">回看 02 · 线程安全栈怎样做到异常时不丢元素？ ↗</a></div></details></article>
+<details><summary><i>06</i>复制栈顶元素时抛了异常，怎样保证它还在？</summary><div class="answer">拿着锁先复制，要求失败时原对象仍然完好。复制成功才删除，随后返回结果的操作也不能抛异常。RAII 能保证锁会放开，却不会把删除的元素放回去。
+<p><b>追问　</b>返回一个具名的局部变量，为什么还得考虑移动构造抛异常？</p><a href="ch6-02.html" target="_blank" rel="noopener">回看 02 · 线程安全栈怎样做到异常时不丢元素？ ↗</a></div></details></article>
 <article id="question-07"><label><input type="checkbox" aria-label="掌握第 7 题"></label>
-<details><summary><i>07</i>遇到可能抛异常的 move-only 任务怎么办？</summary><div class="answer">提前构造任务，用可无异常移动的 unique_ptr 作为存储和返回单位。避免移动失败后原对象被改坏。
-<p><b>追问　</b>怎样区分空任务和空栈？</p><a href="ch6-02.html" target="_blank" rel="noopener">回看 02 · 线程安全栈怎样做到异常时不丢元素？ ↗</a></div></details></article>
+<details><summary><i>07</i>任务只能移动，偏偏移动到一半还可能抛异常，怎样安全弹栈？</summary><div class="answer">可以先在栈外构造任务，交给 unique_ptr 管理。入栈、出栈都只移动智能指针，避免移动任务本身失败后破坏原对象。
+<p><b>追问　</b>要用空指针表示栈空，入栈时还得拒绝哪种输入？</p><a href="ch6-02.html" target="_blank" rel="noopener">回看 02 · 线程安全栈怎样做到异常时不丢元素？ ↗</a></div></details></article>
 <article id="question-08"><label><input type="checkbox" aria-label="掌握第 8 题"></label>
-<details><summary><i>08</i>能否让编译器自动复制带 mutex 的栈？</summary><div class="answer">mutex 不可复制。若业务允许复制，应锁源、复制数据，目标使用自己的锁。任务容器往往直接禁用复制。
-<p><b>追问　</b>赋值时为什么还要考虑自赋值？</p><a href="ch6-02.html" target="_blank" rel="noopener">回看 02 · 线程安全栈怎样做到异常时不丢元素？ ↗</a></div></details></article>
+<details><summary><i>08</i>含有 mutex 的栈能让编译器自动生成复制操作吗？</summary><div class="answer">不能。mutex 不可复制。如果确实要复制栈，先锁住原栈，再复制数据，新栈用自己的锁。如果复制会让任务执行两遍，干脆禁止复制。
+<p><b>追问　</b>给已有的栈赋值时，为什么要先检查是否给自己赋值？</p><a href="ch6-02.html" target="_blank" rel="noopener">回看 02 · 线程安全栈怎样做到异常时不丢元素？ ↗</a></div></details></article>
 </section>
-<section><h2><span></span>阻塞队列与拆锁</h2>
+<section><h2><span></span>队列满了、空了或关闭了，谁能继续？</h2>
 <article id="question-09"><label><input type="checkbox" aria-label="掌握第 9 题"></label>
-<details><summary><i>09</i>有界队列的两条等待谓词是什么？</summary><div class="answer">消费者等关闭或有元素，生产者等关闭或仍有空间。醒后读者先排空，写者先拒绝关闭后的写入。
-<p><b>追问　</b>容量为零需要什么额外设计？</p><a href="ch6-03.html" target="_blank" rel="noopener">回看 03 · 单锁队列如何等待、限流和关停？ ↗</a></div></details></article>
+<details><summary><i>09</i>有界队列满了谁等，空了谁等，关闭后又该怎么做？</summary><div class="answer">生产者等空位或关闭，消费者等数据或关闭。醒来后生产者发现关闭就不再写。消费者先看有没有数据，只有关闭且取完才结束。
+<p><b>追问　</b>容量设为零时，原来的条件还能让生产者放进去第一项吗？</p><a href="ch6-03.html" target="_blank" rel="noopener">回看 03 · 单锁队列如何等待、限流和关停？ ↗</a></div></details></article>
 <article id="question-10"><label><input type="checkbox" aria-label="掌握第 10 题"></label>
-<details><summary><i>10</i>为什么分别设置 items 和 space？</summary><div class="answer">不同状态变化可以精准唤醒不同类别。共用一个条件变量且只唤醒一位，可能挑到无法前进的人。
-<p><b>追问　</b>close 为什么两边都要广播？</p><a href="ch6-03.html" target="_blank" rel="noopener">回看 03 · 单锁队列如何等待、限流和关停？ ↗</a></div></details></article>
+<details><summary><i>10</i>为什么要用 items 和 space 两个条件变量？</summary><div class="answer">新来一条消息，应该叫醒等消息的人。空出一个位置，应该叫醒等空位的人。如果共用一个条件变量，notify_one 可能叫醒了还不能继续的那一类。
+<p><b>追问　</b>关闭队列为什么两边都要用 notify_all？</p><a href="ch6-03.html" target="_blank" rel="noopener">回看 03 · 单锁队列如何等待、限流和关停？ ↗</a></div></details></article>
 <article id="question-11"><label><input type="checkbox" aria-label="掌握第 11 题"></label>
-<details><summary><i>11</i>插入抛异常，为什么还可能需要通知？</summary><div class="answer">被唤醒者没有用掉空位，其他生产者可能仍睡着。若空位保持可用且无人再改变状态，应传递这个机会。
-<p><b>追问　</b>取值失败时有没有对称情形？</p><a href="ch6-03.html" target="_blank" rel="noopener">回看 03 · 单锁队列如何等待、限流和关停？ ↗</a></div></details></article>
+<details><summary><i>11</i>生产者醒来后插入失败，为什么还要通知另一个生产者？</summary><div class="answer">消费者腾出的空位还在，原本等空位的其他人却可能一直睡着。如果没人再取走下一项，他们就等不到下一次通知。失败时可以再叫醒一个。
+<p><b>追问　</b>如果从队首复制消息失败，原来的元素仍在队里，还有谁可能错过机会？</p><a href="ch6-03.html" target="_blank" rel="noopener">回看 03 · 单锁队列如何等待、限流和关停？ ↗</a></div></details></article>
 <article id="question-12"><label><input type="checkbox" aria-label="掌握第 12 题"></label>
-<details><summary><i>12</i>关闭队列和销毁队列有什么差别？</summary><div class="answer">关闭改变接收规则，销毁要求不再有并发访问。先关闭、通知、排空并等待退出，再析构。最后一项出队时处理可能还没完成。
-<p><b>追问　</b>队满时先 join 被阻塞的生产者有什么风险？</p><a href="ch6-03.html" target="_blank" rel="noopener">回看 03 · 单锁队列如何等待、限流和关停？ ↗</a></div></details></article>
+<details><summary><i>12</i>close 返回了，就能销毁队列吗？</summary><div class="answer">不能。close 只是让队列不再接收新任务。等着的线程要醒来，队里还可能有消息要处理。确认所有人都退出且不会再来访问，才能销毁。
+<p><b>追问　</b>队列满了，又没人会再取走元素，先 join 生产者再关闭会怎样？</p><a href="ch6-03.html" target="_blank" rel="noopener">回看 03 · 单锁队列如何等待、限流和关停？ ↗</a></div></details></article>
 <article id="question-13"><label><input type="checkbox" aria-label="掌握第 13 题"></label>
-<details><summary><i>13</i>空尾节点消除了哪两个特例？</summary><div class="answer">首次插入和末次删除都无需同时重置头尾。空时头尾指向同一哨兵，插入把旧哨兵填实并接新哨兵。
-<p><b>追问　</b>谁拥有尾节点内存？</p><a href="ch6-04.html" target="_blank" rel="noopener">回看 04 · 为什么双锁队列需要一个空尾节点？ ↗</a></div></details></article>
+<details><summary><i>13</i>队尾一直留一个空节点，解决了哪两个麻烦？</summary><div class="answer">第一次插入时直接把数据填进旧空尾，再接一个新空尾。取走最后一项时，队首移到空尾就行。两次都不用一起重设头尾两个指针。
+<p><b>追问　</b>head 是 unique_ptr，tail 是裸指针。那个空节点的内存到底归谁管？</p><a href="ch6-04.html" target="_blank" rel="noopener">回看 04 · 为什么双锁队列需要一个空尾节点？ ↗</a></div></details></article>
 <article id="question-14"><label><input type="checkbox" aria-label="掌握第 14 题"></label>
-<details><summary><i>14</i>消费者为什么也要短暂拿尾锁？</summary><div class="answer">尾指针由尾锁保护，取得它还会接收之前生产者写好的节点内容。头锁只能排除其他消费者。
-<p><b>追问　</b>从哪个动作建立可见性？</p><a href="ch6-04.html" target="_blank" rel="noopener">回看 04 · 为什么双锁队列需要一个空尾节点？ ↗</a></div></details></article>
+<details><summary><i>14</i>消费者只从队首取消息，为什么还要短暂地拿一次尾锁？</summary><div class="answer">要判断队列是否为空，得看头尾指针是否相等。生产者用尾锁保护尾指针，消费者拿到同一把锁，也就能看到生产者在解锁前填好的内容。只拿头锁只能挡住别的消费者。
+<p><b>追问　</b>生产者的哪次解锁和消费者的哪次加锁建立了同步？</p><a href="ch6-04.html" target="_blank" rel="noopener">回看 04 · 为什么双锁队列需要一个空尾节点？ ↗</a></div></details></article>
 <article id="question-15"><label><input type="checkbox" aria-label="掌握第 15 题"></label>
-<details><summary><i>15</i>先获取尾快照，再锁头有什么风险？</summary><div class="answer">停顿期间原尾可能已被填充又删除。过期快照可能让当前空队列被误判为非空。
-<p><b>追问　</b>固定头节点后，另一位消费者还能摘头吗？</p><a href="ch6-04.html" target="_blank" rel="noopener">回看 04 · 为什么双锁队列需要一个空尾节点？ ↗</a></div></details></article>
+<details><summary><i>15</i>先记住队尾地址，再去拿头锁，会出什么错？</summary><div class="answer">假设原来队列为空。你记住地址后，生产者往那个空节点里填了数据，另一个消费者又把它取走，删掉了节点。等你拿到头锁，队列又空了，刚才记下的地址也已经失效。
+<p><b>追问　</b>如果从一开始就拿着头锁，另一个消费者还能在这段时间删掉队首吗？</p><a href="ch6-04.html" target="_blank" rel="noopener">回看 04 · 为什么双锁队列需要一个空尾节点？ ↗</a></div></details></article>
 <article id="question-16"><label><input type="checkbox" aria-label="掌握第 16 题"></label>
-<details><summary><i>16</i>入队和出队哪些步骤能并行？</summary><div class="answer">非空时一端填新数据，另一端可以摘已确认的头。检查尾指针和等待交接仍有短暂串行。
-<p><b>追问　</b>为什么拆锁可能更慢？</p><a href="ch6-04.html" target="_blank" rel="noopener">回看 04 · 为什么双锁队列需要一个空尾节点？ ↗</a></div></details></article>
+<details><summary><i>16</i>把队首和队尾拆成两把锁，入队和出队就完全互不等待了吗？</summary><div class="answer">队列非空时，生产者可以在末尾追加，消费者同时取走已经检查过的队首。但判断是否为空时要短暂看队尾，发通知前还要拿一次头锁。
+<p><b>追问　</b>为什么争用很少时，单锁队列反而可能更快？</p><a href="ch6-04.html" target="_blank" rel="noopener">回看 04 · 为什么双锁队列需要一个空尾节点？ ↗</a></div></details></article>
 <article id="question-17"><label><input type="checkbox" aria-label="掌握第 17 题"></label>
-<details><summary><i>17</i>谓词循环为什么仍可能漏通知？</summary><div class="answer">生产者仅改尾锁保护的状态时，可能在消费者检查完且尚未进入等待时通知。此后没有事件保证唤醒。
-<p><b>追问　</b>能否画出四步交错？</p><a href="ch6-05.html" target="_blank" rel="noopener">回看 05 · 双锁队列为什么有数据却睡着了？ ↗</a></div></details></article>
+<details><summary><i>17</i>明明用了带谓词的 wait，双锁队列怎么还会漏通知？</summary><div class="answer">消费者刚看完队列，手里有头锁，却还没进入等待。生产者只拿尾锁就放进消息并发完了通知。消费者这才睡下，如果没有下一次通知，就可能一直等。
+<p><b>追问　</b>把判空、入队、通知和入睡按这次执行的顺序写下来，通知发出时谁在等？</p><a href="ch6-05.html" target="_blank" rel="noopener">回看 05 · 双锁队列为什么有数据却睡着了？ ↗</a></div></details></article>
 <article id="question-18"><label><input type="checkbox" aria-label="掌握第 18 题"></label>
-<details><summary><i>18</i>入队后短暂取得头锁解决什么？</summary><div class="answer">经过和等待方相同的锁，令通知无法穿过检查到入睡的窗口。晚来的检查会看到已入队状态或发现已被取空。
-<p><b>追问　</b>为何要先释放尾锁？</p><a href="ch6-05.html" target="_blank" rel="noopener">回看 05 · 双锁队列为什么有数据却睡着了？ ↗</a></div></details></article>
+<details><summary><i>18</i>生产者追加后，为什么还要拿一下头锁又马上放开？</summary><div class="answer">如果消费者刚查到空还没睡，生产者得等它放开头锁。等生产者拿到头锁，消费者已经进入等待。反过来，消费者晚到就能直接看到队里的消息，除非别人已经取走。
+<p><b>追问　</b>如果生产者拿着尾锁去等头锁，消费者又拿着头锁来查队尾，会怎样？</p><a href="ch6-05.html" target="_blank" rel="noopener">回看 05 · 双锁队列为什么有数据却睡着了？ ↗</a></div></details></article>
 <article id="question-19"><label><input type="checkbox" aria-label="掌握第 19 题"></label>
-<details><summary><i>19</i>关闭双锁队列也要做交接吗？</summary><div class="answer">若关闭标志同样只在尾锁下改变，就同样有窗口。经过头锁后再广播，让所有等待者有机会判断退出。
-<p><b>追问　</b>新任务和关闭谁先成功如何决定？</p><a href="ch6-05.html" target="_blank" rel="noopener">回看 05 · 双锁队列为什么有数据却睡着了？ ↗</a></div></details></article>
+<details><summary><i>19</i>关闭双锁队列时，能不能只改 closed 就立即广播？</summary><div class="answer">如果只在尾锁下修改 closed，消费者同样可能还没进入等待。先放开尾锁，拿一次头锁再放开，最后广播，给所有等待者重新检查的机会。
+<p><b>追问　</b>push 和 close 几乎同时开始，哪一步决定新消息有没有被收下？</p><a href="ch6-05.html" target="_blank" rel="noopener">回看 05 · 双锁队列为什么有数据却睡着了？ ↗</a></div></details></article>
 </section>
-<section><h2><span></span>查找表、快照与链表</h2>
+<section><h2><span></span>把锁拆开后，哪些操作还得一起做？</h2>
 <article id="question-20"><label><input type="checkbox" aria-label="掌握第 20 题"></label>
-<details><summary><i>20</i>为何给同一张 unordered_map 外面按键加锁不够？</summary><div class="answer">并发插入可能修改共同的大小、桶结构或触发重排。可为每个桶使用真正独立的容器。
-<p><b>追问　</b>外层桶数组扩容还要保护什么？</p><a href="ch6-06.html" target="_blank" rel="noopener">回看 06 · 分桶查找表，让不同订单并发更新 ↗</a></div></details></article>
+<details><summary><i>20</i>给同一张 unordered_map 的不同键各配一把锁，为什么还不能放心并发插入？</summary><div class="answer">新键可能落在同一个桶里，也可能改动同一份元素计数或触发整张表扩容。可以把容器本身分成多张小表，各有自己的锁。
+<p><b>追问　</b>如果改变外层桶的数量，同一张订单还会分到原来的桶吗？</p><a href="ch6-06.html" target="_blank" rel="noopener">回看 06 · 分桶查找表，让不同订单并发更新 ↗</a></div></details></article>
 <article id="question-21"><label><input type="checkbox" aria-label="掌握第 21 题"></label>
-<details><summary><i>21</i>共享锁内能用下标做查询吗？</summary><div class="answer">普通 map 或 unordered_map 的下标在键缺失时可插入。用 find 并复制结果，缺失显式返回空。
-<p><b>追问　</b>返回零为何可能含义不清？</p><a href="ch6-06.html" target="_blank" rel="noopener">回看 06 · 分桶查找表，让不同订单并发更新 ↗</a></div></details></article>
+<details><summary><i>21</i>已经拿了共享锁，可以用 map 的下标读余额吗？</summary><div class="answer">下标找不到键时可能插入默认值。只查不改应该用 find，在锁内复制需要的值，找不到就明确返回空。
+<p><b>追问　</b>如果不存在的账户也返回 0，和哪一种正常结果分不清？</p><a href="ch6-06.html" target="_blank" rel="noopener">回看 06 · 分桶查找表，让不同订单并发更新 ↗</a></div></details></article>
 <article id="question-22"><label><input type="checkbox" aria-label="掌握第 22 题"></label>
-<details><summary><i>22</i>加很多桶为何没有提高写吞吐？</summary><div class="answer">热点订单仍落到固定桶，长临界区和缓存争用也会限制效果。先看各桶负载和等待分布。
-<p><b>追问　</b>按品种路由到固定线程有什么取舍？</p><a href="ch6-06.html" target="_blank" rel="noopener">回看 06 · 分桶查找表，让不同订单并发更新 ↗</a></div></details></article>
+<details><summary><i>22</i>从 8 个桶加到 80 个桶，写入速度为什么几乎没变？</summary><div class="answer">如果多数请求都在改同一张订单，仍然要排队拿同一把锁。先看每个桶的请求量、等锁时间和持锁时间，再检查是不是临界区太长或存在缓存争用。
+<p><b>追问　</b>换成一个固定线程处理同一品种，原来等锁的时间可能转移到哪里？</p><a href="ch6-06.html" target="_blank" rel="noopener">回看 06 · 分桶查找表，让不同订单并发更新 ↗</a></div></details></article>
 <article id="question-23"><label><input type="checkbox" aria-label="掌握第 23 题"></label>
-<details><summary><i>23</i>为什么逐桶读取会凭空多出 100？</summary><div class="answer">先读转账前 A 的 100，转账完成后读 B 的 100，得到跨版本总额。单次读正确不代表整体一致。
-<p><b>追问　</b>怎样安排顺序才能看到零？</p><a href="ch6-07.html" target="_blank" rel="noopener">回看 07 · 每个桶都加锁，快照为何还会少钱？ ↗</a></div></details></article>
+<details><summary><i>23</i>从 A 向 B 转 100 元，总额始终是 100 元，对账时为什么读出了 200 元？</summary><div class="answer">先读到转账前 A 的 100 元，放开锁。转账完成后再去读 B，又读到 100 元。两个余额分别都对，却把同一笔钱加了两遍。
+<p><b>追问　</b>把两次读取的先后换一下，什么情况下会算出 0 元？</p><a href="ch6-07.html" target="_blank" rel="noopener">回看 07 · 每个桶都加锁，快照为何还会少钱？ ↗</a></div></details></article>
 <article id="question-24"><label><input type="checkbox" aria-label="掌握第 24 题"></label>
-<details><summary><i>24</i>一致快照的线性化点可放在哪里？</summary><div class="answer">所有写者都遵守桶锁协议时，可放在取得最后一把读锁的瞬间。之前所有读锁要持有到复制完成。
-<p><b>追问　</b>复制共享指针能冻结其可变内容吗？</p><a href="ch6-07.html" target="_blank" rel="noopener">回看 07 · 每个桶都加锁，快照为何还会少钱？ ↗</a></div></details></article>
+<details><summary><i>24</i>给所有桶依次加读锁，哪个时刻可以看作快照生效了？</summary><div class="answer">假设所有更新都要拿对应桶的写锁。拿到最后一把读锁时，前面的读锁都还在，所有桶就在这一刻同时受保护。一直保留这些锁到复制完成。
+<p><b>追问　</b>如果复制的只是 shared_ptr，放开锁后别人还能改它指向的对象吗？</p><a href="ch6-07.html" target="_blank" rel="noopener">回看 07 · 每个桶都加锁，快照为何还会少钱？ ↗</a></div></details></article>
 <article id="question-25"><label><input type="checkbox" aria-label="掌握第 25 题"></label>
-<details><summary><i>25</i>不同账户在同一桶，转账如何加锁？</summary><div class="answer">只拿一次独占锁。不同桶统一按编号从小到大加锁，检查两边有效、余额及范围后再提交。
-<p><b>追问　</b>为什么快照也应遵守此顺序？</p><a href="ch6-07.html" target="_blank" rel="noopener">回看 07 · 每个桶都加锁，快照为何还会少钱？ ↗</a></div></details></article>
+<details><summary><i>25</i>不同账户落在同一个桶里，转账时怎样拿锁？</summary><div class="answer">只拿一次独占锁。落在不同桶时，都按桶号从小到大拿锁。确认两个账户存在、余额足够、转入后不会溢出，再一起修改。
+<p><b>追问　</b>如果对账的线程按相反方向拿读锁，能和转账线程互相卡住吗？</p><a href="ch6-07.html" target="_blank" rel="noopener">回看 07 · 每个桶都加锁，快照为何还会少钱？ ↗</a></div></details></article>
 <article id="question-26"><label><input type="checkbox" aria-label="掌握第 26 题"></label>
-<details><summary><i>26</i>链表向前走时为什么先锁后继？</summary><div class="answer">前驱锁保证当前链接尚在。若提前放开，别人可以摘除并销毁后继，连锁本身也失效。
-<p><b>追问　</b>交换两个 unique_lock 时，旧前驱的锁由谁释放？</p><a href="ch6-08.html" target="_blank" rel="noopener">回看 08 · 链表逐节点加锁，什么时候能销毁节点？ ↗</a></div></details></article>
+<details><summary><i>26</i>沿链表从 A 走到 B，为什么要先锁 B 才能放开 A？</summary><div class="answer">A 的锁保护着通向 B 的链接。若先放开 A，别人就能删掉 B。等你想拿 B 的锁时，那把锁可能已经随节点一起销毁了。
+<p><b>追问　</b>交换两个 unique_lock 后，这一轮结束时谁来释放 A 的锁？</p><a href="ch6-08.html" target="_blank" rel="noopener">回看 08 · 链表逐节点加锁，什么时候能销毁节点？ ↗</a></div></details></article>
 <article id="question-27"><label><input type="checkbox" aria-label="掌握第 27 题"></label>
-<details><summary><i>27</i>摘链后调用 unlock 就能立即销毁节点吗？</summary><div class="answer">还要检查锁管理器的关联和其他访问者。unlock 后 unique_lock 仍关联该 mutex。先构造接管节点的指针，再构造锁管理器，块末尾后者先析构，节点随后才销毁。
-<p><b>追问　</b>析构时还持有前驱锁有什么风险？</p><a href="ch6-08.html" target="_blank" rel="noopener">回看 08 · 链表逐节点加锁，什么时候能销毁节点？ ↗</a></div></details></article>
+<details><summary><i>27</i>把节点从链表里移走，调用 unlock 后就能删掉节点吗？</summary><div class="answer">还要确认没人会再访问它。unique_lock 即使已解锁，仍关联着原来的 mutex。示例先声明接管节点的智能指针，再声明锁管理器，退出时就能先销毁锁管理器，再销毁节点。
+<p><b>追问　</b>节点析构时手里还有前一个节点的锁，如果析构函数又调用这张链表，会怎样？</p><a href="ch6-08.html" target="_blank" rel="noopener">回看 08 · 链表逐节点加锁，什么时候能销毁节点？ ↗</a></div></details></article>
 <article id="question-28"><label><input type="checkbox" aria-label="掌握第 28 题"></label>
-<details><summary><i>28</i>逐节点遍历能提供整体快照吗？</summary><div class="answer">不能天然保证。各段在不同时间观察，头部新插入可能被错过。需要整体同步或版本化协议。
-<p><b>追问　</b>批量删除中途抛出异常会回滚吗？</p><a href="ch6-08.html" target="_blank" rel="noopener">回看 08 · 链表逐节点加锁，什么时候能销毁节点？ ↗</a></div></details></article>
+<details><summary><i>28</i>每走一步都拿了锁，遍历一遍链表得到的是同一时刻的快照吗？</summary><div class="answer">未必。起初是 ABC，删除线程已拿着 B 的锁。读线程走到 A，放开头锁。另一个线程在头部插入 X，删除线程再删掉 C。读线程只看到 AB，实际链表却依次是 ABC、XABC 和 XAB。
+<p><b>追问　</b>删偶数时已经删了 6 和 4，检查 3 时抛异常，原来的两个节点会回来吗？</p><a href="ch6-08.html" target="_blank" rel="noopener">回看 08 · 链表逐节点加锁，什么时候能销毁节点？ ↗</a></div></details></article>
 </section>
-<section><h2><span></span>工程验收</h2>
+<section><h2><span></span>换了新队列，怎么知道它能用？</h2>
 <article id="question-29"><label><input type="checkbox" aria-label="掌握第 29 题"></label>
-<details><summary><i>29</i>所有任务数量与总和正确，能证明 FIFO 吗？</summary><div class="answer">不能。1、1、4、4 与 1、2、3、4 数量和总和相同。逐 ID 查重，再用小规模历史回放检验顺序。
-<p><b>追问　</b>重复收到同一条业务确认时，为什么可以取出两项但只应用一次？</p><a href="ch6-09.html" target="_blank" rel="noopener">回看 09 · 如何验收一个并发容器？ ↗</a></div></details></article>
+<details><summary><i>29</i>任务数和编号总和全对，能证明队列没有丢任务、顺序也对吗？</summary><div class="answer">不能。1、1、4、4 与 1、2、3、4 都有四项，总和都是 10。先逐个编号查重和查漏，再用少量调用的先后和返回值检查能否按 FIFO 重演。
+<p><b>追问　</b>同一份撤单确认被投递两次，为什么队列应该交出两项，订单却只更新一次？</p><a href="ch6-09.html" target="_blank" rel="noopener">回看 09 · 换了一个更快的队列，怎么知道它还能正确工作？ ↗</a></div></details></article>
 <article id="question-30"><label><input type="checkbox" aria-label="掌握第 30 题"></label>
-<details><summary><i>30</i>TSan 无报警是否足够上线？</summary><div class="answer">它检查运行路径上的数据竞争，无法排除漏通知、死锁或逻辑错误。还要控制交错、测试异常和关停，并单独测性能。
-<p><b>追问　</b>为什么有界和无界队列不能只比较入队速度？</p><a href="ch6-09.html" target="_blank" rel="noopener">回看 09 · 如何验收一个并发容器？ ↗</a></div></details></article>
+<details><summary><i>30</i>TSan 没有报警，换了新队列就可以上线吗？</summary><div class="answer">它能检查实际跑到的代码里的数据竞争。通知仍可能漏，锁仍可能互相等，订单也可能算错。还得安排关键的暂停和唤醒，测试异常与关停，再单独用正常版本测性能。
+<p><b>追问　</b>对比有容量上限和没有上限的队列，只看入队速度容易得出什么误判？</p><a href="ch6-09.html" target="_blank" rel="noopener">回看 09 · 换了一个更快的队列，怎么知道它还能正确工作？ ↗</a></div></details></article>
 </section></div><div class="quiz-end"><p id="save">进度仅保存在当前浏览器。模拟面试会打乱全部 30 题，每次显示一题。</p><button id="reset">重置掌握进度</button></div>
 </main>
 <footer class="site-foot"><div class="wrap">

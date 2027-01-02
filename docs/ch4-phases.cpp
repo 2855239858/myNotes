@@ -34,7 +34,8 @@ int main() {
     } catch (...) {
         abort = true;
         start.count_down();
-        throw;
+        // Let the jthreads join before start and abort go out of scope.
+        return 1;
     }
     start.count_down();
     loaded.wait();

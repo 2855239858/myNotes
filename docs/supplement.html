@@ -6,8 +6,8 @@
 <meta name="description" content="线程归属、并发栈与成交回报">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -31,11 +31,12 @@
 <main id="main" class="reader" data-chapter="3" data-read="从线程 ID 到订单状态机">
 <header class="reader-head"><div class="kicker">第三章 · 工程补充</div><h1>从线程 ID 到订单状态机</h1>
 <p class="subtitle">线程归属、并发栈与成交回报</p></header>
-<div class="prose"><p>同一条撤单指令 <code>R1</code>，从网关接收、入队、登记待撤到收到确认，可能经过四个不同线程。客户说“同一笔撤单处理了两次”。先分清三件事。日志里出现两个线程号，能证明处理了两次吗？同一个任务能被两个消费者取走吗？收到两次相同回报，会不会把订单 <code>O-1042</code> 的已撤销量算两遍？</p>
-<p>沿下面五个问题逐项排查。想先核对订单数量，可直接跳到<a href="#cancel">撤单与成交</a>。</p>
+<div class="prose"><p>客户问：“我明明只点了一次撤单，怎么处理了两次？”</p>
+<p>你搜了一下日志，撤单请求 <code>R1</code> 确实出现了两次，旁边还写着不同的线程号。先别急着改代码。一个线程接收请求，另一个线程处理订单，就会留下这样的两行记录。</p>
+<p>沿着这张订单 <code>O-1042</code> 往下查，看看同一个任务有没有被拿走两次，网关有没有把请求发出去两次，最后再看同一份回报有没有被算两遍。如果只想知道撤了多少股，可以直接看<a href="#cancel">撤单与成交</a>。</p>
 <p><a href="#identity">线程 ID</a>　<a href="#stack">栈的交错</a>　<a href="#cancel">撤单与成交</a>　<a href="#route">队列与路由</a>　<a href="#review">复习追问</a></p>
 <h2 id="1-线程-id-的大小比较有意义吗"><span id="identity">1　线程 ID 的大小比较有意义吗？</span></h2>
-<p><strong>可以排序，不能据此推断线程的执行顺序。</strong> 这是第二章的线程身份知识，也是第三章讨论线程封闭的前提。</p>
+<p><strong>线程 ID 可以排序，排出来的顺序却和谁先运行无关。</strong> 把日志按线程 ID 排序，方便你把同一个线程的记录放在一起看。要弄清哪条消息先被处理，还得看事件本身。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
@@ -46,11 +47,11 @@
 <tbody>
 <tr class="odd">
 <td>从哪里得到 ID？</td>
-<td><code>t.get_id()</code> 查询句柄 t 所代表的执行线程，<code>std::this_thread::get_id()</code> 查询调用者</td>
+<td><code>t.get_id()</code> 查 <code>t</code> 代表的线程，<code>std::this_thread::get_id()</code> 查正在执行这行代码的线程</td>
 </tr>
 <tr class="even">
 <td>两个 ID 相等说明什么？</td>
-<td>对同时存在的有效执行线程，表示同一线程。两个空句柄的 ID 也相等，都等于 <code>std::thread::id{}</code></td>
+<td>对同时存在的两个有效 ID，说明它们指的是同一个线程。两个空的线程句柄也会返回相同的 <code>std::thread::id{}</code></td>
 </tr>
 <tr class="odd">
 <td>可以用小于号吗？</td>
@@ -58,7 +59,7 @@
 </tr>
 <tr class="even">
 <td>可以用作键吗？</td>
-<td>可以用于 map、set，也有 std::hash 特化供 unordered_map 使用。共享容器的并发更新仍需同步</td>
+<td>可以放进 <code>map</code> 和 <code>set</code>，也有 <code>std::hash</code> 可以供 <code>unordered_map</code> 使用。多个线程共同更新容器仍要同步</td>
 </tr>
 <tr class="odd">
 <td>能推断什么运行属性？</td>
@@ -66,10 +67,11 @@
 </tr>
 <tr class="even">
 <td>是操作系统线程号吗？</td>
-<td>类型和输出格式由实现决定。不能假定它是整数、Linux gettid() 的结果或可跨进程持久化的编号</td>
+<td>类型和输出格式由实现决定。不能假定它是整数、Linux 的 <code>gettid()</code> 返回值，或能够跨进程使用的编号</td>
 </tr>
 </tbody>
 </table></div>
+<p>试着在下面的每个断言前停一下。把 <code>a</code> 移动到 <code>b</code>，变的是工作线程，还是手里代表它的那个对象？</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>thread a<span class="op">(</span>work<span class="op">);</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="at">const</span> <span class="kw">auto</span> id <span class="op">=</span> a<span class="op">.</span>get_id<span class="op">();</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>thread b <span class="op">=</span> <span class="bu">std::</span>move<span class="op">(</span>a<span class="op">);</span></span>
@@ -77,18 +79,22 @@
 <span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="ot">assert</span><span class="op">(</span>b<span class="op">.</span>get_id<span class="op">()</span> <span class="op">==</span> id<span class="op">);</span></span>
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>b<span class="op">.</span>join<span class="op">();</span></span>
 <span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="ot">assert</span><span class="op">(</span>b<span class="op">.</span>get_id<span class="op">()</span> <span class="op">==</span> <span class="bu">std::</span>thread::id<span class="op">{});</span></span></code></pre></div>
-<p>移动句柄不会创建新线程。工作函数已返回但尚未 join 或 detach 时，句柄仍然 joinable，不能用它判断任务是否还在运行。detach 使句柄变空，后台线程却可能继续运行。<strong>线程终止且不再可 join 后，旧 ID 可以被复用。</strong> 日志要区分多次启动的 worker，可记录进程实例、逻辑 worker 编号与启动代次。任务经线程池调度时另记 request ID。</p>
-<p>对 <code>O-1042</code>，把日志按“订单 ID、请求 ID、事件类型、业务执行标识”关联，再用线程 ID 定位处理者。<code>R1</code> 同时出现在 I/O 线程的接收日志和订单线程的处理日志中完全正常。应排查的是同一请求是否两次取得发送资格，或者同一成交标识是否两次入账。</p>
+<p>线程还是原来那一个。移动后 <code>a</code> 空了，<code>b</code> 接着代表它。等 <code>b.join()</code> 返回，<code>b</code> 也空了。</p>
+<p>这里有两个容易误读的信号。工作函数已经返回，线程却还没被 <code>join</code> 或 <code>detach</code>，这时 <code>joinable()</code> 仍然为真。反过来，调用 <code>detach</code> 后句柄已经空了，后台线程却可能还在跑。</p>
+<p><strong>线程终止且不再可以被 <code>join</code> 后，旧 ID 允许复用。</strong> 如果服务会多次重启工作线程，日志最好也记下是哪次启动的进程、第几个工作线程、这个线程重建过几次。</p>
+<p>回到 <code>R1</code>。先按订单号和请求号找齐记录，再看每行记的是接收、发送还是入账。如果两行都说“已发送”，得接着查谁批准了这两次发送。如果怀疑同一笔成交记了两次，应该对照成交编号。线程号能帮我们找到执行代码的人，却分不清这些业务事件。</p>
 <h3 id="用断言验证单写者约束">用断言验证单写者约束</h3>
 <div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="at">const</span> <span class="bu">std::</span>thread::id owner <span class="op">=</span> <span class="bu">std::</span>this_thread::get_id<span class="op">();</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="co">// 以下检查放在每个修改入口</span></span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="ot">assert</span><span class="op">(</span><span class="bu">std::</span>this_thread::get_id<span class="op">()</span> <span class="op">==</span> owner<span class="op">);</span></span></code></pre></div>
-<p>这段写法要求对象在所属 worker 上创建、使用，并在该线程退出前结束使用。若主线程先构造对象再交给 worker，捕获的是主线程 ID。应在 worker 开始拥有对象时绑定，并保证交接同步。若任务在串行执行器上跨线程迁移，就要验证执行器的串行协议，不能硬编码一个物理线程。</p>
-<p>检查 ID 不能固定 CPU 核心，也不会给共享数据上锁。定义 NDEBUG 后 assert 通常被移除。另一个常见混淆是把 std::thread 的移动和 unique_lock 的移动等同起来。前者转交线程句柄，后者只转交锁管理责任，无法让另一个线程替原线程释放 std::mutex。</p>
+<p>假设约定只有一个工作线程能改订单。<code>owner</code> 应当在这个线程接手订单时记下来。如果对象在主线程里构造，构造时记下的就是主线程 ID，工作线程第一次改订单就会触发断言。交接时还得保证之前的写入对接手的线程可见，旧线程也不会再去改它。</p>
+<p>有的线程池能保证同一组任务依次执行，却允许它们每次跑在不同的线程上。这时要检查同一组任务有没有重叠执行，固定检查一个线程 ID 就不合适了。</p>
+<p>这个断言既不会把线程固定在某个 CPU 核心上，也不替你加锁。定义 <code>NDEBUG</code> 后，<code>assert</code> 中的检查会消失。</p>
+<p>还有个常见误会。移动 <code>std::thread</code>，可以把等待工作结束的责任交给别人。移动 <code>unique_lock</code>，却不能让另一个线程替原线程解开 <code>std::mutex</code>。</p>
 <h2 id="2-栈里有两个元素也会悄悄丢任务"><span id="stack">2　栈里有两个元素，也会悄悄丢任务</span></h2>
-<p>现在排除重复日志，检查消息的交接。把收件箱简化成第三章的栈。栈底有任务 10，栈顶有任务 20，每个方法独立加锁，<code>top</code> 按值返回。即使所有调用都成功，也可能有一个任务消失，另一个被重复处理。</p>
+<p>接下来查交接任务的地方。把收件箱简化成一只栈，栈底是任务 10，栈顶是任务 20。<code>empty</code>、<code>top</code> 和 <code>pop</code> 各自都加了锁，<code>top</code> 还会返回一份副本。两个人各取一次，都没遇到空栈。猜猜他们最后分别处理了哪个任务。</p>
 <div id="lab" aria-label="任务栈演示">
-<b>逐步执行 · 两个消费者</b>
+<b>两个线程，两个任务。谁拿到哪一个？</b>
 <div class="pair"><strong id="items"></strong><strong id="taken"></strong></div>
 <p id="action" aria-live="polite"></p>
 <button id="back">上一步</button><button id="forward">下一步</button><button id="switch">改用 try_pop</button>
@@ -97,15 +103,15 @@
 (()=>{
  const sequences=[
   [
-   ['10, 20','—','栈顶为 20。预测一下两人最终会处理什么。'],
+   ['10, 20','—','栈顶是 20。点「下一步」，留意 A 真正删掉的是哪一项。'],
    ['10, 20','—','A 和 B 分别检查，都看到非空。'],
    ['10, 20','—','A 调用 top，把 20 复制到局部变量。'],
-   ['10, 20','—','B 也调用 top，复制到同一个值 20。'],
+   ['10, 20','—','20 还在栈顶。B 也调用 top，拿到一份 20。'],
    ['10','B → 20','B 调用 pop 删除 20，处理自己的副本。'],
-   ['空','B → 20，A → 20','A 删除了 10，却处理旧副本 20。任务 10 丢失。']
+   ['空','B → 20，A → 20','A 删掉了 10，手里拿着的却还是 20。任务 10 丢失，20 处理了两次。']
   ],
   [
-   ['10, 20','—','现在把检查、读取和删除放进同一个临界区。'],
+   ['10, 20','—','换成 try_pop。拿到锁后，一口气做完检查、取值和删除。'],
    ['10','A → 20','A 在一次 try_pop 中取得并删除 20。'],
    ['空','A → 20，B → 10','B 随后取得并删除 10。两人拿到了不同的任务。']
   ]
@@ -165,16 +171,18 @@
 </tr>
 </tbody>
 </table></div>
-<p><strong>20 被处理两次，10 被删除却从未处理。</strong> 即使给 pop 补空栈检查、最终任务数量也正确，仍发现不了这个错误。测试时让消费者各自记录任务 ID，join 后按 ID 统计，验证每个输入恰好出现一次。TSan 也可能保持安静，因为每次访问都已同步。</p>
-<p>将检查、读取和删除合成 try_pop。若取出的是复杂对象，还要在删除前准备好结果，避免因返回时移动抛异常而丢失任务。取出一次和业务最终成功执行一次是不同的承诺，后者还要考虑消费者取出后崩溃。</p>
-<p>即使队列能做到每个元素只取一次，客户端重试仍可能把相同的 <code>R1</code> 作为两个独立元素送进来。前一层消除了重复领取，接下来要让订单对象拒绝重复提交。</p>
+<p><strong>两个人都处理了 20。10 被 A 删掉了，却谁也没处理。</strong> 这里有两次删除、两次处理，最后栈也是空的。只检查总数，测试会通过。每次访问又都加了锁，TSan 也可能没有报告。</p>
+<p>更有用的测试是让两个消费者各自记下处理过的任务 ID。等 <code>join</code> 返回再合并清单，应该是 <code>10、20</code> 各一次。如果清单是 <code>20、20</code>，就能直接看出谁丢了、谁重复了。</p>
+<p>把检查、取值和删除放进一个 <code>try_pop</code>，一起加锁。对象的复制可能抛出异常时，先准备好能安全返回的结果，再删除栈顶。这样同一项只会被取走一次。至于取走后进程崩溃、任务根本没做完，又是另一个要处理的问题。</p>
+<p>就算 <code>try_pop</code> 完全正确，客户端重试时也可能把 <code>R1</code> 送进来两次。栈里确实有两项，每项都只取了一次，业务上却是同一次撤单。谁来认出它？</p>
 <h2 id="3-订单撤单到底在哪一步生效"><span id="cancel">3　订单撤单到底在哪一步生效？</span></h2>
 <h3 id="从两次调用到一次状态转换">从两次调用到一次状态转换</h3>
-<div class="sourceCode" id="cb3"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co">// 有检查与执行之间的时间窗口（TOCTOU）</span></span>
+<div class="sourceCode" id="cb3"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co">// 第一次检查通过后，订单仍可能发生变化（TOCTOU）</span></span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>order<span class="op">.</span>isCancelable<span class="op">())</span> <span class="op">{</span></span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    order<span class="op">.</span>cancel<span class="op">();</span></span>
 <span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
-<p>如果 cancel 无条件改变状态，全部成交可能被覆盖。如果 cancel 内部已重新校验并返回结果，前面的查询最多只能用作界面提示，调用者仍要检查结果。共享对象可在同一把锁内完成业务判断和状态转换。</p>
+<p>假设 <code>isCancelable()</code> 返回真。线程还没来得及执行 <code>cancel()</code>，余下的股票就全部成交了。要是 <code>cancel()</code> 直接把状态改成“已撤销”，就会覆盖“全部成交”。</p>
+<p>界面可以用第一次查询决定撤单按钮是否可点。真正点下去时，订单还得重新判断一次。下面的 <code>tryCancel</code> 把判断和登记放进同一个临界区，调用者根据这一次的返回值行事。</p>
 <div class="sourceCode" id="cb4"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="co">// 示意，调用者获得本地判定，网络发送由外层处理</span></span>
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>CancelResult Order<span class="op">::</span>tryCancel<span class="op">(</span>RequestId id<span class="op">)</span> <span class="op">{</span></span>
 <span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>lock_guard guard<span class="op">(</span><span class="va">mutex_</span><span class="op">);</span></span>
@@ -184,10 +192,13 @@
 <span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    <span class="va">status_</span> <span class="op">=</span> Status<span class="op">::</span>PendingCancel<span class="op">;</span></span>
 <span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> CancelResult<span class="op">::</span>AcceptedLocally<span class="op">;</span></span>
 <span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
-<p>这里 <code>canCancelUnderLock(id)</code> 要求订单处于 Working、有有效量、没有待撤请求，而且编号大于上一次已接纳的编号。对乱序输入或跨会话的业务键，不能用简单的大小比较替代去重。其他读写也遵守同一锁协议。成功路径可把本地状态提交视作线性化点，失败路径是锁内判定失败的时刻。内部 helper 不再加锁，名称和注释说明持锁要求。在使用支持注解的互斥量封装时，可通过 Clang 的 GUARDED_BY、REQUIRES 与 -Wthread-safety 辅助静态检查。</p>
-<p><strong>AcceptedLocally 只说明本地接纳了请求。</strong> 它不保证已发出、已送达或交易场所已撤销订单。接收消息的 MQ 确认、传输层确认和订单业务确认也要分别记录。</p>
+<p>读这段代码时，可以让两个线程都带着 <code>R1</code> 进来试一次。<code>canCancelUnderLock</code> 要求订单还在交易中（<code>Working</code>）、有剩余数量、没有正在等答复的撤单，而且请求号比上一次接纳的大。第一个线程登记成功，把状态改成 <code>PendingCancel</code>。第二个线程拿到锁时，再查就过不去了。</p>
+<p>成功时，可以把锁内写好新状态的那一刻当作<a href="20.html">线性化点</a>。失败时，拿着锁发现条件不满足的那一刻就够了。这里假设其他读写也用同一把锁，内部函数由已经持锁的人调用，不重复加锁。请求号只在本例中按顺序递增。请求会乱序到达或跨会话复用编号时，单靠比较大小就会漏掉合法请求。</p>
+<p>如果项目里用的锁支持 Clang 的线程安全注解，可以用 <code>GUARDED_BY</code> 标明字段由哪把锁保护，用 <code>REQUIRES</code> 标明调用函数时应持有什么锁，再打开 <code>-Wthread-safety</code> 检查。</p>
+<p><strong><code>AcceptedLocally</code> 只说明网关同意发出请求。</strong> 消息有没有发出、队列有没有收到、交易场所有没有真的撤掉订单，分别要看对应的记录。</p>
 <h3 id="工程推演--撤单等待期间还有成交怎么办">工程推演 · 撤单等待期间还有成交怎么办？</h3>
-<p>以下是 <code>O-1042</code> 的简化模型，假定没有改单、撤销成交或更正。有效交易回报已经按业务规则排序并按唯一标识去重。working 表示仍可成交的数量，pending 标记不直接扣减它。本例的数量、请求号和 100 ms 等待期限均为教学设定。实际 FIX 字段含义与状态优先级应按接入协议核对。</p>
+<p><code>O-1042</code> 一共 100 股，已经成交 40 股。客户申请撤单时还剩 60 股。等交易场所答复的这段时间，这张买单还能再成交 15 股吗？可以。<code>PendingCancel</code> 的意思是正在等撤单结果，余下的股票仍然有效。</p>
+<p>先把问题限定在这笔订单。没有改单、成交撤销或更正，回报已按业务顺序整理过，重复的也已去掉。表中的数量、请求号和 100 ms 期限都是为例子设的。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
@@ -228,7 +239,7 @@
 <td>PendingCancel</td>
 </tr>
 <tr class="odd">
-<td>101 ms 有效确认剩余全部撤销</td>
+<td>101 ms 处理 R1 的有效撤单确认</td>
 <td style="text-align: right;">55</td>
 <td style="text-align: right;">0</td>
 <td style="text-align: right;">45</td>
@@ -236,87 +247,96 @@
 </tr>
 </tbody>
 </table></div>
-<p>本次执行中，100 ms 时超时处理取走本地等待记录，订单仍要保留与 <code>R1</code> 的关联。101 ms 时，调用方不会被第二次唤醒，但交易确认仍能推动状态变化。逐行检查 <strong>已成交 + 仍有效 + 已撤销 = 总量</strong>，各项都非负。Filled 推出有效量为 0，反向推导不成立，Canceled 的有效量也为 0。</p>
-<p>把最后一步换成下面的分支，分别检查是否还满足不变量。</p>
+<p>注意最后两行。<strong>等答复的人已经超时，订单仍然可以撤销成功。</strong> 在这次运行里，100 ms 时，超时处理先取走了本地等待记录，把结果设为“超时”。订单上还记着 <code>R1</code>。101 ms 时，网关核对了这份确认，把剩下的 45 股记成已撤销。它不会再给同一次等待设置第二个结果。</p>
+<p>逐行加一下，<strong>已成交 + 仍有效 + 已撤销 = 100</strong>，三个数也都不能为负。最后一行的有效量是 0，能说明全部成交了吗？不能。<code>Filled</code> 和 <code>Canceled</code> 都可能没有剩余量。</p>
+<p>如果最后收到的是另一条消息，试着自己填一遍表格。</p>
 <ul>
-<li>若 R1 被拒，清除对应的待撤标记，保留期间收到的成交。不能从旧快照恢复到 40。</li>
-<li>若剩余 45 全部成交，进入 Filled。迟来的撤单拒绝不能把订单重新打开。</li>
-<li>若 R2 已在等待，迟到的 R1 回报不应清除 R2。应核对请求关联、订单版本与执行标识，保留异常记录或触发对账。相同成交量不代表同一执行。</li>
+<li>R1 被拒绝。清掉这次待撤的标记，55 股已经成交，45 股仍然有效。不能把已成交量退回到 40。</li>
+<li>剩下 45 股先全部成交。订单进入 <code>Filled</code>。后来即使收到撤单拒绝，也不能把订单重新打开。</li>
+<li>R1 已被拒绝，客户又发起了 R2。这时再收到旧的 R1 回报，不能把 R2 清掉。先核对请求号、订单版本和成交编号。互相矛盾的回报要留给后续对账，不能光凭数量相同就认作同一笔成交。</li>
 </ul>
-<p>可以对照 OnixS 收录的 FIX 5.0 SP2 两种场景。 <a href="https://www.onixs.biz/fix-dictionary/5.0.SP2/app_db.1.b.html">B.1.b 部分成交后，待撤期间继续成交</a>和 <a href="https://www.onixs.biz/fix-dictionary/5.0.SP2/app_db.1.c.html">B.1.c 撤销获准前全部成交</a>的差异在于确认到来前还有多少有效量。阅读时分别跟踪成交事件、待撤状态与最终结果。不要把本文的 <code>working</code> 和 <code>pending</code> 直接当成交易协议的字段定义。</p>
+<p>可以对照 FIX 5.0 SP2 的两个场景。<a href="https://www.onixs.biz/fix-dictionary/5.0.SP2/app_db.1.b.html">B.1.b</a> 里，待撤期间又成交了一部分。<a href="https://www.onixs.biz/fix-dictionary/5.0.SP2/app_db.1.c.html">B.1.c</a> 里，撤销获准前就已经全部成交了。对照时看清最后还有多少股能撤。这里的 <code>working</code> 和 <code>pending</code> 是帮助理解的本地记法，接入时仍要核对实际协议的字段和状态优先级。</p>
 <h3 id="锁外发送失败后能否简单回滚">锁外发送失败后能否简单回滚？</h3>
-<p>锁内生成请求标识、预留 PendingCancel 并复制发出所需数据，锁外再发送。失败时区分“确定未发出”和“对方可能已接收但本地超时”。前者可核对请求和当前状态后补偿。后者需要查询、对账或按协议幂等重发。版本号能阻止旧计算覆盖内存，撤不回已经发出的消息。</p>
-<p>若进程崩溃也不能丢请求，可在同一持久化事务里记录状态和待发消息，再由发送器投递。发送后未记录成功仍可能导致重复，接收侧也需要识别同一业务请求。</p>
+<p>在锁里登记请求号、写好 <code>PendingCancel</code>、复制待发数据，然后放开锁去发送。假如发送报错，先问一句，对方有没有可能已经收到了？</p>
+<ul>
+<li><strong>确定没发出去。</strong> 重新拿锁，确认仍在等这次请求，按订单现在的状态清理标记。中途已有的成交必须保留。</li>
+<li><strong>可能已收到，只是本地等超时了。</strong> 先查询结果或对账。只有协议能识别重复请求时，才可以按约定重发。内存里的版本号能挡住旧状态覆盖新状态，却撤不回已经发出的消息。</li>
+</ul>
+<p>如果希望进程在登记后立刻崩溃也不会丢请求，可以用一个持久化事务同时保存订单变更和待发消息，重启后由发送器接着发。还有个空隙，消息已发出，进程却没来得及记下“发送成功”。这时发送器可能再发一次，所以接收方也要认得重复请求。</p>
 <h2 id="4-按订单分派还是按品种分派"><span id="route">4　按订单分派，还是按品种分派？</span></h2>
-<p><strong>看必须串行维护的不变量跨了哪些对象。</strong> 单笔订单生命周期可按稳定的内部 Order ID 分派。维护价格优先、时间优先的撮合簿通常要按订单簿分区。同一品种的不同订单相互影响，只保证每笔订单串行并不够。</p>
+<p>维护一张订单时，可以把属于它的消息都交给同一个线程。<code>R1</code>、<code>R2</code> 虽然请求号不同，查出来都属于 <code>O-1042</code>，就送到同一个地方。</p>
+<p>撮合交易时，一张买单可能和好几张卖单成交，还要遵守价格优先、同价时间优先的规则。只看一张订单就不够了。这时可以把同一本订单簿交给一个线程，比如让它处理同一品种的所有订单。</p>
 <pre class="text"><code>FIX 回报 / MQ 回调 / 撤单命令
-             ↓  解析、关联业务键、复制消息
-       路由到所属 worker 队列
-             ↓  去重、顺序校验、状态转换
-      单写者维护订单与待发命令
+             ↓  找出所属订单，复制后面要用的数据
+       送到负责这张订单的线程
+             ↓  查重，核对事件顺序
+       由这个线程更新订单，记下要发的指令
              ↓
-      发布只读快照 / 异步发送</code></pre>
-<p>同一 worker 串行消费只保证实际出队顺序。来自不同连接的事件没有天然的全局时间顺序。改单或撤单产生的新请求 ID 需要关联到原订单。缺失和乱序按协议处理。直接改变 hash(key) % N 中的 N 会改变归属，扩容时要先停止旧归属的写入、移交状态及未处理事件，再让新归属接手。</p>
+       发布只读快照，异步发送指令</code></pre>
+<p>一个线程只能保证按它拿到消息的顺序处理。两条网络连接送来的消息，先发生的未必先到。发现乱序、缺号时，仍要按协议处理。</p>
+<p>扩容也要小心。按 <code>hash(key) % N</code> 分派订单，工作线程数 <code>N</code> 一变，同一个键可能改去另一个线程。旧线程要先停下来，把状态和没处理完的消息交过去，新线程才能接手。<a href="17.html">分片与线程封闭</a>里有个从 4 个线程扩到 8 个的例子。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
-<th>场景</th>
-<th>选择与约束</th>
+<th>还会碰到什么问题</th>
+<th>可以怎么做</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
-<td>单笔订单与 ACK/NACK</td>
-<td>所有变更进入同一 worker，或用一个受锁保护的条件更新接口。只允许单写者仍需管好其他线程读数据的方式</td>
+<td>谁处理订单的确认和拒绝？</td>
+<td>都交给负责这张订单的线程，或用一把锁保护判断和修改。即使只有一个线程写，其他线程也不能随意读</td>
 </tr>
 <tr class="even">
-<td>全局 Order Map</td>
-<td>索引与容器一起分片，查到的对象必须有可证明的存活期。索引锁不会自动保护订单字段</td>
+<td>从全局表里找到订单，放开锁后还能用吗？</td>
+<td>得先保证对象不会被删，例如持有一份 <code>shared_ptr</code>。表的锁保护查找，订单字段的读写还要另外安排</td>
 </tr>
 <tr class="odd">
-<td>两笔订单联合操作</td>
-<td>锁模型先识别同对象，再用 scoped_lock 或稳定键顺序。跨 worker 时设计协调协议，避免双方同步等对方</td>
+<td>一次要改两笔订单呢？</td>
+<td>先排除其实是同一笔的情况，再用 <code>scoped_lock</code> 或按固定顺序加锁。若分属两个线程，别让双方都停下来等对方</td>
 </tr>
 <tr class="even">
-<td>账户、订单、执行记录</td>
-<td>可约定 Account → Order → Execution。各路径遵守同一资源顺序，不按调用线程的 ID 决定锁顺序</td>
+<td>还要同时改账户和成交记录呢？</td>
+<td>可以约定先锁账户，再锁订单，最后锁成交记录。所有线程都用同一个顺序</td>
 </tr>
 <tr class="odd">
-<td>行情参数与配置</td>
-<td>低频更新用不可变快照，单次决策只加载一个版本。短查询先实测 mutex 与 shared_mutex</td>
+<td>一次计算里会不会读到两版配置？</td>
+<td>只拿一次不可变快照，用完再放手。如果只是查一个很小的值，可以先比较 <code>mutex</code> 和 <code>shared_mutex</code> 的实测开销</td>
 </tr>
 <tr class="even">
-<td>MQ Listener 与回调</td>
-<td>在回调返回前取得消息所有权，尤其不要把临时 string_view、span 或裸指针直接放进异步队列。未知回调在锁外执行</td>
+<td>消息回调返回后，队列里的内容还在吗？</td>
+<td>回调返回前复制消息或接过所有权。只复制 <code>string_view</code>、<code>span</code> 或裸指针，原来的缓冲区仍可能被复用。调用外部回调前先解锁</td>
 </tr>
 <tr class="odd">
-<td>FIX Session</td>
-<td>call_once 适合一次性构造资源。断线、重连和关闭需要显式生命周期，可用连接代次识别旧连接回调</td>
+<td>FIX 连接重建后，旧回调又来了呢？</td>
+<td>旧连接的断线通知不能关掉新连接。若带来一笔成交或撤单确认，仍要按订单号、请求号和事件编号核对。缺号先补查，确实重复才跳过。<code>call_once</code> 只适合一次性的初始化</td>
 </tr>
 <tr class="even">
-<td>全局指标</td>
-<td>独立计数用 relaxed fetch_add 或每线程汇总。不要依赖该计数发布订单内容</td>
+<td>只想知道总共处理了多少条呢？</td>
+<td>可以用 <code>relaxed</code> 的 <code>fetch_add</code>，也可以各线程先记自己的数。看到计数变了，不能据此推断订单内容已经可以读</td>
 </tr>
 <tr class="odd">
-<td>线程池任务依赖</td>
-<td>若全部 worker 都同步等待排在同一池中的子任务，子任务无法开始。改用异步续接或为依赖任务安排独立执行资源</td>
+<td>工作线程都在等子任务呢？</td>
+<td>子任务如果也排在同一个已满的线程池里，就没人能执行它。可以让子任务完成后再安排下一步，或给子任务留出独立的线程</td>
 </tr>
 </tbody>
 </table></div>
 <h3 id="怎样知道改造有效">怎样知道改造有效？</h3>
-<p>固定吞吐压力、并发数和热点订单分布，分别记录入队、出队、请求锁、取得锁、解锁、发出和收到业务回报的时间。单进程耗时用 steady_clock。对比各段及端到端的 P50、P99、P99.9，保留样本量与丢弃数。各段 P99 不能直接相加得到端到端 P99。</p>
-<p>若锁等待降低但队列变长，瓶颈可能只是从互斥量转到了热点 worker。先减少共享、明确所有者、发布只读状态，再按需要分片或使用专门的原子算法。选型要由一致性要求和测量结果决定。</p>
+<p>保持请求到达速率、并发数和热门订单的比例不变。对同一个请求，记下它何时入队、出队、开始等锁、拿到锁、释放锁、发出去，以及何时收到交易场所的回报。在一个进程里量时间间隔，可以用 <code>steady_clock</code>。</p>
+<p>把每个阶段和整次请求的耗时分别统计成 P50、P99 和 P99.9，同时记下有多少样本、丢弃了多少请求。别把每段的 P99 直接相加，排队最久和等锁最久的很可能是两笔不同的请求。</p>
+<p>如果等锁从 5 毫秒降到了 1 毫秒，排队却从 1 毫秒涨到了 8 毫秒，用户并没有因此更早拿到结果。再查一下，是不是最忙的线程接走了大部分订单，其他线程却在闲着？</p>
 <h2 id="5-复习追问"><span id="review">5　复习追问</span></h2>
-<details><summary>按线程 ID 大小决定先锁账户还是先锁订单，能防止死锁吗？</summary>不能。不同调用者可能选择相反顺序。全局顺序应定义在所有线程共同观察的资源上，例如类型层级加唯一账户编号。</details>
+<details><summary>按线程 ID 大小决定先锁账户还是先锁订单，能防止死锁吗？</summary>不能。A 可能先拿账户锁，B 却先拿订单锁，两人就能互相等住。可以规定大家都先锁账户再锁订单。遇到两个账户，就都按账户编号从小到大锁。</details>
 
-<details><summary>两个线程都拿到任务 20，却无人处理 10。为什么 TSan 可以没有报告？</summary>每个方法内部都可以没有数据竞争。需要验证整个取走操作的线性化语义，并按任务 ID 检查重复和遗漏。</details>
+<details><summary>两个线程都拿到任务 20，却没人处理 10。为什么 TSan 可以没有报告？</summary>两次 top 都在各自的锁里合法读到了 20。问题出在 top 和 pop 之间，它们操作的可能已经是不同的元素。把两步合起来，再按任务 ID 一一核对。</details>
 
-<details><summary>100 股已成交 40，等待撤单时又成交 15，随后撤单被拒。还能成交多少？</summary>在简化模型下是 45。拒绝撤单只清除该次请求的待撤状态，不能撤销 15 的成交。</details>
+<details><summary>100 股已成交 40，等待撤单时又成交 15，随后撤单被拒。还能成交多少？</summary>还有 45 股。拒绝的是撤单请求，刚刚成交的 15 股仍然算数。</details>
 
-<details><summary>所有订单都由一个 worker 写，报表线程可以直接遍历这些对象吗？</summary>不能仅凭单写者推断读取安全。报表应向所有者查询，使用同步发布的不可变快照，或和写者遵守共同的锁协议。</details>
+<details><summary>只有一个线程写订单，报表线程能直接遍历吗？</summary>报表读到一半，负责订单的线程还可能改它。可以让报表向它查询，读取它安全发布的只读快照，或者让双方用同一把锁。</details>
 
-<p><a href="order-demo.cpp" download>下载配套 C++17 示例</a> · <a href="chapter3.html">回到第三章</a> · <a href="01.html">并发接口</a> · <a href="17.html">分片与线程封闭</a> · <a href="chapter3-review.html">原有 30 题</a></p>
-<p>示例用模拟时间推演 <code>O-1042</code> 的主线。100 ms 时结束调用方等待，101 ms 时核验 <code>R1</code> 并撤掉余下的 45 股。再走一条分支，R1 被拒，随后 R2 发起，迟到的 R1 回报不能清除 R2，最后由 R2 撤掉 45 股。程序也会检查线程句柄移动、单写者约束和全部成交。未实现生产环境的网络、持久化和消息排序。编译时保留断言。</p>
+<p><a href="order-demo.cpp" download>下载配套 C++17 示例</a> · <a href="chapter3.html">回到第三章</a> · <a href="01.html">并发接口</a> · <a href="17.html">分片与线程封闭</a> · <a href="chapter3-review.html">第三章 30 题自测</a></p>
+<p>运行示例时会看到 <code>TimedOut / Canceled (55, 0, 45)</code>。前一个词说的是调用者等到了什么，后一个词说的是订单最后怎样了。程序让一个工作线程按顺序处理事件，100 ms 和 101 ms 是设定好的事件时间，没有真的让两个线程去抢这一毫秒。</p>
+<p>程序还检查了另外两种结局。第一种是 R1 被拒、R2 接手，旧的 R1 回报没有清掉 R2，最后由 R2 撤掉 45 股。第二种是订单先全部成交。用下面的命令编译，保留断言，程序也会检查线程句柄的移动和是否只有指定的线程在改订单。网络收发、持久化和消息排序不在这个示例里。</p>
 <div class="sourceCode" id="cb6"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="ex">g++</span> <span class="at">-std</span><span class="op">=</span>c++17 <span class="at">-O2</span> <span class="at">-Wall</span> <span class="at">-Wextra</span> <span class="at">-pthread</span> order-demo.cpp <span class="at">-o</span> order-demo</span>
 <span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="ex">./order-demo</span></span></code></pre></div>
 <p>参考 · <a href="https://eel.is/c++draft/thread.thread.id">C++ 工作草案 · thread::id</a> · <a href="https://eel.is/c++draft/thread.thread.member">线程成员操作</a> · <a href="https://clang.llvm.org/docs/ThreadSafetyAnalysis.html">Clang Thread Safety Analysis</a></p>

@@ -6,8 +6,8 @@
 <meta name="description" content="并发正确性 · Sequenced-before / Synchronizes-with">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -31,7 +31,8 @@
 <main id="main" class="reader" data-chapter="3" data-read="如何证明 happens-before">
 <header class="reader-head"><div class="kicker">第三章 / 拓展 · 专题 19 · <a href="chapter3.html#group-19">正确性验证与诊断</a></div><h1>如何证明 happens-before</h1>
 <p class="subtitle">并发正确性 · Sequenced-before / Synchronizes-with</p></header>
-<div class="prose"><p>在订单锁内写好一份回报，解锁后，持有同一把锁的下一个读者可以观察这次写入。若读者不再加锁，只检查一个原子标记，依据是什么？先把回报简化成一个普通整数，用一次发布找出跨线程的那条边。</p>
+<div class="prose"><p>生产者先把 <code>42</code> 写进 <code>data</code>，再把 <code>ready</code> 设成 <code>true</code>。消费者只要看见 <code>true</code>，就一定能读到 <code>42</code> 吗？这里 <code>data</code> 是普通整数。要回答这个问题，得说明两个线程靠什么把写和读排出先后。</p>
+<p>假设 <code>produce</code> 只执行一次，之后没有人再改 <code>data</code>。先看消费者读到了 <code>true</code> 的情况。</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> data <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic<span class="op">&lt;</span><span class="dt">bool</span><span class="op">&gt;</span> ready<span class="op">{</span><span class="kw">false</span><span class="op">};</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a></span>
@@ -41,16 +42,18 @@
 <span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
 <span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> consume<span class="op">()</span> <span class="op">{</span></span>
 <span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>ready<span class="op">.</span>load<span class="op">(</span><span class="bu">std::</span>memory_order_acquire<span class="op">))</span> <span class="op">{</span> <span class="co">// C</span></span>
-<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>        <span class="ot">assert</span><span class="op">(</span>data <span class="op">==</span> <span class="dv">42</span><span class="op">);</span>                      <span class="co">// D</span></span>
-<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>        <span class="at">const</span> <span class="dt">int</span> observed <span class="op">=</span> data<span class="op">;</span>                <span class="co">// D</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>        <span class="ot">assert</span><span class="op">(</span>observed <span class="op">==</span> <span class="dv">42</span><span class="op">);</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
 <h2 id="画出三条边">画出三条边</h2>
 <ol type="1">
-<li>A → B 在同一线程内按语言规则先后求值，称为 sequenced-before。</li>
-<li>C 读到 B 发布的 true，B → C 建立 synchronizes-with。仅仅写了 acquire 和 release 还不够，必须说明读到了哪个值的来源。</li>
-<li>C → D 在消费者内按顺序求值。由传递性得到 A happens-before D。</li>
+<li>在生产者里，A 写完 <code>data</code> 才执行 B。这种由语言规则在同一线程内确定的先后叫作 <em>sequenced-before</em>。</li>
+<li>B 用 <code>release</code> 写入 <code>true</code>，C 用 <code>acquire</code> 读到了这次写入的值。因此 B 与 C 同步，标准称为 <em>synchronizes-with</em>。这一步把两个线程连了起来。</li>
+<li>在消费者里，C 判断为真才执行 D。和第一步一样，C 排在 D 前面。</li>
 </ol>
-<p>假设只有一次发布且之后不再写 data。消费者若读到 false，就不会访问 data。若生产者下一轮直接重写 data，上一轮消费者可能仍在读取，需要额外的完成确认。</p>
+<p>把三段连起来就是 <strong>A → B → C → D</strong>。因此 A <em>happens-before</em> D，D 能安全地读到 42。要是 C 读到 <code>false</code>，消费者根本不会去读 <code>data</code>。</p>
+<p>最容易漏掉的是第二步。这里能认出 <code>true</code> 来自 B，因为只有它写过 <code>true</code>。如果生产者马上开始下一轮，上一轮的消费者还可能停在 C 和 D 之间。想复用 <code>data</code>，还得有办法知道对方什么时候读完。</p>
 <h2 id="把证明翻译回-mutex">把证明翻译回 mutex</h2>
 <div class="scroll"><table>
 <thead>
@@ -76,7 +79,7 @@
 </tr>
 </tbody>
 </table></div>
-<p>如果读者先拿到锁，它可以读到旧状态。若读者要等待某份特定回报，还需要在锁内检查是否已收到，必要时用条件变量等待。<code>happens-before</code> 说明给定执行中的先后约束，不能保证特定的调度顺序。</p>
+<p>两种做法都不保证生产者先运行。如果消费者先拿到锁，就可能读到初值。想等到特定的回报再返回，可以在锁内检查回报是否已到，没到就用条件变量等。</p>
 <h2 id="三种改动三种结果">三种改动，三种结果</h2>
 <div class="scroll"><table>
 <thead>
@@ -101,8 +104,9 @@
 </tbody>
 </table></div>
 <h2 id="时间先后能证明安全吗">时间先后能证明安全吗？</h2>
-<p>Happens-before 是偏序。不同线程的冲突访问若至少一个非原子、可能并发且两个方向都没有 happens-before，通常就构成 data race。冲突还包括重叠存储上的对象生命周期开始和结束。</p>
-<p>sleep_for、提高优先级、volatile 都不能补出所需的同步边。常用的边还有同一 mutex 的解锁与随后成功加锁，以及同一 once_flag 的成功执行与被动调用返回。</p>
+<p>假设测试时生产者总在上午 10 点写完，消费者总在 10 点零一秒才读。这能说明你观察到的时间顺序，却没告诉编译器和处理器两个线程如何同步。<code>sleep_for</code>、提高优先级和 <code>volatile</code> 都没有这个作用。</p>
+<p><em>Happens-before</em> 是偏序，有些操作之间并没有规定谁在前。两个线程访问同一处内存，只要发生冲突、至少一次访问是非原子的，而且两边都没有 <em>happens-before</em> 关系，就会发生数据竞争。读写、写写都算冲突，在重叠的存储上构造或销毁对象也可能与另一次访问冲突。</p>
+<p>读别人的代码时，可以像上面那样从两端往中间找。普通数据在哪里写，在哪里读，中间靠哪一步同步？除了原子标志和同一把锁，也可以找成功的 <code>join</code>，或共用同一 <code>once_flag</code> 的 <code>call_once</code>。初始化成功的那次调用返回与其他无须再初始化的调用返回之间也有同步保证。</p>
 <p>参考 · <a href="https://eel.is/c++draft/intro.races">C++ 数据竞争与偏序</a></p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="18.html">← 18</a><a href="chapter3.html#catalog-3">专题目录</a><a href="20.html">20 →</a></nav></div>
 <nav class="page-turns" aria-label="继续阅读"><a href="18.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>RCU 与安全回收</a><a href="20.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>线性一致性与接口设计</a></nav></main></div>

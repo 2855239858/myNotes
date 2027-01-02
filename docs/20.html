@@ -6,8 +6,8 @@
 <meta name="description" content="并发正确性 · Linearizability">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -31,10 +31,11 @@
 <main id="main" class="reader" data-chapter="3" data-read="线性一致性与接口设计">
 <header class="reader-head"><div class="kicker">第三章 / 主线 4/4 · 专题 20 · <a href="chapter3.html#group-19">正确性验证与诊断</a></div><h1>线性一致性与接口设计</h1>
 <p class="subtitle">并发正确性 · Linearizability</p></header>
-<div class="prose"><p>让两位提交者同时调用 <code>try_reserve(1)</code>，并且都得到“可以发送”。即使这两次调用重叠，也无法解释这个结果。按顺序执行时，同一个请求号首先被登记，后来者必须失败。</p>
-<p>线性一致性（linearizability）把这个检查推广到整个对象。能否为各次操作在调用与返回之间选一个生效瞬间，让排出的顺序符合该对象的顺序规范，并保留互不重叠操作的先后？</p>
+<div class="prose"><p>两个人几乎同时为同一张订单登记撤单请求 <code>R1</code>，屏幕上都显示“可以发送”。开发者说，因为两次调用重叠了，所以都成功也正常。这个解释站得住吗？</p>
+<p>先想想只有一个线程时会怎样。假定请求只能登记一次，先来的人拿到发送资格，后来的就得失败。无论谁在前，都解释不了两个人同时成功。</p>
+<p><strong>线性一致性</strong>（linearizability）要求我们能把并发调用排成一个说得通的顺序。把每次操作想象成在调用到返回之间的某一刻生效，这一刻叫作<strong>线性化点</strong>。排好之后，每个返回值都得符合单线程时的规则。两次操作如果没有重叠，已经结束的那次一定得排在前面。</p>
 <h2 id="如何从调用记录判断先后"><span id="先看一段历史">如何从调用记录判断先后？</span></h2>
-<p>假设 <code>O-1042</code> 起初仍有 60 股可成交，无待撤请求。<code>try_reserve(1)</code> 表示在这张订单上尝试登记 <code>R1</code>，成功后保留请求号，不允许重复接纳。下面三行都从这个初始状态重新开始。</p>
+<p>订单 <code>O-1042</code> 还有 60 股可以成交，没人申请过撤单。A 和 B 都调用 <code>try_reserve(1)</code> 登记 <code>R1</code>。假设没有其他线程改订单，也不会因为锁忙而直接返回失败。下面每行都从头开始。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
@@ -61,9 +62,9 @@
 </tr>
 </tbody>
 </table></div>
-<p>这里假设接口阻塞取得锁后才作业务判断。若接口允许因锁忙直接返回，必须把“忙”写进规范，再审查第二行。</p>
+<p>如果接口允许拿不到锁就返回“忙”，第二行便有了另一种解释。判断一份日志之前，先查清调用方看到的“失败”到底有哪些含义。</p>
 <h3 id="换成计数器再试一次">换成计数器再试一次</h3>
-<p>计数器初值 0，increment 返回递增后的值。A 在时刻 1 开始、4 返回，B 在 2 开始、3 返回。两次调用重叠，所以 B 可以返回 1、A 返回 2，反过来也可以。若 A 在 B 调用前已经返回，B 就不能排在 A 前面。</p>
+<p>计数器初值为 0，<code>increment</code> 返回加一后的值。A 在第 1 秒开始、第 4 秒返回，B 在第 2 秒开始、第 3 秒返回。B 虽然开始得晚，也可能抢先完成加一。所以两人拿到 1 和 2 都说得通，谁拿到 1 都行。下面的实现能保证这一点吗？</p>
 <h2 id="两次原子操作能组成一个原子递增吗">两次原子操作能组成一个原子递增吗？</h2>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> value<span class="op">{</span><span class="dv">0</span><span class="op">};</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> increment<span class="op">()</span> <span class="op">{</span></span>
@@ -92,22 +93,23 @@
 </tr>
 <tr class="odd">
 <td>3</td>
-<td>写 1，返回 1</td>
 <td></td>
+<td>写 1，返回 1</td>
 </tr>
 <tr class="even">
 <td>4</td>
-<td></td>
 <td>写 1，返回 1</td>
+<td></td>
 </tr>
 </tbody>
 </table></div>
-<p>所有访问都用了默认的顺序一致原子操作，仍然发生 lost update。无论把谁排在前面，第二次都应返回 2。改成 <code>return value.fetch_add(1) + 1;</code>，原子读改写就是自然的线性化点。这里假设数值不溢出。</p>
+<p>A 和 B 都返回了 1，第二次加一丢了。每次读写都是原子的，用的还是默认的顺序一致内存序，所以这里没有<a href="19.html">数据竞争</a>。问题取决于 B 什么时候读。如果 B 在 A 写回之前读，就也会读到 0。如果在 A 写回之后读，就会读到 1。这是<a href="01.html">竞态条件</a>。</p>
+<p>假设数值不会溢出，把函数体换成 <code>return value.fetch_add(1) + 1;</code> 即可。<code>fetch_add</code> 把取旧值和加一合成一次不可分割的操作，正好可以把这一刻选作线性化点。</p>
 <h2 id="再看栈和订单各自承诺了什么"><span id="回到第-1-页的栈">再看栈和订单各自承诺了什么</span></h2>
-<p>即使 empty、top、pop 各自可线性化，也不能保证组合期间元素不变。把三步放进同一把锁下的 try_pop。成功路径取删除元素时作为线性化点，失败路径取锁内观察到空栈的时刻。</p>
-<p>对 <code>O-1042</code>，成功接纳的生效点可以选在锁内登记 <code>pending = 1</code> 的时刻。失败路径则是持锁观察到请求重复或订单不能撤销的时刻。若随后订单全部成交，先前“本地接纳”仍然是合法的历史。把这个返回值理解成“交易场所已撤销”才是错误。</p>
-<p>检查一个并发接口时，先写顺序规范，再枚举重叠调用的返回值。Happens-before 帮助分析内存访问，线性一致性检验完整操作历史。两者都不能单独证明每个等待者最终能获得进展。</p>
-<p><strong>再多一个线程。</strong> 成交处理可能先把 60 股全部成交。若它在两人之前完成，两次撤单都应失败。若 A 先登记，它就可以返回成功，即使整个过程结束时订单已全部成交。判断历史时要解释每次调用的返回值，仅看最后一份状态会遗漏这些差别。</p>
+<p>拿栈来说，<code>empty</code>、<code>top</code>、<code>pop</code> 各自都可以有明确的生效时刻。可两次调用中间，栈顶就可能换了。把三步合成同一把锁保护的 <code>try_pop</code>，成功时可以选元素被删除的那一刻，失败时就选在锁内看见空栈的那一刻。</p>
+<p>换回订单。锁内写下 <code>pending = 1</code> 时，本地就登记了 <code>R1</code>。如果发现请求重复或订单已经不能撤销，那一刻就足以判定失败。返回成功只说明本地同意发请求，交易场所还没给出答复。</p>
+<p><strong>再多一个线程会怎样？</strong> 假设余下 60 股全部成交。如果成交在 A 和 B 发起撤单之前就已处理完，两次申请都该失败。如果 A 先登记，A 可以返回成功，随后 60 股照样可以全部成交。两次运行最后看起来都一样，只有对照每次调用的时间和返回值，才知道程序有没有做错。</p>
+<p><a href="19.html">上一篇</a>用 <em>happens-before</em> 检查一次读写有没有同步。这一篇换了个问题，整个接口交给调用者的结果能不能解释得通。至于某个线程会不会一直等下去，还要另查。</p>
 <p>参考 · Maurice Herlihy 与 Jeannette Wing，1990 年，<a href="https://doi.org/10.1145/78969.78972">Linearizability: a correctness condition for concurrent objects</a>。</p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="19.html">← 19</a><a href="chapter3.html#catalog-3">专题目录</a><a href="21.html">21 →</a></nav></div>
 <nav class="page-turns" aria-label="继续阅读"><a href="03.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>死锁与多锁算法</a><a href="chapter4.html"><small>下一章 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>并发操作的同步</a></nav></main></div>

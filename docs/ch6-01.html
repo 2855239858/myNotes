@@ -6,8 +6,8 @@
 <meta name="description" content="§6.1–6.1.1 · Guidelines for concurrent data structures">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -23,15 +23,16 @@
 <div class="wrap reading">
 <details class="chapter-rail" open>
 <summary>第六章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
-<nav aria-label="章节主线"><a href="chapter6.html">章节导读</a><a href="ch6-01.html" aria-current="page"><span class="ordinal">01</span>先定义一次操作，再决定锁放在哪里</a><a href="ch6-03.html"><span class="ordinal">03</span>单锁队列如何等待、限流和关停？</a><a href="ch6-05.html"><span class="ordinal">05</span>双锁队列为什么有数据却睡着了？</a><a href="ch6-06.html"><span class="ordinal">06</span>分桶查找表，让不同订单并发更新</a><a href="ch6-07.html"><span class="ordinal">07</span>每个桶都加锁，快照为何还会少钱？</a><a href="ch6-09.html"><span class="ordinal">09</span>如何验收一个并发容器？</a></nav>
+<nav aria-label="章节主线"><a href="chapter6.html">章节导读</a><a href="ch6-01.html" aria-current="page"><span class="ordinal">01</span>先定义一次操作，再决定锁放在哪里</a><a href="ch6-03.html"><span class="ordinal">03</span>单锁队列如何等待、限流和关停？</a><a href="ch6-05.html"><span class="ordinal">05</span>双锁队列为什么有数据却睡着了？</a><a href="ch6-06.html"><span class="ordinal">06</span>分桶查找表，让不同订单并发更新</a><a href="ch6-07.html"><span class="ordinal">07</span>每个桶都加锁，快照为何还会少钱？</a><a href="ch6-09.html"><span class="ordinal">09</span>换了一个更快的队列，怎么知道它还能正确工作？</a></nav>
 <nav aria-label="本章资料" class="rail-end"><a href="chapter6.html#catalog-6"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
 <a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
 <a href="labs.html#labs-6"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
-<a href="chapter6-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#把调用方的判断装进接口">把调用方的判断装进接口</a><a href="#换个场景提交点也会变化">换个场景，提交点也会变化</a><a href="#每设计一个容器先写五行协议">每设计一个容器，先写五行协议</a><a href="#一项操作可以有两种不同承诺">一项操作可以有两种不同承诺</a></nav></details>
+<a href="chapter6-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#把判断和登记写进同一次调用">把判断和登记写进同一次调用</a><a href="#电商订单能不能在本地直接取消">电商订单能不能在本地直接取消？</a><a href="#设计容器时我会先问这五个问题">设计容器时，我会先问这五个问题</a><a href="#try_pop-说不等到底不等什么">try_pop 说“不等”，到底不等什么？</a></nav></details>
 <main id="main" class="reader" data-chapter="6" data-read="先定义一次操作，再决定锁放在哪里">
 <header class="reader-head"><div class="kicker">第六章 / 主线 1/6 · 专题 01 · <a href="chapter6.html#group-01">接口与异常安全</a></div><h1>先定义一次操作，再决定锁放在哪里</h1>
 <p class="subtitle">§6.1–6.1.1 · Guidelines for concurrent data structures</p></header>
-<div class="prose"><p>第三章把撤单资格检查和登记放进了同一个函数。现在订单放在一张可并发访问的表里，调用者还要按编号找到它。假设两个入口分别收到 O-1042 的撤单请求 R1 和 R2，系统约定每笔订单最多有一个待撤请求。如果表只提供 <code>get</code> 和 <code>update</code>，即使每个方法单独持锁，也存在下面的交错。</p>
+<div class="prose"><p>假设一张订单同一时间只能有一个撤单请求在等答复。现在 A 和 B 几乎同时要撤销 <code>O-1042</code>，带来的请求号分别是 <code>R1</code> 和 <code>R2</code>。订单表提供 <code>get</code> 和 <code>update</code>，两个方法都加了锁。这足够吗？</p>
+<p>看看两人各自拿锁、查单、放锁，再去更新，会发生什么。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
@@ -63,8 +64,9 @@
 </tr>
 </tbody>
 </table></div>
-<h2 id="把调用方的判断装进接口">把调用方的判断装进接口</h2>
-<p>让订单表在同一个临界区里找到订单、核对条件、登记请求。这样从查找到提交之间，其他线程也无法删除或替换表项。这里沿用第三章的简化约定，每张订单的请求号从 1 开始、严格递增且不回绕。<code>last_id</code> 初始为 0，记录最近一次接纳的请求号。<code>pending</code> 是可空的请求号，只在等待业务答复时有值。</p>
+<h2 id="把判断和登记写进同一次调用"><span id="把调用方的判断装进接口">把判断和登记写进同一次调用</span></h2>
+<p>让调用者直接问订单表“能替我登记这次撤单吗”。表在同一把锁里找到订单、核对条件、登记请求。三步做完之前，其他线程也不能把这条记录删掉或换掉。</p>
+<p>这里有两个容易弄混的字段。<code>last_id</code> 从 0 开始，记住最近一次<strong>接纳过</strong>的请求号。<code>pending</code> 记的是<strong>订单上仍在等最终答复</strong>的撤单号。哪怕客户不等了，订单只要仍在待撤，就不能清掉它。沿用第三章的简化规则，每张订单的请求号从 1 开始递增，不会绕回开头。</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="dt">bool</span> begin_cancel<span class="op">(</span><span class="dt">int</span> order_id<span class="op">,</span> <span class="dt">unsigned</span> request_id<span class="op">)</span> <span class="op">{</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>lock_guard guard<span class="op">(</span>m<span class="op">);</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">auto</span> it <span class="op">=</span> orders<span class="op">.</span>find<span class="op">(</span>order_id<span class="op">);</span></span>
@@ -76,7 +78,7 @@
 <span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    order<span class="op">.</span>pending <span class="op">=</span> request_id<span class="op">;</span></span>
 <span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="kw">true</span><span class="op">;</span></span>
 <span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
-<p>A 成功登记 R1 时就占用了本地的待撤名额，这个写入可以作为成功操作的线性化点。B 在锁内看到名额已被占用，失败操作可以放在这次观察的瞬间。只有成功者继续在锁外派发命令。</p>
+<p>假设 A 先拿到锁。它把 <code>pending</code> 设成 1，<code>R1</code> 就登记好了。B 拿到锁时看见 <code>pending</code> 已经有值，只能返回 <code>false</code>。这两处分别可以看作成功和失败的<a href="20.html">线性化点</a>。只有 A 会在放开锁后继续发送命令。</p>
 <h3 id="为什么同时保留两个请求号">为什么同时保留两个请求号？</h3>
 <p>下表每行从给定状态独立开始，假设订单仍有可成交量。试着删掉其中一项检查，看哪种请求会被错误放行。</p>
 <div class="scroll"><table>
@@ -89,9 +91,9 @@
 </thead>
 <tbody>
 <tr class="odd">
-<td>R1 已接纳，仍在待撤</td>
-<td>另一请求 R2</td>
-<td><code>pending</code> 非空，R2 不能再占一个名额</td>
+<td>R1 已接纳，正在等答复</td>
+<td>新请求 R2</td>
+<td><code>pending</code> 非空，先拒绝 R2</td>
 </tr>
 <tr class="even">
 <td>R1 已被交易场所拒绝，待撤标记已清空</td>
@@ -104,18 +106,18 @@
 <td>可以接纳，把两个字段都设为 2</td>
 </tr>
 <tr class="even">
-<td>R2 正在待撤</td>
-<td>R1 的重复拒绝回报</td>
-<td>回报处理者核对请求号，保留 R2 的待撤标记</td>
+<td>正在等 R2 的答复</td>
+<td>又收到一份旧的 R1 回报</td>
+<td>回报里写的是 R1，不能把 R2 的标记清掉</td>
 </tr>
 </tbody>
 </table></div>
-<p>只有成功接纳才推进 <code>last_id</code>。第一行的 R2 在本地没拿到名额，等 R1 被拒绝后还能用 R2 重试。已经登记过的 R1 则不能重新发送。可以在<a href="order-demo.cpp" download>订单例程</a>中对照这两次重试。</p>
-<p>最后一行由回报处理者执行，和 <code>begin_cancel</code> 共用订单表的保护规则。若协议允许低编号的合法新请求迟到，单个 <code>last_id</code> 会误拒，需按请求身份保存去重记录。</p>
-<p><strong>本地接纳时仍有 60 股可成交。</strong> 主线里 R1 等待中又成交 15 股，工作线程应保留这次成交。调用方超时只移除第四章的等待记录。订单仍保留 R1，直到有效确认到达并<a href="ch6-06.html">提交余下 45 股的撤销</a>。</p>
-<p>这个接口只保护一次并发决策。登记后发送失败怎么办？确定未发出时可持锁核对请求再补偿。结果不明时先对账，原样恢复旧订单可能抹掉期间的成交。若担心崩溃丢失派发，还需在同一持久化事务记录本地状态和待发命令。</p>
-<h2 id="换个场景提交点也会变化">换个场景，提交点也会变化</h2>
-<p>考虑一个能在本地最终取消的电商订单。业务允许从 Open 直接进入 Cancelled，并只给成功者返回退款指令。若先取金额再删除，第二个线程忽略删除失败仍会重复退款。此时可以把退款数据也放入返回值。</p>
+<p>第一行的 <code>R2</code> 没有登记成功，所以 <code>last_id</code> 还是 1。要是后来交易场所拒绝了 <code>R1</code>，第二行和第三行的差别就出来了。重发 <code>R1</code> 会被认作重复，重试 <code>R2</code> 却可以通过。可以在<a href="order-demo.cpp" download>配套程序</a>的 <code>a.request(2)</code> 处对照两次尝试。</p>
+<p>最后一行发生在收到回报时。处理回报的函数也要拿同一把锁，核对正在等待的编号。这里用一个 <code>last_id</code> 就够，靠的是请求号递增这个假设。如果编号较小的新请求也可能只是来晚了，就要按请求身份逐条查重。</p>
+<p>回到主线。接纳 <code>R1</code> 时仍有 60 股可以成交，等待中又成交 15 股。第 100 ms，调用方超时，网关可以删除这次调用的等待记录。订单上的 <code>pending</code> 却要继续留着，收到并核对了有效确认，才能<a href="ch6-06.html">把余下 45 股记为已撤销</a>。</p>
+<p>如果登记成功，网关却没能把请求发出去呢？确定没发出去时，可以重新拿锁，核对仍在等的是这笔请求，再清除相应标记。若不确定对方收到没有，先查单或对账。把整张订单恢复成原样，会把那 15 股成交也抹掉。若要求进程重启后能接着发送，就得把登记和待发命令一起保存到持久化事务里。</p>
+<h2 id="电商订单能不能在本地直接取消"><span id="换个场景提交点也会变化">电商订单能不能在本地直接取消？</span></h2>
+<p>换一家允许直接取消未发货订单的网店。订单从 <code>Open</code> 转为 <code>Cancelled</code> 就算取消成功，只有这一次调用应该拿到退款指令。如果先查金额，再尝试删订单，两人都可能查到金额。后删的人若没注意删除失败，也会再退一次钱。这里可以把退款所需的数据直接作为成功结果交出去。</p>
 <div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>optional<span class="op">&lt;</span>Refund<span class="op">&gt;</span> cancel_if_open<span class="op">(</span>Id id<span class="op">)</span> <span class="op">{</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>lock_guard guard<span class="op">(</span>m<span class="op">);</span></span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">auto</span> it <span class="op">=</span> orders<span class="op">.</span>find<span class="op">(</span>id<span class="op">);</span></span>
@@ -125,18 +127,18 @@
 <span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    it<span class="op">-&gt;</span>second<span class="op">.</span>state <span class="op">=</span> State<span class="op">::</span>Cancelled<span class="op">;</span></span>
 <span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> r<span class="op">;</span>                          <span class="co">// 假设结果传递不抛异常</span></span>
 <span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
-<p>这里本地修改状态就已完成取消，调用者只在拿到 Refund 时发送退款指令。若外部支付成功后进程崩溃，重放还需要幂等键和持久化记录，内存锁解决不了这段故障窗口。</p>
-<h2 id="每设计一个容器先写五行协议">每设计一个容器，先写五行协议</h2>
+<p>这次写下 <code>Cancelled</code> 就算取消成功。调用者只有拿到 <code>Refund</code> 才去退款。如果支付系统已经退完钱，网店还没来得及记录就崩溃了，恢复时还得靠持久化记录和幂等键认出同一笔退款。内存里的锁管不到支付系统。</p>
+<h2 id="设计容器时我会先问这五个问题"><span id="每设计一个容器先写五行协议">设计容器时，我会先问这五个问题</span></h2>
 <ol type="1">
-<li><strong>状态与不变量</strong>　哪些字段必须一起变化？例如撤单状态与剩余可成交量，是否需要同一事务？</li>
-<li><strong>原子边界</strong>　查询是瞬间快照、保留名额还是获得所有权？<code>empty()</code> 返回的只是过去某一刻的答案。</li>
-<li><strong>生存期</strong>　迭代器、引用、回调参数能否在解锁后继续用？优先按值返回或转移独立所有权。</li>
-<li><strong>异常与等待</strong>　构造、复制、哈希或回调抛出时留下什么？等待者遇到关闭如何退出？</li>
-<li><strong>并行机会</strong>　同一个键的更新可能必须串行，不同键是否能分片？先保留单锁版本做对照。</li>
+<li>哪些字段必须一起变？撤单成功时，剩余可成交量和待撤标记能分开更新吗？</li>
+<li>返回值能拿来做什么？<code>empty()</code> 说刚才有数据，和 <code>try_pop()</code> 真给了我一份数据，有什么区别？</li>
+<li>解锁以后，刚拿到的引用、迭代器和回调参数还有效吗？能否改成返回副本，或者把对象直接交给调用者保管？</li>
+<li>复制、算哈希、执行回调时抛了异常，会留下哪些改动？队列关闭时，等着的人怎么退出？</li>
+<li>哪些操作彼此独立？可以先写一个只用一把锁的版本，再测把不同键分开处理究竟能快多少。</li>
 </ol>
-<h2 id="一项操作可以有两种不同承诺">一项操作可以有两种不同承诺</h2>
-<p><code>try_pop</code> 通常只表示队列为空时不等待数据，内部拿锁仍可能阻塞。若调用者要求“拿不到锁立刻返回”，还要区分忙和空，考虑 <code>try_lock</code> 的伪失败。即使使用细粒度锁，被暂停的持锁者仍可能妨碍其他人。</p>
-<p>再看订单在队列和表之间交接的情形。如果承诺“任何时候都能查到已接收订单”，可以在订单表里保留状态，由队列传递带订单号的事件，并明确入队失败的补偿。查询就不用在两个独立容器之间猜测。</p>
+<h2 id="try_pop-说不等到底不等什么"><span id="一项操作可以有两种不同承诺">try_pop 说“不等”，到底不等什么？</span></h2>
+<p>通常它只表示队列空时不等新数据。假如另一个线程拿着队列锁，<code>try_pop</code> 仍可能等锁。若要求连锁也不等，就得区分“现在忙，没检查”和“已经查过，确实为空”。还要记得 <code>try_lock</code> 可能在锁空闲时也返回失败。</p>
+<p>订单查询也一样，要把话说清楚。若要求“接纳后随时都能查到订单”，就让它一直留在表里，队列只带上订单号和待处理的事件。即使入队失败，网关也能查到订单，接着决定怎么补发。</p>
 <p><a href="20.html">复习线性一致性</a> · <a href="supplement.html">第三章的工程案例</a></p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="chapter6.html#catalog-6">专题目录</a><a href="ch6-02.html">02 →</a></nav></div>
 <nav class="page-turns" aria-label="继续阅读"><a href="chapter6.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>章节导读</a><a href="ch6-03.html"><small>下一篇主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>单锁队列如何等待、限流和关停？</a></nav></main></div>

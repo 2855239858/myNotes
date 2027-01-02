@@ -6,8 +6,8 @@
 <meta name="description" content="§6.2.2 · A thread-safe queue using locks and condition variables">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -23,16 +23,16 @@
 <div class="wrap reading">
 <details class="chapter-rail" open>
 <summary>第六章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
-<nav aria-label="章节主线"><a href="chapter6.html">章节导读</a><a href="ch6-01.html"><span class="ordinal">01</span>先定义一次操作，再决定锁放在哪里</a><a href="ch6-03.html" aria-current="page"><span class="ordinal">03</span>单锁队列如何等待、限流和关停？</a><a href="ch6-05.html"><span class="ordinal">05</span>双锁队列为什么有数据却睡着了？</a><a href="ch6-06.html"><span class="ordinal">06</span>分桶查找表，让不同订单并发更新</a><a href="ch6-07.html"><span class="ordinal">07</span>每个桶都加锁，快照为何还会少钱？</a><a href="ch6-09.html"><span class="ordinal">09</span>如何验收一个并发容器？</a></nav>
+<nav aria-label="章节主线"><a href="chapter6.html">章节导读</a><a href="ch6-01.html"><span class="ordinal">01</span>先定义一次操作，再决定锁放在哪里</a><a href="ch6-03.html" aria-current="page"><span class="ordinal">03</span>单锁队列如何等待、限流和关停？</a><a href="ch6-05.html"><span class="ordinal">05</span>双锁队列为什么有数据却睡着了？</a><a href="ch6-06.html"><span class="ordinal">06</span>分桶查找表，让不同订单并发更新</a><a href="ch6-07.html"><span class="ordinal">07</span>每个桶都加锁，快照为何还会少钱？</a><a href="ch6-09.html"><span class="ordinal">09</span>换了一个更快的队列，怎么知道它还能正确工作？</a></nav>
 <nav aria-label="本章资料" class="rail-end"><a href="chapter6.html#catalog-6"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
 <a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
 <a href="labs.html#labs-6"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
-<a href="chapter6-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#两组等待者需要不同通知">两组等待者需要不同通知</a><a href="#一条罕见的异常路径">一条罕见的异常路径</a><a href="#接收线程能一直等吗">接收线程能一直等吗？</a><a href="#关停顺序决定能否退出">关停顺序决定能否退出</a></nav></details>
+<a href="chapter6-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#腾出一个空位要叫醒谁">腾出一个空位，要叫醒谁？</a><a href="#放进去失败了为什么还要通知">放进去失败了，为什么还要通知？</a><a href="#接收线程能一直等吗">接收线程能一直等吗？</a><a href="#关停顺序决定能否退出">关停顺序决定能否退出</a></nav></details>
 <main id="main" class="reader" data-chapter="6" data-read="单锁队列如何等待、限流和关停？">
 <header class="reader-head"><div class="kicker">第六章 / 主线 2/6 · 专题 03 · <a href="chapter6.html#group-03">队列、拆锁与等待</a></div><h1>单锁队列如何等待、限流和关停？</h1>
 <p class="subtitle">§6.2.2 · A thread-safe queue using locks and condition variables</p></header>
-<div class="prose"><p>撤单确认已经到达，接收线程却无法把它交给处理线程，因为队列满了。订单表仍显示 45 股可成交。接收线程应该等多久？谁来腾出位置？服务关停时怎么退出？</p>
-<p>先沿用第四章的<a href="ch4-01.html">等待谓词</a>。约定有界 FIFO 容量大于零，队满时生产者等待，关闭后拒收并排空。用 int 代替消息，单独观察等待与唤醒。</p>
+<div class="prose"><p>撤单确认到了，队列却满了。接收线程停在 <code>push</code> 里等空位，其他连接的心跳也跟着没人收。明明只是某张订单处理得慢，怎么整个网关都受了影响？</p>
+<p>带着这个问题，再看一次<a href="ch4-02.html">第四章的队列</a>。容量大于零，队满就等，关闭后不再接收新消息，已经放进去的仍要取完。这里只用整数代替消息。读过代码的读者，可以直接看<a href="#接收线程能一直等吗">接收线程能不能等</a>。</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="dt">bool</span> push<span class="op">(</span><span class="dt">int</span> x<span class="op">)</span> <span class="op">{</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>unique_lock lock<span class="op">(</span>m<span class="op">);</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    space<span class="op">.</span>wait<span class="op">(</span>lock<span class="op">,</span> <span class="op">[&amp;]{</span> <span class="cf">return</span> closed <span class="op">||</span> q<span class="op">.</span>size<span class="op">()</span> <span class="op">&lt;</span> cap<span class="op">;</span> <span class="op">});</span></span>
@@ -68,8 +68,8 @@
 <span id="cb1-33"><a href="#cb1-33" aria-hidden="true" tabindex="-1"></a>    items<span class="op">.</span>notify_all<span class="op">();</span></span>
 <span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a>    space<span class="op">.</span>notify_all<span class="op">();</span></span>
 <span id="cb1-35"><a href="#cb1-35" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
-<p>队列、closed 和容量判断属于同一个协议。消费者醒来时先看是否还有数据，才能排空。生产者醒来先看 closed，避免队列刚腾出位置又接收新任务。成功操作可以在底层插入或删除处线性化。</p>
-<h2 id="两组等待者需要不同通知">两组等待者需要不同通知</h2>
+<p>队列和 <code>closed</code> 用同一把锁 <code>m</code> 保护。<code>push_back</code> 和 <code>pop_front</code> 成功的那一步，分别就是入队和出队的生效时刻。醒来后，生产者先看 <code>closed</code>，入口关了就拒绝新消息。消费者先看 <code>q.empty()</code>，队里还有消息就继续取。</p>
+<h2 id="腾出一个空位要叫醒谁"><span id="两组等待者需要不同通知">腾出一个空位，要叫醒谁？</span></h2>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
@@ -96,15 +96,21 @@
 </tr>
 </tbody>
 </table></div>
-<p>在同一条件变量上混合两类等待者并只用 notify_one，可能唤醒条件不成立的一类。分开后还能明确识别谁需要通知。解锁后再通知可减少醒来马上争锁的情况，前提是队列及条件变量在通知期间依然存活。</p>
-<h2 id="一条罕见的异常路径">一条罕见的异常路径</h2>
-<p>队列原来满了，两个生产者都在睡。消费者取出一项唤醒 A，A 在 <code>push_back</code> 分配内存时抛出，空位还在，B 却可能继续睡。完整示例对插入失败补发一次 space 通知。消费者提取 T 失败而元素仍在时也要考虑将机会传给另一位等待者，或让队列只存可无异常移动的句柄。</p>
+<p>两组人如果共用一个条件变量，<code>notify_one</code> 可能叫醒还得继续等的人。这里分开通知，而且先放开锁，让对方醒来时有机会立即拿到锁。队列和两个条件变量都得保留到通知完成。</p>
+<h2 id="放进去失败了为什么还要通知"><span id="一条罕见的异常路径">放进去失败了，为什么还要通知？</span></h2>
+<p>生产者 A 被叫醒，刚腾出的空位轮到它了。偏偏 <code>push_back</code> 申请内存失败，空位还在，排在后面的 B 却没醒。所以 <code>catch</code> 里再调一次 <code>space.notify_one()</code>。取消息时如果复制失败，元素仍在队首，也别忘了给其他消费者一次机会。</p>
 <h2 id="接收线程能一直等吗">接收线程能一直等吗？</h2>
-<p>本例不设超时。若生产者是专用线程，等待可把积压传回上游。如果同一个网络事件循环还要收心跳、处理断线，阻塞在一个满队列上就可能拖住所有连接。可改用限时或立即返回的入队接口，区分“已满”“已关闭”“已接收”。对于不能丢的回报，超时后需要保留可重试的副本、暂停上游读取或持久化待处理记录。</p>
-<p>调用方等待 R1 的 100 ms 期限只约束这次调用。即使本地等待结束，迟到的有效业务回报仍需交给处理者。</p>
+<p>上面的 <code>push</code> 没有截止时间。如果这个线程只负责往队列送消息，停下来等正好能让上游减速。可如果所有连接的心跳、收报和断线都靠它来处理，一个满队列就会拖住其他连接。</p>
+<p>这种情况下，可以让入队操作最多等一段时间，或者拿不到空位就返回。把“已经收下”“暂时满了”“已经关闭”分开报告。对于不能丢的回报，调用方得保留一份副本等待重试，暂停从上游继续读，或先写入能恢复的存储。</p>
+<p>客户愿意等 <code>R1</code> 的 100 ms，和接收线程愿意等空位的时间是两回事。就算客户已经收到超时结果，后来的有效撤单确认仍得有人处理。</p>
 <h2 id="关停顺序决定能否退出">关停顺序决定能否退出</h2>
-<p>正常收尾可以在消费者持续取出任务时等待生产者结束，close 后消费者排空，再 join 消费者。提前停止时，生产者可能正堵在满队列上，应先 close 并唤醒双方再 join。close 时在 m 下把 closed 设为 true，再解锁并广播。销毁队列前必须确认没有人在执行成员函数，也不会再有人进入。用特殊任务作停止标志还要处理消费者数量、容量和普通任务混排。</p>
-<p><a href="ch6-bounded.cpp" download>完整有界队列</a>　把容量从 1 改成 32。若吞吐提高，分别观察等待次数和队列积压，吞吐上升不一定改善排队延迟。</p>
+<ul>
+<li>正常停机时，让消费者继续取，等生产者把手头的消息送完。然后调用 <code>close</code>，等消费者取完退出，再 <code>join</code>。</li>
+<li>如果决定提前停，生产者可能还在等空位。先 <code>close</code> 让两边都能醒来，再 <code>join</code>，否则管理线程可能一直等着生产者结束。</li>
+</ul>
+<p>等所有成员函数都返回，确认不会再有人使用，才能销毁队列。也有人用一条特殊的“停止”消息代替关闭标记。这样要考虑队列满时往哪里放，有几个消费者要收到它，以及它后面会不会还有正常消息。</p>
+<p><a href="ch6-bounded.cpp" download>下载完整有界队列</a>。两个生产者分别送入奇数和偶数编号，两个消费者合起来应当收到 5,000 项，每个编号恰好一次。程序还会再次关闭队列，再试着放入和取出一项，两次都应失败。</p>
+<p>把容量从 1 改成 32，再跑一轮。程序本身只核对结果。如果想知道是否更快，可以另加计时，记录每个编号从入队到取出等了多久，再分别统计生产者等空位的次数和队列里最多积压了多少项。每秒处理得更多，单条消息未必等得更短。</p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="ch6-02.html">← 02</a><a href="chapter6.html#catalog-6">专题目录</a><a href="ch6-04.html">04 →</a></nav></div>
 <nav class="page-turns" aria-label="继续阅读"><a href="ch6-01.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>先定义一次操作，再决定锁放在哪里</a><a href="ch6-05.html"><small>下一篇主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>双锁队列为什么有数据却睡着了？</a></nav></main></div>
 <footer class="site-foot"><div class="wrap">

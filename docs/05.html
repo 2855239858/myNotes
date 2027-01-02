@@ -6,8 +6,8 @@
 <meta name="description" content="§3.3.1 · Thread-safe initialization">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -31,8 +31,10 @@
 <main id="main" class="reader" data-chapter="3" data-read="线程安全的延迟初始化">
 <header class="reader-head"><div class="kicker">第三章 / 拓展 · 专题 05 · <a href="chapter3.html#group-05">初始化、读写锁与锁选型</a></div><h1>线程安全的延迟初始化</h1>
 <p class="subtitle">§3.3.1 · Thread-safe initialization</p></header>
-<div class="prose"><p>交易网关启动后，三个请求几乎同时要用同一条连接。第一位尝试建连的人收到错误，第二位成功。稍后网络中断，又要重连。<strong>首次构造失败后的重试</strong>与<strong>成功后更换连接</strong>是两种不同需求。读下面三种写法时，逐一判断它们支持哪一种。</p>
+<div class="prose"><p>网关启动时先不连服务器，等第一条消息来了再连接。偏偏有三个线程同时要发消息。第一个线程建连失败，第二个线程成功。过了半小时，网络断了，网关又得重连。</p>
+<p>这里有两种“再试一次”。第一次是<strong>还没建成，换个线程继续试</strong>。第二次是<strong>已经成功用过一段时间，后来需要换一条连接</strong>。<code>std::call_once</code> 能处理前一种。要处理后一种，就得有办法替换已经建好的对象。</p>
 <h2 id="方法一--mutex">方法一 · mutex</h2>
+<p>最直接的办法是把“要不要建、现在用哪一个”都放在一把锁里决定。三个例子里的 <code>Resource</code> 都代表要延迟创建的资源，代码片段彼此独立。</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>mutex m<span class="op">;</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>shared_ptr<span class="op">&lt;</span>Resource<span class="op">&gt;</span> resource<span class="op">;</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> use<span class="op">()</span> <span class="op">{</span></span>
@@ -44,8 +46,9 @@
 <span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    local<span class="op">-&gt;</span>run<span class="op">();</span></span>
 <span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
-<p>每次都在锁内检查并复制指针，局部副本保住对象的生命周期。若构造抛异常，guard 解锁，下一次可重试。需要重置资源时可以在同一锁下替换指针。run 自身仍须允许并发调用。</p>
-<p><strong>双重检查锁定。</strong> 在锁外加一层 <code>if (!resource)</code> 看似减少了加锁次数，但它会与另一个线程在锁内对同一个 shared_ptr 变量的写入发生数据竞争。引用计数的同步不保护这个变量本身。正确的 DCLP 需要额外的原子操作和安全发布协议。</p>
+<p>如果构造抛异常，赋值还没发生，<code>resource</code> 仍然为空。当前线程退出时 <code>guard</code> 会解锁，下一位拿到锁的线程就能再试。</p>
+<p>成功时，线程在锁里复制一份 <code>shared_ptr</code> 到 <code>local</code>。即使随后有人拿着同一把锁换掉了 <code>resource</code>，旧对象也会一直留到最后一个使用者放手。这里只保证旧对象还活着。连接能不能继续使用、两个线程能否同时调用 <code>run()</code>，还得看 <code>Resource</code> 自身的约定。</p>
+<p><strong>每次都加锁，会不会太贵？</strong> 一个常见的改法是在锁外先写 <code>if (!resource)</code>，发现为空才加锁再检查。这叫双重检查锁定（DCLP）。问题出在第一眼。你读 <code>resource</code> 时，另一个线程也许正在给同一个 <code>shared_ptr</code> 变量赋值。即使引用计数的更新是安全的，这里仍有数据竞争。要省掉这次加锁，指针的读写和对象的发布都要有相应的同步，不能只添一层 <code>if</code>。</p>
 <h2 id="方法二--stdcall_once">方法二 · std::call_once</h2>
 <div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>once_flag flag<span class="op">;</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_ptr<span class="op">&lt;</span>Resource<span class="op">&gt;</span> resource<span class="op">;</span></span>
@@ -55,19 +58,22 @@
 <span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">});</span></span>
 <span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    resource<span class="op">-&gt;</span>run<span class="op">();</span></span>
 <span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
-<p>同一个 flag 的主动执行串行发生。一次抛异常，异常传给那次执行的调用者，等待者或后来者可以再试。成功执行的结束与所有被动调用的返回同步，所以随后可见初始化写入。</p>
-<ul>
-<li><strong>最多成功一次</strong>。假设前两次抛出，第三次成功，之后再调用不执行初始化函数。</li>
-<li>捕获异常后正常返回会被当作成功，返回 false 也一样。需要重试就让异常传播出去。失败前已写入文件等外部副作用不会自动撤销。</li>
-<li>once_flag 不可复制或移动，也无 reset 或状态查询接口。不同实例可各自持有一个 flag。并发传入不同函数时，不应依赖某个函数一定被选中。</li>
-</ul>
+<p><code>once</code> 限制的是成功次数。假设线程 A 先进入初始化函数，B 和 C 正在等。</p>
+<ol type="1">
+<li>A 创建资源时抛出异常。异常传回 A，关联的 <code>flag</code> 还允许下一次尝试。</li>
+<li>假设 B 接着进入并创建成功。从此以后，用同一个 <code>flag</code> 调用 <code>call_once</code> 的线程都不用再执行初始化函数了。</li>
+<li>C 等到 <code>call_once</code> 返回，就可以看到 B 写好的 <code>resource</code>。B 和 C 接下来的 <code>run()</code> 仍然可能同时执行。</li>
+</ol>
+<p>如果 A 在初始化函数内部接住异常，记一行“建连失败”就返回，B 和 C 会怎样？<strong>它们会把初始化当作已完成。</strong> 返回 <code>false</code> 也一样。要让后来者重试，异常必须传出初始化函数。上次尝试已经写过的文件、发过的消息也不会自动撤销。</p>
+<p>每个实例可以有自己的 <code>once_flag</code>。它不能复制、移动或重置，也不提供查询完成状态的接口。若不同线程把不同的初始化函数传给同一个 <code>flag</code>，不要依赖其中某一个一定会被选中。</p>
 <h2 id="方法三--函数局部-static">方法三 · 函数局部 static</h2>
 <div class="sourceCode" id="cb3"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>Resource<span class="op">&amp;</span> instance<span class="op">()</span> <span class="op">{</span></span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">static</span> Resource r<span class="op">;</span></span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> r<span class="op">;</span></span>
 <span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
-<p>局部变量名只在函数内可见，静态存储期让对象跨调用存在。自 C++11 起，若声明需要动态初始化，第一次执行到声明时开始初始化，并发到达的其他线程等待。能常量初始化的对象可能更早就完成初始化。</p>
-<p><strong>构造失败怎么办？</strong> 若异常从初始化表达式传播出来，本次初始化未完成，下次经过声明时重试。已构造的成员和基类按规则清理，未构造完成的完整对象不会执行自身析构函数。若异常逃出 noexcept 构造函数，会触发 terminate。</p>
+<p><code>r</code> 的名字只在 <code>instance()</code> 里可见，但函数返回后对象还在。C++11 起，若它需要运行时初始化，第一个执行到声明的线程负责构造，其他同时到达的线程等它完成。可以常量初始化的对象可能更早就准备好了。</p>
+<p>构造抛出异常时，这次初始化没有完成。下次有人执行到同一行，还会再试。已经构造完的基类和成员会按规则销毁，整个对象因为没构造成功，不会调用它自己的析构函数。这里假设异常能传给调用方。异常如果逃出 <code>noexcept</code> 构造函数，会触发 <code>std::terminate</code>。</p>
+<p>下面连续调五次 <code>value()</code>，每次都接住可能抛出的异常。猜猜 <code>load()</code> 一共会跑几次？</p>
 <div class="sourceCode" id="cb4"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> load<span class="op">()</span> <span class="op">{</span></span>
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">static</span> <span class="dt">int</span> attempts <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
 <span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(++</span>attempts <span class="op">&lt;</span> <span class="dv">3</span><span class="op">)</span> <span class="cf">throw</span> <span class="bu">std::</span>runtime_error<span class="op">(</span><span class="st">&quot;retry&quot;</span><span class="op">);</span></span>
@@ -77,9 +83,9 @@
 <span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    <span class="at">static</span> <span class="dt">int</span> n <span class="op">=</span> load<span class="op">();</span></span>
 <span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> n<span class="op">;</span></span>
 <span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
-<p>假设 load 只在这里调用。连续调用 value 五次，调用方每次捕获异常，结果依次为「异常、异常、42、42、42」。load 总共执行三次。</p>
+<p>前三次分别得到异常、异常和 42。后两次直接返回已经保存的 42。<code>load()</code> 只执行了三次。这里假设 <code>load()</code> 只从这一处调用，所以它里面的 <code>attempts</code> 不会被别的线程同时修改。</p>
 <h2 id="扩展--编译器如何做到只初始化一次">扩展 · 编译器如何做到只初始化一次？</h2>
-<p>常见实现为每个需要动态初始化的局部 static 配置守卫变量（guard variable）。已完成时走快速检查路径。尚未完成时，由运行时协调执行权。</p>
+<p>在一些平台上，编译器会在局部 <code>static</code> 旁边安排一个小标记，叫守卫变量（guard variable）。以后再进函数，看到“已完成”就可以直接用对象。还没完成时，运行时库要决定哪个线程去构造，哪些线程等一等。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
@@ -90,20 +96,20 @@
 <tbody>
 <tr class="odd">
 <td>未初始化 → 初始化中</td>
-<td>__cxa_guard_acquire 协调等待并决定是否执行构造</td>
+<td><code>__cxa_guard_acquire</code> 决定当前线程要不要执行初始化</td>
 </tr>
 <tr class="even">
 <td>初始化中 → 已完成</td>
-<td>__cxa_guard_release 发布构造结果，允许等待者继续</td>
+<td><code>__cxa_guard_release</code> 让其他线程可以看到并使用结果</td>
 </tr>
 <tr class="odd">
 <td>初始化中 → 未完成</td>
-<td>__cxa_guard_abort 允许之后重试</td>
+<td><code>__cxa_guard_abort</code> 让下一次调用可以重试</td>
 </tr>
 </tbody>
 </table></div>
-<p>编译器和运行时负责正确的内存同步，具体机制随平台而异。手写普通 bool 并不能替代它。</p>
-<p>同一线程在初始化期间递归进入同一声明是未定义行为。已构造的局部静态对象通常在程序正常终止时析构，退出前应停止使用它的后台线程。初始化安全也不保证后续的 ++counter 安全。</p>
+<p>表里是 Itanium C++ ABI 的做法。其他平台可以有不同的实现，关键是等待的线程也要能看见初始化的结果。自己加一个普通 <code>bool</code> 标志，做不到这一点。</p>
+<p>最后留意几个时刻。构造 <code>r</code> 时如果又调用 <code>instance()</code>，递归走到同一条初始化声明，行为未定义。初始化成功以后，多个线程同时执行 <code>++r.counter</code> 仍需另外同步。程序正常退出时会销毁已经构造好的局部静态对象，销毁前要先让后台线程用完它。</p>
 <h2 id="怎么选">怎么选？</h2>
 <div class="scroll"><table>
 <thead>
@@ -127,7 +133,8 @@
 </tr>
 </tbody>
 </table></div>
-<p>网关可以让一次性配置表通过局部 <code>static</code> 构造，每个会话对象的编解码表用 <code>call_once</code> 准备。连接本身可能需要从“在线”转为“重连中”，再回到“在线”。用显式状态和连接代次管理这段变化。让耗时的建连放在锁外时，应先登记本次尝试的负责人，写回时再检查代次和关闭标记，避免旧连接在服务关闭后重新上线。</p>
+<p>回到网关。长期不变的配置表适合做局部 <code>static</code>。如果每个会话都要有自己的编解码表，就给每个会话配一个 <code>once_flag</code>。</p>
+<p>连接本身要能重建。假设线程 A 开始重连，过了两秒还没连上，这时用户关闭了会话。A 再过一秒连上了，能直接把它挂回去吗？这就需要记录会话是否已关闭、当前是第几次建连。可以在锁内记下这次尝试的编号，放开锁去连接，回来重新拿锁。只有会话仍开放、编号也没变，才换上新连接。</p>
 <p>延伸阅读 · <a href="https://eel.is/c++draft/stmt.dcl">局部静态初始化</a> · <a href="https://eel.is/c++draft/thread.once">call_once</a> · <a href="https://itanium-cxx-abi.github.io/cxx-abi/abi.html#once-ctor">Itanium ABI</a></p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="04.html">← 04</a><a href="chapter3.html#catalog-3">专题目录</a><a href="06.html">06 →</a></nav></div>
 <nav class="page-turns" aria-label="继续阅读"><a href="04.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>跨作用域传锁与 NRVO</a><a href="06.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>读写锁与缓存更新</a></nav></main></div>

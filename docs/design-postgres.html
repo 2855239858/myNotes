@@ -6,8 +6,8 @@
 <meta name="description" content="PostgreSQL 是一种关系数据库。协作文档应用可以把工作区、文档和作者分别存进表，按条件关联和排序，生成团队最近编辑的文档列表。">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view design-reading" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -46,7 +46,8 @@
 <p>数据库把一组需要共同处理的操作放在事务中。<a href="design-mysql.html">MySQL 的抢票例子</a>用事务把两次修改绑在一起。这里即使只读不写，也可以用事务规定两次读取要共同面对哪一批记录。即便同事可以随时添加文档，小宁也能得到一份内部相符的页面。若删掉第二步的「可重复读」，会怎样？</p>
 <h2 id="一次请求里有两个现在">一次请求里有两个现在</h2>
 <p><strong>在同一个事务里数出十份文档，怎么列出了十一份？</strong> 保留刚才的先后顺序，只把事务改成 PostgreSQL 18 默认的已提交读。数总数时 D11 还没提交，列表查询开始时 D11 已提交。两条语句各自读到对的东西，拼在一起却出现标题写十、下面列十一的页面。</p>
-<p>数据库能在更新同一行时保留新旧版本，按读取者当时有权看见的提交挑选版本，这种机制叫<strong>多版本并发控制</strong>。决定能看见哪些版本的一组条件叫快照，不用给每个读者复制一整份数据库。<a href="https://www.postgresql.org/docs/18/transaction-iso.html">PostgreSQL 的事务隔离说明</a>规定，已提交读下普通查询每条语句取快照，可重复读通常从事务里第一条非事务控制语句开始沿用同一快照。</p>
+<p>假设一位同事把 D10 改了标题，旧的标题还留着。小宁查文档时，数据库根据她这次查询能看到哪些提交，决定给她哪个版本。保留多个版本让读写可以同时进行，叫作<strong>多版本并发控制</strong>（MVCC）。这些用来判断版本是否可见的信息就是快照，无需为小宁复制一份数据库。</p>
+<p><a href="https://www.postgresql.org/docs/18/transaction-iso.html">隔离级别</a>决定了什么时候换快照。在已提交读下，数文档和列标题各取一份。改用可重复读，同一事务通常从第一条非事务控制语句起就沿用同一份快照。小宁数出十份，列出来也只有十份。</p>
 <p>要精确总数，可以像上面那样做两次查询，也可以让一条查询同时返回总数和列表。后者省掉一次往返，但若让每行都带上整个结果集的行数，数据库往往要先看完所有匹配行，不能读满二十个标题就停。前者允许两条查询各走最合适的路径，代价是应用要确保两次查询使用同一连接的同一事务。</p>
 <p>先问产品一个朴素的问题。用户只想知道后面还有没有文档，还是一定要看精确总数？若只需要下一页按钮，试着多读一行。读到第二十一行就知道后面还有，页面仍显示二十行。删去昂贵的精确计数，连两次查询之间的矛盾也一起消失了。</p>
 <h2 id="翻到第二页又出现了熟悉的标题">翻到第二页，又出现了熟悉的标题</h2>
@@ -57,10 +58,29 @@
 <p>文档表可以另建一套按字段有序排列、便于查找的结构，叫索引。若索引先按工作区分组，组里按更新时间和文档编号倒序排列，查询就能直接找到 W7 那一段，从最新的一端往下读，拿够二十份可见的文档就停。这是用 B 树索引同时解决筛选和排序的一种思路。<a href="https://www.postgresql.org/docs/18/indexes-multicolumn.html">多列索引</a>与<a href="https://www.postgresql.org/docs/18/indexes-ordering.html">索引排序规则</a>解释了为什么字段的先后和排序方向会改变读取路径。</p>
 <p>如果用户还要求全文筛选，符合条件的文档很稀疏，按时间向后找二十个匹配项就可能仍要检查很多记录。若工作区只有几十份文档，直接扫完再排序也可能更省。拿一小一大两个工作区分别运行 <a href="https://www.postgresql.org/docs/18/using-explain.html">EXPLAIN 的实际计划分析</a>，记录估计与实际的差异、过滤掉多少行、排序在内存里还是落到磁盘。只看最终的二十行，会把前面的大量工作藏起来。</p>
 <h2 id="为什么调大一个参数会拖慢别的请求">为什么调大一个参数会拖慢别的请求</h2>
-<p>排序时，中间数据放不进可用内存就可能临时写到磁盘。<a href="https://www.postgresql.org/docs/18/runtime-config-resource.html">PostgreSQL 18 的内存设置</a>里，<code>work_mem</code> 是一个排序等操作开始使用临时文件前的基础额度，默认 4 MB。</p>
-<p>一次查询可能同时做几个排序，用于匹配记录的哈希表还会用到单独的预算乘数。缓存表和索引页的 <code>shared_buffers</code> 是另一份开销，内存在 1 GB 以上的专用数据库主机可以从约四分之一内存起调。</p>
-<p>假设夜间有 40 个同时运行的报表，每个计划里有两个同时活跃且用满预算的排序。每个排序给 4 MiB，合计约 320 MiB。若为了某一份报表把全局设置抬到 64 MiB，同一批排序就可能需要 5 GiB。这里做的是情景估算，还没加入并行工作进程、哈希表和其他会话，也不能反过来断言数据库启动时已分配这些内存。</p>
-<p>先通过 <a href="https://www.postgresql.org/docs/18/pgstatstatements.html">pg_stat_statements</a> 按语句汇总调用次数、耗时和临时块读写。若只有导出任务大量写临时文件，我会限制导出并发，单独为导出事务试调。另一个容易忽略的成本是<a href="https://www.postgresql.org/docs/18/routine-vacuuming.html">旧版本回收</a>。只要一位长时间读取的用户仍可能看到旧版本，系统就得为它保留空间。</p>
+<p>夜里有一份报表在排序时写了很多临时文件。把 <code>work_mem</code> 从 4 MB 调到 64 MB，它可能就能在内存里排完。给所有人都改成 64 MB，会多用多少内存？</p>
+<p>先数同一时刻有几个排序在跑。<a href="https://www.postgresql.org/docs/18/runtime-config-resource.html">PostgreSQL 18 的内存设置</a>把 <code>work_mem</code> 作为<strong>一次排序等操作</strong>开始写临时文件前的基础额度，默认 4 MB。一个查询里就可能有好几个这样的操作。</p>
+<p>假设 40 份报表一起跑，每份同时做两次排序，每个排序都能用满额度。按二进制单位算，一共是 80 份。</p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>每次排序的额度</th>
+<th>这 80 次排序加起来</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>4 MiB</td>
+<td>80 × 4 MiB = 320 MiB</td>
+</tr>
+<tr class="even">
+<td>64 MiB</td>
+<td>80 × 64 MiB = 5 GiB</td>
+</tr>
+</tbody>
+</table></div>
+<p>机器启动时不会预先分走这 5 GiB。真正危险的是报表凑在一起跑的那段时间。并行查询还要数工作进程，做哈希连接时，哈希表的额度要乘 <code>hash_mem_multiplier</code>。用来缓存数据页和索引页的 <code>shared_buffers</code> 也得另算。在内存至少 1 GB 的专用数据库主机上，可以先给它留约四分之一的内存，再根据实测调整。</p>
+<p>我会先用 <a href="https://www.postgresql.org/docs/18/pgstatstatements.html">pg_stat_statements</a> 找出哪些语句在频繁读写临时文件，看看调用次数和耗时。如果只有导出任务受影响，可以限制同时导出的份数，只在导出事务里试着调高额度。导出拖得太久还会影响<a href="https://www.postgresql.org/docs/18/routine-vacuuming.html">旧版本的回收</a>。只要这份报表仍有可能读到 D10 的旧标题，数据库就得给旧版本留位置。</p>
 <h2 id="放到副本或分片之后还有哪笔账">放到副本或分片之后，还有哪笔账</h2>
 <p>只读副本能接走部分查询，却会引入复制进度差。刚写入的文档可能尚未到达副本，长查询还可能和日志回放冲突。<a href="https://www.postgresql.org/docs/18/hot-standby.html">热备文档</a>解释了取消查询、延迟回放和反馈给主库暂缓清理之间的牵制。要求立即看见自己编辑结果的请求，需要留在主库，或先证明所选副本追上了相应提交位置。</p>
 <p><a href="https://www.notion.com/blog/sharding-postgres-at-notion">Notion 的分片复盘</a>介绍了按工作区编号划分相关数据，并让应用路由到相应数据库。这样一次工作区读取容易留在同一处。跨工作区的全局最近文档则可能要向多处分发查询、合并结果，还要规定某一片超时时页面显示什么。不能用数据库总量除以分片数来代表最大工作区的真实压力。</p>

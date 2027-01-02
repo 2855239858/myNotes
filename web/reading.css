@@ -61,6 +61,8 @@ table { width:100%; border-collapse:collapse; font-size:15px; line-height:1.72; 
 th,td { text-align:left; vertical-align:top; padding:11px 13px; min-width:6em; }
 th { background:var(--tint); color:var(--heading); }
 td { border-top:1px solid var(--line); }
+/* Tables scroll horizontally. Keep identifiers like unique_lock intact. */
+.scroll :is(td,th) code { overflow-wrap:normal; }
 p code,li code:not(pre code),td code,th code,h2 code,h3 code { font-size:.9em; background:var(--tint); color:var(--heading); padding:.14em .27em; border-radius:4px; }
 .code-bar { background:var(--code-bar); display:flex; align-items:center; justify-content:space-between; color:#c4dcdc; font:13px var(--mono); padding:8px 14px; border-radius:10px 10px 0 0; margin-top:20px; }
 .code-bar button { background:none; border:0; color:#bdebdc; font:13px var(--font); padding:4px 6px; }
@@ -128,6 +130,9 @@ pre span[id] { scroll-margin-top:8px; }
   .pair strong,#stats,.states>div,.lab56 .path span,.lab56 .outcomes span { padding:10px 4px; font-size:14px; }
   .lab56 .path { gap:5px; }
   .lab56 .path span { font-size:13px; }
+}
+@media(max-width:359px) {
+  .reading :is(th,td) { padding-inline:8px; min-width:6.5em; }
 }
 @media print{.reading{display:block} .chapter-rail,.outline,.by-number,.page-turns,.code-bar button {display:none} pre{white-space:pre-wrap} .scroll{overflow:visible}}
 
@@ -200,7 +205,7 @@ pre span[id] { scroll-margin-top:8px; }
 .sd-article .prose h2 {line-height:1.5}
 .sd-table-tip {color:var(--muted);font-size:.85em;line-height:1.55;margin-top:1.15em}
 .sd-table-tip+.scroll {margin-top:.5em}
-.sd-article .scroll:focus-visible {outline:2px solid var(--link);outline-offset:3px}
+.scroll:focus-visible {outline:2px solid var(--link);outline-offset:3px}
 .sd-article #practice {padding-top:1em;line-height:1.55}
 .sd-prediction>p {margin:.55em 0;font-size:.96em}
 .sd-condition {display:flex;align-items:center;gap:8px 16px;color:var(--heading);font-size:15px;margin:.8em 0 1em}

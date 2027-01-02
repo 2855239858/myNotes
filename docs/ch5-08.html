@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>栅栏、普通变量与互斥量 · myNotes</title>
+<title>内存栅栏要放在哪里？ · myNotes</title>
 <meta name="description" content="§5.3.5–5.3.7 · Fences / Ordering non-atomic operations">
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
-<link rel="stylesheet" href="assets/site-af1c5046a7984a4c.css">
-<script defer src="assets/site-6014e2d2db895b51.js" data-search="assets/search-e7ca555cbaa344b6.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -23,15 +23,16 @@
 <div class="wrap reading">
 <details class="chapter-rail" open>
 <summary>第五章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
-<nav aria-label="章节主线"><a href="chapter5.html">章节导读</a><a href="ch5-01.html"><span class="ordinal">01</span>从一个对象里找出发生冲突的位置</a><a href="ch5-04.html"><span class="ordinal">04</span>原子指针、复合值与对象寿命</a><a href="ch5-05.html"><span class="ordinal">05</span>看到 ready，能读价格了吗？</a><a href="ch5-09.html"><span class="ordinal">09</span>从一次发布到可复用的行情槽</a><span class="rail-label">正在查阅</span><a href="ch5-08.html" aria-current="page">栅栏、普通变量与互斥量</a></nav>
+<nav aria-label="章节主线"><a href="chapter5.html">章节导读</a><a href="ch5-01.html"><span class="ordinal">01</span>两个线程各改一个字段，会互相干扰吗？</a><a href="ch5-04.html"><span class="ordinal">04</span>原子指针、复合值与对象寿命</a><a href="ch5-05.html"><span class="ordinal">05</span>看到 ready，能读价格了吗？</a><a href="ch5-09.html"><span class="ordinal">09</span>同一块内存，什么时候能写下一条行情？</a><span class="rail-label">正在查阅</span><a href="ch5-08.html" aria-current="page">内存栅栏要放在哪里？</a></nav>
 <nav aria-label="本章资料" class="rail-end"><a href="chapter5.html#catalog-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 9 篇专题</a>
 <a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
 <a href="labs.html#labs-5"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
-<a href="chapter5-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#三种可配对的写法">三种可配对的写法</a><a href="#不手写原子也能建立顺序">不手写原子也能建立顺序</a></nav></details>
-<main id="main" class="reader" data-chapter="5" data-read="栅栏、普通变量与互斥量">
-<header class="reader-head"><div class="kicker">第五章 / 拓展 · 专题 08 · <a href="chapter5.html#group-07">释放序列、栅栏与复用</a></div><h1>栅栏、普通变量与互斥量</h1>
+<a href="chapter5-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#三种可配对的写法">三种可配对的写法</a><a href="#如果这些变量都不用原子类型呢">如果这些变量都不用原子类型呢？</a></nav></details>
+<main id="main" class="reader" data-chapter="5" data-read="内存栅栏要放在哪里？">
+<header class="reader-head"><div class="kicker">第五章 / 拓展 · 专题 08 · <a href="chapter5.html#group-07">释放序列、栅栏与复用</a></div><h1>内存栅栏要放在哪里？</h1>
 <p class="subtitle">§5.3.5–5.3.7 · Fences / Ordering non-atomic operations</p></header>
-<div class="prose"><p>审查一次性发布订单视图的代码时，看到发布标志的写和读都用 relaxed，旁边却各放了一个 fence。这样的写法能保护普通数据吗？先找出两个线程通过哪个原子对象传递信息，以及读取究竟来自哪次写。以下仍用单个价格代表整份数据。</p>
+<div class="prose"><p>同事交来一段代码。价格 <code>price</code> 是普通整数，连标志 <code>version</code> 的读写都只用 <code>relaxed</code>。他却说这样可以安全地把 42 交给另一个线程，因为两边各放了一道内存栅栏（fence，也叫内存屏障）。</p>
+<p>我们还是只写一次价格。先找出两道栅栏 F 和 G，再看它们夹着的 X 和 Y 到底做了什么。</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> price <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>atomic<span class="op">&lt;</span><span class="dt">int</span><span class="op">&gt;</span> version<span class="op">{</span><span class="dv">0</span><span class="op">};</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a></span>
@@ -45,9 +46,10 @@
 <span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>atomic_thread_fence<span class="op">(</span><span class="bu">std::</span>memory_order_acquire<span class="op">);</span> <span class="co">// G</span></span>
 <span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    use<span class="op">(</span>price<span class="op">);</span></span>
 <span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
-<p>这里只有 X 写 1。F 在 X 之前，Y 读自 X，G 在 Y 之后。因此 F 与 G 同步，普通写在 F 之前，普通读在 G 之后，整条链成立。把 F 挪到 X 后或把 G 挪到 Y 前，这个证明就断了。两边各放一次 fence 却缺少传值的原子操作，也不能用这条规则同步。</p>
+<p>假设 B 进了 <code>if</code>。只有 X 写过 1，所以 Y 读到的一定是 X 写进去的那个 1。再看位置，A 在写版本号<strong>以前</strong>执行了释放栅栏 F，B 在读到版本号<strong>以后</strong>执行了获取栅栏 G。满足这几个条件，F 和 G 之间就建立了同步。</p>
+<p>价格在 F 前已经写好，B 又在 G 后才用它，所以读得到 42。把 F 挪到 X 后面，或把 G 挪到 Y 前面，刚才的推理就不成立了。要是连中间传递版本号的原子操作也去掉，只剩两道栅栏，它们无从知道该和对方的哪一次操作同步。</p>
 <h2 id="三种可配对的写法">三种可配对的写法</h2>
-<p>以下均假设只有一个发布者，Y 直接读取 X 写入的那一版，箭头是各线程内的顺序。</p>
+<p>也可以把一边的栅栏和原子操作合成一步。下表仍假设 Y 直接读到了 X 写的版本号，每列从左往右读。</p>
 <div class="scroll"><table>
 <thead>
 <tr class="header">
@@ -74,8 +76,8 @@
 </tr>
 </tbody>
 </table></div>
-<p>若只传一个版本号，直接在 X、Y 上用 release 和 acquire 通常更好审查。<code>atomic_signal_fence</code> 面向同线程和信号处理程序之间的排序，不能代替跨线程同步。<code>volatile</code> 也不提供原子性或线程间同步。</p>
-<h2 id="不手写原子也能建立顺序">不手写原子也能建立顺序</h2>
+<p>只需要传一个版本号时，通常直接在 X 上用 <code>release</code>，在 Y 上用 <code>acquire</code> 更好读。再留意两个容易误用的名字。<code>atomic_signal_fence</code> 管的是同一线程和它的信号处理程序之间的顺序。<code>volatile</code> 既不保证原子性，也不能用来同步两个线程。</p>
+<h2 id="如果这些变量都不用原子类型呢"><span id="不手写原子也能建立顺序">如果这些变量都不用原子类型呢？</span></h2>
 <div class="sourceCode" id="cb2"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>mutex m<span class="op">;</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> price <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="dt">bool</span> ready <span class="op">=</span> <span class="kw">false</span><span class="op">;</span></span>
@@ -90,12 +92,14 @@
 <span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(!</span>ready<span class="op">)</span> <span class="cf">return</span> <span class="bu">std::</span>nullopt<span class="op">;</span></span>
 <span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> price<span class="op">;</span></span>
 <span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
-<p>发布者 unlock 与随后取得同一把锁的 lock 同步。读者先拿到锁时允许返回空，后拿到锁时看到受保护的一致状态。把 <code>ready</code> 的检查搬到锁外就会重新引入竞争。若需要等待，使用<a href="ch4-01.html">带谓词的条件变量</a>。</p>
-<p>上面的锁还解决了另一个问题。若以后允许连续更新，每次都在同一把锁内改完整份视图，读者也在锁内完成复制，就能防止写者在复制途中覆盖数据。开头的双栅栏只证明了一次交接。</p>
-<p>主线程在启动工作线程前准备输入、在成功 join 后汇总输出，也有现成的同步保证。线程构造完成与新线程开始调用可调用对象同步，线程完成与对应的成功 join 返回同步。join 不能修复两个工作线程运行中已经发生的冲突。</p>
-<p><strong>审查问题</strong>　若作者说“这里需要刷缓存”，让他标出 X、Y、F、G 或 mutex 的交接位置。标准层面的保证可以脱离特定 CPU 描述。</p>
+<p><code>publish</code> 和 <code>poll</code> 都先拿同一把锁。<code>poll</code> 先来就会发现 <code>ready</code> 为假，返回空值。若 <code>publish</code> 先写好价格并解锁，<code>poll</code> 随后拿到锁，解锁和加锁之间就有同步，它能读到 42。</p>
+<p>别把对 <code>ready</code> 的检查移到加锁之前。这里的 <code>ready</code> 也是普通变量，移出去就可能和写入产生数据竞争。如果想等到有价格才返回，可以用<a href="ch4-01.html">带谓词的条件变量</a>。</p>
+<p>还有一个实际区别。如果明天需求改成连续更新，锁里的代码每次都可以把整份数据写完，读的一方也能在锁里复制完再走。开头那两道栅栏只够说明一次发布。想重复使用同一块内存，还得让两边<a href="ch5-09.html">约好什么时候可以再写</a>。</p>
+<p>有些代码里甚至看不见锁。主线程在创建工作线程前准备好输入，工作线程开始执行函数时就能看到它。等工作线程退出、主线程成功 <code>join</code> 后，主线程又可以读取它写的结果。这里靠的是线程启动和结束时的同步。两个工作线程如果在运行期间抢着改同一个普通变量，事后再 <code>join</code> 也于事无补。</p>
+<p>下次听到“这里要刷一下缓存”，可以接着问两个更具体的问题。谁把哪个值写给了谁？读写普通数据的两个动作，究竟靠哪一步排出了先后？</p>
+<p>参考 · <a href="https://timsong-cpp.github.io/cppwp/n4659/atomics.fences">C++17 对三种栅栏配合方式的规定</a></p>
 <nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="ch5-07.html">← 07</a><a href="chapter5.html#catalog-5">专题目录</a><a href="ch5-09.html">09 →</a></nav></div>
-<nav class="page-turns" aria-label="继续阅读"><a href="ch5-07.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>一次发布，多个线程如何接力领取？</a><a href="ch5-09.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>从一次发布到可复用的行情槽</a></nav></main></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="ch5-07.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>一次发布，多个线程如何接力领取？</a><a href="ch5-09.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>同一块内存，什么时候能写下一条行情？</a></nav></main></div>
 <footer class="site-foot"><div class="wrap">
 <a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
 <a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
