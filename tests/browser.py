@@ -139,7 +139,10 @@ def navigate(p, base):
                            ('CAS','ch5-03.html'), ('Cassandra','design-cassandra.html'),
                            ('内存屏障','ch5-08.html'), ('竞争条件','01.html'),
                            ('std::memory_order_seq_cst','ch5-06.html'), ('memory_order_consume','ch5-06.html'),
-                           ('atomic<T*>','ch5-04.html'), ('章节自测','review.html'), ('漏通知的窗口','ch6-05.html#wake')]:
+                           ('atomic<T*>','ch5-04.html'), ('章节自测','review.html'),
+                           ('hierarchical_mutex','23.html#hierarchy'), ('局部互斥量','24.html#local-mutex'),
+                           ('局部 mutex','24.html#local-mutex'), ('互斥量寿命','24.html#local-mutex'), ('mutex','09.html'),
+                           ('std::binary_semaphore','24.html#one-slot'), ('漏通知的窗口','ch6-05.html#wake')]:
         p.fill('#search-box',term)
         assert p.locator('#results a').first.get_attribute('href')==expected, term
     p.keyboard.press('Enter')

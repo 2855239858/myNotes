@@ -83,7 +83,7 @@ def labs():
 <a class="highlight-link" href="cpp-concurrency.html#case">{icon('play')} 跨章推演 · 订单 O-1042 为什么先超时，后撤销？{icon('arrow')}</a>
 {''.join(sections)}
 <div id="source" class="source-list"><h2>C++ 示例源码</h2>
-<p>把下面的文件名换成你下载的程序。编译 <code>ch4-phases.cpp</code> 时改用 <code>-std=c++20</code>，其余用 C++17。请保留断言，程序会用它检查结果。</p>
+<p>把下面的文件名换成你下载的程序。编译 <code>ch3-slot.cpp</code> 和 <code>ch4-phases.cpp</code> 时改用 <code>-std=c++20</code>，其余用 C++17。请保留断言，程序会用它检查结果。</p>
 <pre><code>g++ -std=c++17 -O2 -pthread order-demo.cpp -o demo
 ./demo</code></pre>
 {''.join(code)}</div></main>"""

@@ -73,6 +73,10 @@ def build():
         ['labs.html', '实验室与 C++ 示例源码', '动手推演', '下载 运行 示例代码'],
         ['review.html', '章节自测', '复习进度', '自查 面试 试题'],
         ['review.html#incident', '订单 O-1042 · 145 股报警日志', '跨章复盘', '回报 诊断 延迟 E18'],
+        ['23.html#hierarchy', 'hierarchical_mutex 怎样拦住反序加锁？', '第三章 · 读者笔记', '层级锁 锁层级 C++17 实现 try_lock thread_local'],
+        ['24.html#local-mutex', '能把局部互斥量交给另一个线程吗？', '第三章 · 读者笔记',
+         '互斥量寿命 生命周期 std::defer_lock join detach', '局部 mutex 要活多久？先解锁再 join 的原因'],
+        ['24.html#one-slot', '用条件变量或 std::binary_semaphore 交接数据', '第三章 · 读者笔记', '单格缓冲区 二元信号量 condition_variable 生产者 消费者'],
     ]
     architecture.publish(pages,search)
     for slug,g in GUIDES.items():

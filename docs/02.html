@@ -7,7 +7,7 @@
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
 <link rel="stylesheet" href="assets/site-79153a11619728d6.css">
-<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fb10e960cc19bd2f.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -24,7 +24,7 @@
 <details class="chapter-rail" open>
 <summary>第三章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
 <nav aria-label="章节主线"><a href="chapter3.html">章节导读</a><a href="01.html"><span class="ordinal">01</span>一把锁保护什么？</a><a href="02.html" aria-current="page"><span class="ordinal">02</span>选用锁管理器</a><a href="03.html"><span class="ordinal">03</span>死锁与多锁算法</a><a href="20.html"><span class="ordinal">20</span>线性一致性与接口设计</a></nav>
-<nav aria-label="本章资料" class="rail-end"><a href="chapter3.html#catalog-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 22 篇专题</a>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter3.html#catalog-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 24 篇专题</a>
 <a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
 <a href="labs.html#labs-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
 <a href="chapter3-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#加锁时机由构造方式决定">加锁时机由构造方式决定</a><a href="#关联和持有是两个状态">关联和持有是两个状态</a><a href="#限时等待">限时等待</a><a href="#临界区应该有多大">临界区应该有多大？</a><a href="#为什么条件变量要用-unique_lock">为什么条件变量要用 unique_lock？</a></nav></details>
@@ -101,6 +101,7 @@
 </tbody>
 </table></div>
 <p>因此，上面第三行写 <code>if (c)</code>，问的是这次尝试有没有拿到锁，等价于 <code>c.owns_lock()</code>。</p>
+<p>如果把持锁的管理器移给另一个线程，<code>owns_lock()</code> 还能告诉你哪个线程有权解锁吗？<a href="24.html">读者笔记用一个例子区分这两件事</a>。</p>
 <p>假设 <code>a</code> 和 <code>b</code> 分别拿着不同的锁。执行完 <code>a = std::move(b)</code>，<code>a</code> 原来拿着的锁已经释放，<code>a</code> 接手了 <code>b</code> 的锁，<code>b</code> 则变成空的管理器。若改用 <code>a.swap(b)</code>，两个管理器只交换各自负责的锁，两把锁都没被放开。</p>
 <h2 id="限时等待">限时等待</h2>
 <p>下面给一次加锁留 100 ms，用能限时等待的 <code>std::timed_mutex</code>。所有访问这份数据的请求都要传入<strong>同一把</strong>锁。如果在 <code>process</code> 里临时建一把，每次调用都能锁住自己的那把，彼此根本拦不住。</p>

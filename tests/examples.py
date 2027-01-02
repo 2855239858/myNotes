@@ -11,7 +11,7 @@ def main():
     assert files
     with TemporaryDirectory() as directory:
         for file in files:
-            version = 'c++20' if file.name == 'ch4-phases.cpp' else 'c++17'
+            version = 'c++20' if file.name in {'ch3-slot.cpp', 'ch4-phases.cpp'} else 'c++17'
             output = Path(directory) / file.stem
             print(file, version, flush=True)
             subprocess.run([compiler, '-std='+version, '-pthread', '-Wall', '-Wextra', '-Wpedantic',

@@ -22,7 +22,7 @@
 按 `/` 或 `Ctrl/⌘ K` 搜索标题和正文。阅读主题、上次阅读的文章与自测进度保存在当前浏览器。可直接分享文章或小节地址。
 
 <details>
-<summary>第三章 · 22 篇专题目录</summary>
+<summary>第三章 · 24 篇专题目录</summary>
 
 示例默认使用 C++17，部分片段省略头文件和业务定义。
 
@@ -62,6 +62,11 @@
 20. [线性一致性与接口设计](notes/20.md) — 并发正确性 · Linearizability
 21. [用 TSan 和 perf 排查问题](notes/21.md) — 诊断工具 · 从可复现的数据竞争到缓存热点
 22. [并发面试自测](notes/22.md) — 复习 · 先回答，再展开核对
+
+### 读者笔记
+
+23. [std::scoped_lock 换个顺序会死锁吗？](notes/23.md) — 双向转账中的死锁、活锁与饥饿 · [hierarchical_mutex 实现](notes/23.md#hierarchy)
+24. [可以跨线程解锁吗？](notes/24.md) — std::unique_lock、defer_lock 与互斥量的寿命 · [单格缓冲区](notes/24.md#one-slot)
 
 </details>
 

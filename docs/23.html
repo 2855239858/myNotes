@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>std::scoped_lock 换个顺序会死锁吗？ · myNotes</title>
+<meta name="description" content="读者笔记 · 双向转账中的死锁、活锁与饥饿">
+<link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
+<script src="assets/theme-7ee959bc2c6d8b89.js"></script>
+<link rel="stylesheet" href="assets/site-79153a11619728d6.css">
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fb10e960cc19bd2f.js"></script>
+</head><body class="article-view" id="top">
+<a class="skip" href="#main">跳到正文</a>
+<header class="mast"><div class="wrap top">
+  <a class="brand" href="index.html"><svg class="mark" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+<rect x="2" y="3" width="30" height="29" rx="7" fill="currentColor"/>
+<path d="M7 10Q12 9 16 12V25Q12 22 7 23ZM27 10Q22 9 18 12V25Q22 22 27 23Z" fill="var(--paper)"/>
+<path d="M23 6V16L25 14L27 16V6Z" fill="#f5a961"/></svg>myNotes</a>
+  <nav aria-label="主导航"><a href="index.html" aria-current="page">笔记库</a><a href="labs.html">实验室</a><a href="review.html">章节自测</a></nav>
+  <div class="actions"><button class="search-open" aria-label="搜索笔记" aria-keyshortcuts="/" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><span>搜索笔记</span><kbd>/</kbd></button>
+  <div class="theme-picker" role="group" aria-label="阅读主题"></div></div>
+</div></header>
+<div class="wrap crumbs-row"><nav class="crumbs" aria-label="位置"><a href="index.html">笔记库</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp.html">C++</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="cpp-concurrency.html">并发编程</a><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6L15 12L9 18"/></svg><a href="chapter3.html">第三章</a></nav></div>
+<div class="wrap reading">
+<details class="chapter-rail" open>
+<summary>第三章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
+<nav aria-label="章节主线"><a href="chapter3.html">章节导读</a><a href="01.html"><span class="ordinal">01</span>一把锁保护什么？</a><a href="02.html"><span class="ordinal">02</span>选用锁管理器</a><a href="03.html"><span class="ordinal">03</span>死锁与多锁算法</a><a href="20.html"><span class="ordinal">20</span>线性一致性与接口设计</a><span class="rail-label">正在查阅</span><a href="23.html" aria-current="page">std::scoped_lock 换个顺序会死锁吗？</a></nav>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter3.html#catalog-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 24 篇专题</a>
+<a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
+<a href="labs.html#labs-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
+<a href="chapter3-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#各拿到一把锁以后谁先松手">各拿到一把锁以后，谁先松手？</a><a href="#要是两边恰好同时松手呢">要是两边恰好同时松手呢？</a><a href="#重试时先拿哪一把谁说了算">重试时先拿哪一把，谁说了算？</a><a href="#为什么不干脆按地址排好序">为什么不干脆按地址排好序？</a><a href="#hierarchical_mutex-怎样拦住反序加锁">hierarchical_mutex 怎样拦住反序加锁？</a><a href="#哪些情况还得自己检查">哪些情况还得自己检查？</a><a href="#每秒都能转完十笔怎么还有人一直在等">每秒都能转完十笔，怎么还有人一直在等？</a></nav></details>
+<main id="main" class="reader" data-chapter="3" data-read="std::scoped_lock 换个顺序会死锁吗？">
+<header class="reader-head"><div class="kicker">第三章 / 拓展 · 专题 23 · <a href="chapter3.html#group-23">读者笔记</a></div><h1>std::scoped_lock 换个顺序会死锁吗？</h1>
+<p class="subtitle">读者笔记 · 双向转账中的死锁、活锁与饥饿</p></header>
+<div class="prose"><p><strong>两个线程把同一对锁按相反顺序传入，不会因此死锁。</strong> 这里假设 <code>a</code> 和 <code>b</code> 是两把不同的 <code>std::mutex</code>，两个线程进来时都没持锁，转账只需要这两把锁。</p>
+<p>比如，甲和乙恰好在给对方转钱。转账函数总把转出账户的锁写在前面。同一个函数调用了两次，参数顺序刚好相反。</p>
+<ul>
+<li>线程 1 从甲转到乙，执行 <code>std::scoped_lock guard(a, b);</code></li>
+<li>线程 2 从乙转到甲，执行 <code>std::scoped_lock guard(b, a);</code></li>
+</ul>
+<p>这里的 <a href="https://eel.is/c++draft/thread.lock.scoped"><code>std::scoped_lock</code></a> 会调用 <a href="https://eel.is/c++draft/thread.lock.algorithm"><code>std::lock</code></a> 来取得两把锁，标准要求这个过程避免死锁。要是换成两个 <code>lock_guard</code>，先锁转出账户，再锁转入账户，就可能卡住。区别在哪一步？</p>
+<h2 id="各拿到一把锁以后谁先松手">各拿到一把锁以后，谁先松手？</h2>
+<p>假设线程 1 刚拿到 <code>a</code>，线程 2 也刚拿到 <code>b</code>。逐把加锁时，线程 1 会握着 <code>a</code> 等 <code>b</code>，线程 2 会握着 <code>b</code> 等 <code>a</code>。两个线程都停在第二把锁的 <code>lock()</code> 上，谁也走不到函数结尾，第一把锁就一直放不开。</p>
+<p>把两把锁一起交给标准库，它就能换一种做法。先用 <code>lock()</code> 拿一把，必要时在这里等。拿到以后，用不会阻塞的 <code>try_lock()</code> 试另一把。下面跟着两个线程走一遍这种<strong>尝试与回退</strong>（try-and-back-off）的过程。</p>
+<ol type="1">
+<li>线程 1 手里有 <code>a</code>，调用 <code>b.try_lock()</code>。这时 <code>b</code> 在线程 2 手里，调用立刻返回 <code>false</code>。</li>
+<li>线程 1 放开 <code>a</code>。它还没执行到扣款那一行。</li>
+<li>线程 2 还拿着 <code>b</code>。现在调用 <code>a.try_lock()</code> 成功了。它扣款、入账，离开作用域时释放两把锁。</li>
+<li>线程 1 再试，这次也拿齐了两把锁，完成另一笔转账。</li>
+</ol>
+<p><strong>两把锁可以先后拿到。标准保证的是，<code>guard</code> 构造成功时，两把锁都在手里。</strong> 所以第二步里回退的只是加锁操作，不需要撤销转账。</p>
+<details>
+<summary>跑一次转账程序，看看两把锁保护了哪几行</summary>
+
+<p>下面是 <a href="chapter3-examples.cpp" download>C++17 完整示例</a>里 <code>Account</code> 的成员函数。每个账户有自己的互斥量 <code>m</code>，余额 <code>cents</code> 以分为单位，<code>Money</code> 是无符号整数类型。</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="dt">bool</span> transfer_to<span class="op">(</span>Account<span class="op">&amp;</span> dest<span class="op">,</span> Money n<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span><span class="kw">this</span> <span class="op">==</span> <span class="op">&amp;</span>dest<span class="op">)</span> <span class="cf">return</span> <span class="kw">false</span><span class="op">;</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>scoped_lock guard<span class="op">(</span>m<span class="op">,</span> dest<span class="op">.</span>m<span class="op">);</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>cents <span class="op">&lt;</span> n <span class="op">||</span> dest<span class="op">.</span>cents <span class="op">&gt;</span> <span class="bu">std::</span>numeric_limits<span class="op">&lt;</span>Money<span class="op">&gt;::</span>max<span class="op">()</span> <span class="op">-</span> n<span class="op">)</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="kw">false</span><span class="op">;</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    cents <span class="op">-=</span> n<span class="op">;</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    dest<span class="op">.</span>cents <span class="op">+=</span> n<span class="op">;</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="kw">true</span><span class="op">;</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>检查余额、防止入账溢出和两次改账，都在 <code>guard</code> 的作用域里。即便余额不足提前返回，<code>guard</code> 也会析构并解锁。</p>
+<p>留意 <code>guard</code> 这个名字。要是省掉它，单独写一句 <code>std::scoped_lock{m, dest.m};</code>，临时对象到了分号就析构了。下一行查余额时，锁已经放开。</p>
+<p>把完整示例保存为 <code>chapter3-examples.cpp</code>。在装有 GCC 的 Linux 上，进入文件所在目录，运行下面两条命令。</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">g++</span> <span class="at">-std</span><span class="op">=</span>c++17 <span class="at">-pthread</span> chapter3-examples.cpp <span class="at">-o</span> accounts</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="ex">./accounts</span></span></code></pre></div>
+<p>找到 <code>test_accounts()</code>。两个账户各有 10,000 分，两个线程往相反方向各转 10,000 次，每次 1 分。主线程也会同时锁住两个账户，反复检查总额等于 20,000 分。两边都转完后，输出里应当有 <code>accounts: 10000 + 10000 cents</code>。</p>
+<p>为什么查账也要一起拿两把锁？假设先读到甲有 10,000 分，放开锁，甲这时给乙转了 1 分。再去读乙，就读到 10,001 分。两个数字都没读错，合起来却多了 1 分。</p>
+<p>这些断言能检查本次运行读到的余额。两个线程有没有恰好各拿一把、退让过几次，从最后的余额看不出来。</p>
+</details>
+
+<h2 id="要是两边恰好同时松手呢">要是两边恰好同时松手呢？</h2>
+<p>这一次，线程 1 试 <code>b</code> 失败，还没来得及放开 <code>a</code>，线程 2 就试了 <code>a</code>，也失败了。于是双方都放手，再试一次。</p>
+<p>假设他们下一轮都改从刚才没拿到的那把锁开始。线程 1 拿到 <code>b</code>，线程 2 拿到 <code>a</code>。是不是又回到开头了？两把锁换了主人，两笔钱却都还没转出去。</p>
+<p>如果每一轮都这样，两个线程不停地拿锁、放锁，却始终没有一笔转账完成，这就叫<strong>活锁</strong>（livelock）。死锁时，两个人都在等对方放手。这里，两个人一直在放手。</p>
+<p>一次碰撞只能说明这一轮没成功。只要下一次有一方早一点放手，另一方就有机会拿齐两把锁。至于要等几轮，C++ 没有给出上限，也没有保证先来先得。</p>
+<p>有些实现失败后会调用 <a href="https://eel.is/c++draft/thread.thread.this#2"><code>yield()</code></a>，给调度器一次重新安排线程的机会。调度器仍可能选中原来的线程。调用 <code>lock()</code> 时，线程也可能先<a href="13.html">自旋一会儿</a>，再<a href="12.html">睡眠等待</a>。不能据此断定下一次一定轮到谁。</p>
+<h2 id="重试时先拿哪一把谁说了算">重试时先拿哪一把，谁说了算？</h2>
+<p><strong>具体算法由标准库选择。</strong> 标准允许 <code>std::lock</code> 组合使用 <code>lock()</code>、<code>try_lock()</code> 和 <code>unlock()</code>，并没有规定必须回退、轮换起点或按地址排序。</p>
+<p>C++11 就可以直接用 <code>std::lock(a, b)</code>。获取过程中抛出异常，它会先释放本次已经取得的锁。成功返回后，两把锁仍由你持有，要<a href="03.html">安排好谁来解锁</a>。C++17 的 <code>std::scoped_lock</code> 还帮你管了解锁。只传一把锁时，它直接调用那把锁的 <code>lock()</code>。</p>
+<p>看一个能区分实现的小问题。调用 <code>std::lock(a, b)</code>，第一次拿到 <code>a</code>，试 <code>b</code> 失败，放开 <code>a</code>。<strong>下一轮先等哪一把？</strong></p>
+<div class="scroll"><table>
+<thead>
+<tr class="header">
+<th>标准库源码</th>
+<th>下一轮先等</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="https://github.com/gcc-mirror/gcc/blob/releases/gcc-11.4.0/libstdc%2B%2B-v3/include/std/mutex#L591-L606">libstdc++ · GCC 11.4</a></td>
+<td>仍然是 <code>a</code></td>
+</tr>
+<tr class="even">
+<td><a href="https://github.com/gcc-mirror/gcc/blob/releases/gcc-14.2.0/libstdc%2B%2B-v3/include/std/mutex#L698-L725">libstdc++ · GCC 14.2</a></td>
+<td>换成 <code>b</code></td>
+</tr>
+<tr class="odd">
+<td><a href="https://github.com/llvm/llvm-project/blob/llvmorg-19.1.7/libcxx/include/mutex#L356-L376">libc++ · LLVM 19.1.7</a></td>
+<td>换成 <code>b</code></td>
+</tr>
+<tr class="even">
+<td><a href="https://github.com/microsoft/STL/blob/vs-2022-17.12/stl/inc/mutex#L421-L445">MSVC STL · VS 2022 17.12</a></td>
+<td>换成 <code>b</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>表里只看 C++17 下的两把 <code>std::mutex</code>。同一家标准库，换个版本都可能换策略。想知道手边的程序怎么做，要看它编译时实际用的标准库和版本。只知道用了 Clang 还不够，它<a href="https://clang.llvm.org/docs/Toolchain.html#c-standard-library">可以搭配 libc++，也可以搭配 libstdc++</a>。</p>
+<h2 id="为什么不干脆按地址排好序">为什么不干脆按地址排好序？</h2>
+<p>先看一种可行的排序办法。假设甲的账号是 17，乙的账号是 42。约定无论谁给谁转钱，都<strong>先锁 17，再锁 42</strong>。第一个人锁住 17 后，第二个人就得等在 17 这里，根本没机会抢先锁住 42。</p>
+<p>这个办法要求账号唯一、不变，所有需要多把锁的路径都按同一个顺序逐把加锁。仅仅把 <code>std::lock</code> 的实参排好序，仍然不能指定它内部的加锁次序。</p>
+<p>换成地址也可以，先想清楚<strong>比的是谁的地址</strong>。传给 <code>std::lock</code> 的可能是两把锁，也可能是两个代管锁的 <code>unique_lock</code> 对象。每个线程各建一对管理器，地址靠前的那个在线程 1 里可能管 <code>a</code>，在线程 2 里却管 <code>b</code>。按管理器地址排序，两边仍可能先拿不同的锁。</p>
+<details>
+<summary>如果手里就是两把互斥量，能直接比较指针吗？</summary>
+
+<p>要比较同一批底层互斥量的地址。对两个无关对象，内建的 <a href="https://eel.is/c++draft/expr.rel"><code>&lt;</code></a> 不保证给出一致的先后顺序。可以用 <a href="https://timsong-cpp.github.io/cppwp/n4659/comparisons#2"><code>std::less&lt;std::mutex*&gt;</code></a>，它对这类指针提供严格全序。</p>
+<p>用 <code>unique_lock</code> 管锁时，可以调用 <a href="https://eel.is/c++draft/thread.lock.unique.obs"><code>mutex()</code></a> 取出关联的互斥量指针。但 <a href="https://eel.is/c++draft/thread.req.lockable.req">Lockable 要求</a> 只规定了加锁、尝试加锁和解锁的行为，其他满足要求的类型未必提供 <code>mutex()</code>。通用算法不能指望每个参数都交得出底层锁的地址。</p>
+</details>
+
+<h2 id="hierarchical_mutex-怎样拦住反序加锁"><span id="hierarchy">hierarchical_mutex 怎样拦住反序加锁？</span></h2>
+<p>如果转账函数直接拿两把锁，顺序一眼就能看清。麻烦在于它还会调用别的函数。假设处理成交时先锁账户，再锁订单。另一个函数已经锁了订单，又调用了一个要锁账户的函数。要等两个线程刚好撞上，才能发现这个问题吗？</p>
+<p>可以让程序在<strong>申请下一把锁之前</strong>就检查顺序。借用<a href="https://livebook.manning.com/learn/concepts/consistent-lock-ordering--technique/c-plus-plus-concurrency-in-action-second-edition">第三章 §3.2.5 的锁层级</a>，我们给账户锁分配 10000，订单锁 5000，日志锁 100。规定线程每多拿一把锁，数字必须比手里所有锁的层级都小。</p>
+<div class="sourceCode" id="cb3"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>hierarchical_mutex account<span class="op">{</span><span class="dv">10000</span><span class="op">},</span> order<span class="op">{</span><span class="dv">5000</span><span class="op">},</span> log_lock<span class="op">{</span><span class="dv">100</span><span class="op">};</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> apply_fill<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>lock_guard a<span class="op">(</span>account<span class="op">);</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>lock_guard b<span class="op">(</span>order<span class="op">);</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>lock_guard c<span class="op">(</span>log_lock<span class="op">);</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>    <span class="co">// 在这里更新账户、订单和内存中的日志。</span></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> wrong_order<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>lock_guard b<span class="op">(</span>order<span class="op">);</span></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>lock_guard a<span class="op">(</span>account<span class="op">);</span>  <span class="co">// 5000 → 10000，检查时就抛出异常</span></span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<p>即便现在只有一个线程，<code>account</code> 完全空闲，<code>wrong_order()</code> 也会抛出 <code>std::logic_error</code>。如果所有路径都遵守规则，沿着等待关系走，数字只能越来越小，走不出 <code>10000 → 5000 → 100 → 10000</code> 这样的环。</p>
+<details>
+<summary>展开 C++17 实现，看看每个线程怎样记住自己拿了哪些锁</summary>
+
+<p><code>hierarchical_mutex</code> 是这里自己定义的类。实际互斥仍由 <code>std::mutex</code> 完成。先看 <code>top_</code>，它是每个线程各自的一根指针，指向该线程手里层级最低的锁。没持锁时它为空。每把锁的 <code>previous_</code> 指向拿它以前的那把锁。</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;exception&gt;</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;mutex&gt;</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;stdexcept&gt;</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a><span class="kw">class</span> hierarchical_mutex <span class="op">{</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    <span class="bu">std::</span>mutex <span class="va">mutex_</span><span class="op">;</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    <span class="at">const</span> <span class="dt">unsigned</span> <span class="va">level_</span><span class="op">;</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">inline</span> <span class="at">static</span> <span class="at">thread_local</span> hierarchical_mutex<span class="op">*</span> <span class="va">top_</span> <span class="op">=</span> <span class="kw">nullptr</span><span class="op">;</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>    hierarchical_mutex<span class="op">*</span> <span class="va">previous_</span> <span class="op">=</span> <span class="kw">nullptr</span><span class="op">;</span></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span> check_order<span class="op">()</span> <span class="at">const</span> <span class="op">{</span></span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span><span class="va">top_</span> <span class="op">&amp;&amp;</span> <span class="va">level_</span> <span class="op">&gt;=</span> <span class="va">top_</span><span class="op">-&gt;</span><span class="va">level_</span><span class="op">)</span></span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a>            <span class="cf">throw</span> <span class="bu">std::</span>logic_error<span class="op">(</span><span class="st">&quot;lock order violation&quot;</span><span class="op">);</span></span>
+<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span> remember<span class="op">()</span> <span class="kw">noexcept</span> <span class="op">{</span></span>
+<span id="cb4-17"><a href="#cb4-17" aria-hidden="true" tabindex="-1"></a>        <span class="va">previous_</span> <span class="op">=</span> <span class="va">top_</span><span class="op">;</span></span>
+<span id="cb4-18"><a href="#cb4-18" aria-hidden="true" tabindex="-1"></a>        <span class="va">top_</span> <span class="op">=</span> <span class="kw">this</span><span class="op">;</span></span>
+<span id="cb4-19"><a href="#cb4-19" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb4-20"><a href="#cb4-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-21"><a href="#cb4-21" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span><span class="op">:</span></span>
+<span id="cb4-22"><a href="#cb4-22" aria-hidden="true" tabindex="-1"></a>    <span class="kw">explicit</span> hierarchical_mutex<span class="op">(</span><span class="dt">unsigned</span> level<span class="op">)</span> <span class="op">:</span> <span class="va">level_</span><span class="op">(</span>level<span class="op">)</span> <span class="op">{}</span></span>
+<span id="cb4-23"><a href="#cb4-23" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-24"><a href="#cb4-24" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span> lock<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb4-25"><a href="#cb4-25" aria-hidden="true" tabindex="-1"></a>        check_order<span class="op">();</span></span>
+<span id="cb4-26"><a href="#cb4-26" aria-hidden="true" tabindex="-1"></a>        <span class="va">mutex_</span><span class="op">.</span>lock<span class="op">();</span></span>
+<span id="cb4-27"><a href="#cb4-27" aria-hidden="true" tabindex="-1"></a>        remember<span class="op">();</span></span>
+<span id="cb4-28"><a href="#cb4-28" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb4-29"><a href="#cb4-29" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-30"><a href="#cb4-30" aria-hidden="true" tabindex="-1"></a>    <span class="dt">bool</span> try_lock<span class="op">()</span> <span class="op">{</span></span>
+<span id="cb4-31"><a href="#cb4-31" aria-hidden="true" tabindex="-1"></a>        check_order<span class="op">();</span></span>
+<span id="cb4-32"><a href="#cb4-32" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(!</span><span class="va">mutex_</span><span class="op">.</span>try_lock<span class="op">())</span> <span class="cf">return</span> <span class="kw">false</span><span class="op">;</span></span>
+<span id="cb4-33"><a href="#cb4-33" aria-hidden="true" tabindex="-1"></a>        remember<span class="op">();</span></span>
+<span id="cb4-34"><a href="#cb4-34" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="kw">true</span><span class="op">;</span></span>
+<span id="cb4-35"><a href="#cb4-35" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb4-36"><a href="#cb4-36" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-37"><a href="#cb4-37" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span> unlock<span class="op">()</span> <span class="kw">noexcept</span> <span class="op">{</span></span>
+<span id="cb4-38"><a href="#cb4-38" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span><span class="va">top_</span> <span class="op">==</span> <span class="kw">this</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb4-39"><a href="#cb4-39" aria-hidden="true" tabindex="-1"></a>            <span class="va">top_</span> <span class="op">=</span> <span class="va">previous_</span><span class="op">;</span></span>
+<span id="cb4-40"><a href="#cb4-40" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span> <span class="cf">else</span> <span class="op">{</span></span>
+<span id="cb4-41"><a href="#cb4-41" aria-hidden="true" tabindex="-1"></a>            <span class="co">// 提前释放外层锁时，让下一把锁跳过它。</span></span>
+<span id="cb4-42"><a href="#cb4-42" aria-hidden="true" tabindex="-1"></a>            <span class="kw">auto</span><span class="op">*</span> next <span class="op">=</span> <span class="va">top_</span><span class="op">;</span></span>
+<span id="cb4-43"><a href="#cb4-43" aria-hidden="true" tabindex="-1"></a>            <span class="cf">while</span> <span class="op">(</span>next <span class="op">&amp;&amp;</span> next<span class="op">-&gt;</span><span class="va">previous_</span> <span class="op">!=</span> <span class="kw">this</span><span class="op">)</span></span>
+<span id="cb4-44"><a href="#cb4-44" aria-hidden="true" tabindex="-1"></a>                next <span class="op">=</span> next<span class="op">-&gt;</span><span class="va">previous_</span><span class="op">;</span></span>
+<span id="cb4-45"><a href="#cb4-45" aria-hidden="true" tabindex="-1"></a>            <span class="cf">if</span> <span class="op">(!</span>next<span class="op">)</span> <span class="bu">std::</span>terminate<span class="op">();</span></span>
+<span id="cb4-46"><a href="#cb4-46" aria-hidden="true" tabindex="-1"></a>            next<span class="op">-&gt;</span><span class="va">previous_</span> <span class="op">=</span> <span class="va">previous_</span><span class="op">;</span></span>
+<span id="cb4-47"><a href="#cb4-47" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb4-48"><a href="#cb4-48" aria-hidden="true" tabindex="-1"></a>        <span class="va">previous_</span> <span class="op">=</span> <span class="kw">nullptr</span><span class="op">;</span></span>
+<span id="cb4-49"><a href="#cb4-49" aria-hidden="true" tabindex="-1"></a>        <span class="va">mutex_</span><span class="op">.</span>unlock<span class="op">();</span></span>
+<span id="cb4-50"><a href="#cb4-50" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb4-51"><a href="#cb4-51" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span></code></pre></div>
+<p>跟一次 <code>apply_fill()</code>。拿齐三把时，从 <code>top_</code> 开始往回找，会依次看到 <code>100 → 5000 → 10000</code>。离开函数时，最后创建的守卫先析构。放开 100，<code>top_</code> 就回到 5000。再放开 5000，就回到 10000。</p>
+<p><strong>为什么要先加锁，成功后才调用 <code>remember()</code>？</strong> 假设手里只有 10000，去试 5000，恰好被别人占着。<code>try_lock()</code> 返回 <code>false</code>，此时仍能去拿 7000。要是刚试就把 5000 记了下来，下一次明明合法的加锁也会被拒绝。</p>
+<p><strong>为什么 <code>unlock()</code> 还有一个 <code>else</code>？</strong> 这份实现允许用 <code>unique_lock::unlock()</code> 提前放开中间那把 5000。此时要把 <code>100 → 5000 → 10000</code> 改成 <code>100 → 10000</code>。如果只恢复上一次的数字，就会漏掉仍在手里的 100，或者在稍后放开 100 时又记起已经释放的 5000。</p>
+<p>按常见的逆序解锁，只改一下头指针就行。提前放开中间的锁才需要沿着链找它。线程只访问自己已持有的锁的链接，并在释放底层互斥量之前改好它们。若在本线程的记录里根本找不到这把锁，示例调用 <code>std::terminate()</code>，避免在<a href="https://eel.is/c++draft/thread.req.lockable.basic">必须不抛异常的解锁操作</a>里抛异常。</p>
+</details>
+
+<p><a href="ch3-hierarchy.cpp" download>下载层级锁和断言测试</a>。在装有 GCC 的 Linux 上可以直接运行。</p>
+<div class="sourceCode" id="cb5"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="ex">g++</span> <span class="at">-std</span><span class="op">=</span>c++17 <span class="at">-O2</span> <span class="at">-pthread</span> ch3-hierarchy.cpp <span class="at">-o</span> hierarchy</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="ex">./hierarchy</span></span></code></pre></div>
+<p>重点看 <code>check_contention()</code>。线程拿着 10000，试 5000 失败后，申请 11000 会被拒绝，申请 7000 却能成功。前一个检查防止程序忘了自己还拿着 10000，后一个检查防止它把没拿到的 5000 也算进去。</p>
+<p>这里的 <code>try_lock()</code> 有两种不同的结果要分清。手里拿着 10000，试 5000 时恰好被别人占着，就返回 <code>false</code>。手里拿着 5000 去试 10000，顺序已经错了，还没碰到底层互斥量就会抛 <code>std::logic_error</code>。</p>
+<p>测试里主线程为什么敢拿着 5000 调 <code>join()</code>？工作线程只对这把锁试一次，失败就继续，其他锁都归它自己用。如果把这次尝试换成阻塞式 <code>lock()</code>，两个线程就可能谁也等不到谁了。</p>
+<p>使用前还有两处限制值得记住。</p>
+<ul>
+<li><strong>同层也会被拒绝。</strong> 两个账户如果都是 10000，不能直接拿这两把层级锁。需要一起锁两个普通账户时，可以沿用上面的 <code>scoped_lock</code>。要用层级规则，就得把账号也纳入比较，让这两把锁能分出先后。</li>
+<li><strong>层级锁要显式按顺序拿。</strong> 多参数 <code>scoped_lock</code> 会调用 <code>std::lock</code>，重试时可能先拿低层再试高层，触发检查。这里用三个单独的 <code>lock_guard</code>，让顺序写在代码里。锁层级也管不到 <code>join()</code> 或等待回调产生的环。</li>
+</ul>
+<h2 id="哪些情况还得自己检查">哪些情况还得自己检查？</h2>
+<p><strong>另一处代码逐把加锁。</strong> 假设线程 1 拿着 <code>a</code> 试 <code>b</code>，线程 2 拿着 <code>b</code> 阻塞等 <code>a</code>。按开头的回退算法，线程 1 会放开 <code>a</code>，线程 2 就有机会继续。看见两种写法混用，还不能判定已经死锁。反过来，也别让程序的正确性依赖某一版标准库碰巧会先拿 <code>a</code> 再试 <code>b</code>。</p>
+<p><strong>调用前还拿着第三把锁。</strong> 假设转账还要写一本共用的流水账，账本有自己的锁 <code>c</code>。</p>
+<ol type="1">
+<li>线程 1 拿着账本锁 <code>c</code>，准备核对两个账户。</li>
+<li>线程 2 已经用 <code>scoped_lock</code> 拿齐 <code>a</code>、<code>b</code>，又要拿 <code>c</code> 才能登记流水。</li>
+<li>线程 1 现在执行 <code>std::scoped_lock guard(a, b);</code>，等线程 2 放开账户锁。这个 <code>guard</code> 管不到外面的 <code>c</code>，线程 2 还在等线程 1 放开账本锁。</li>
+</ol>
+<p>如果余额和流水必须始终对得上，两边都可以从没持锁的状态开始，各自用 <code>std::scoped_lock guard(a, b, c);</code> 一起拿齐三把锁。如果只是写一条允许延迟的操作日志，可以先在锁内复制所需数据，放开账户锁后再写。这样就得接受一段时间内余额已更新、日志尚未写入。</p>
+<p><strong>参数名不同，底下却是同一把锁。</strong> 给自己转账时，示例用 <code>if (this == &amp;dest) return false;</code> 提前返回。否则调用会变成 <code>std::scoped_lock guard(a, a);</code>。同一线程对已经持有的<a href="https://eel.is/c++draft/thread.mutex.requirements.mutex">普通互斥量</a> 再次调用 <code>lock()</code> 或 <code>try_lock()</code> 会违反前置条件，行为未定义。不能指望它报错或自动去重。</p>
+<p><a href="https://eel.is/c++draft/thread.mutex.recursive"><code>std::recursive_mutex</code></a> 允许同一线程重复加锁，每成功加锁一次也要对应一次解锁。换成递归锁仍然得决定，给自己转账这件事究竟该不该做。</p>
+<p>还有一种更隐蔽的情况。两个不同账户可能恰好落在<a href="17.html">同一个分片</a>，共用一把锁。这时转账仍要做，只需要把那把锁拿一次。</p>
+<h2 id="每秒都能转完十笔怎么还有人一直在等">每秒都能转完十笔，怎么还有人一直在等？</h2>
+<p>换成两条一直有新请求的转账队列，两个线程各处理一条。原来每秒线程 1 完成九笔，线程 2 完成一笔。后来每秒十笔全是线程 1 做的，线程 2 一直在尝试拿锁。总吞吐量没变，监控漏掉了什么？</p>
+<details>
+<summary>看看线程 2 手里没做完的那笔转账</summary>
+
+<p>如果这个顺序一直持续，线程 1 办完一笔又一笔，线程 2 却一直卡在同一笔转账上。这叫<strong>饥饿</strong>（starvation）。前面的活锁推演里，两个线程都办不成一笔。</p>
+<p>只看一秒的日志，还分不出暂时的竞争和持续的饥饿。除了总吞吐量，可以按线程记录完成笔数，再看每条队列里最早那笔未完成的请求已经等了多久。只给办完的请求算延迟，恰好会漏掉等得最久的那个人。</p>
+<p>想查清时间花在哪儿，可以分别量一量，拿齐两把锁等了多久，拿齐以后又占了多久。如果大部分时间花在持锁写日志上，先看看哪些日志能挪到锁外。改动后，在相同负载下比较每个线程的等待时间。</p>
+<p>别把 <code>try_lock()</code> 的失败次数直接当作冲突次数。即使当时没人持锁，标准也允许它<a href="https://eel.is/c++draft/thread.mutex.requirements.mutex">偶尔返回失败</a>。</p>
+</details>
+
+<p>回到<a href="03.html">死锁与多锁算法</a>，再看拿着锁调用 <code>join()</code> 的例子。那里只有一把互斥量，你能找到另一条等待关系吗？</p>
+<p>如果把持有这把锁的 <code>unique_lock</code> 直接交给工作线程，能解开这个环吗？接着读<a href="24.html">线程 A 加锁，能让 B 解锁吗？</a></p>
+<nav class="by-number" aria-label="按编号阅读">按编号阅读 <a href="22.html">← 22</a><a href="chapter3.html#catalog-3">专题目录</a><a href="24.html">24 →</a></nav></div>
+<nav class="page-turns" aria-label="继续阅读"><a href="22.html"><small><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6L4 12L10 18"/></svg> 回看</small>并发面试自测</a><a href="24.html"><small>下一篇专题 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12H20M14 6L20 12L14 18"/></svg></small>可以跨线程解锁吗？</a></nav></main></div>
+<footer class="site-foot"><div class="wrap">
+<a href="index.html">myNotes</a><a href="https://github.com/2855239858/myNotes">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 19L19 5M7 5H19V17"/></svg></a>
+<a href="#top">回到顶部 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12L12 5L19 12M12 5V20"/></svg></a></div></footer>
+<dialog id="search-dialog" aria-label="搜索笔记">
+<div class="search-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M17 10.5A6.8 6.8 0 1 1 3.4 10.5A6.8 6.8 0 1 1 17 10.5M15 15L21 21"/></svg><input id="search-box" type="search" placeholder="搜索标题、正文或 C++ 术语" aria-label="搜索内容" autocomplete="off" spellcheck="false"><button aria-label="关闭搜索"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></button></div>
+<div id="search-count" role="status"></div><div id="results"></div>
+</dialog></body></html>

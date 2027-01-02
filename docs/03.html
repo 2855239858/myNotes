@@ -7,7 +7,7 @@
 <link rel="icon" type="image/svg+xml" href="assets/book-1a146c4489abb660.svg">
 <script src="assets/theme-7ee959bc2c6d8b89.js"></script>
 <link rel="stylesheet" href="assets/site-79153a11619728d6.css">
-<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fdec089bcc7e1dbf.js"></script>
+<script defer src="assets/site-b35e0ad02f360c16.js" data-search="assets/search-fb10e960cc19bd2f.js"></script>
 </head><body class="article-view" id="top">
 <a class="skip" href="#main">跳到正文</a>
 <header class="mast"><div class="wrap top">
@@ -24,7 +24,7 @@
 <details class="chapter-rail" open>
 <summary>第三章 · 阅读主线 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary>
 <nav aria-label="章节主线"><a href="chapter3.html">章节导读</a><a href="01.html"><span class="ordinal">01</span>一把锁保护什么？</a><a href="02.html"><span class="ordinal">02</span>选用锁管理器</a><a href="03.html" aria-current="page"><span class="ordinal">03</span>死锁与多锁算法</a><a href="20.html"><span class="ordinal">20</span>线性一致性与接口设计</a></nav>
-<nav aria-label="本章资料" class="rail-end"><a href="chapter3.html#catalog-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 22 篇专题</a>
+<nav aria-label="本章资料" class="rail-end"><a href="chapter3.html#catalog-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6H4M8 6H21M3 12H4M8 12H21M3 18H4M8 18H21"/></svg>全部 24 篇专题</a>
 <a href="cpp-concurrency.html#case"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4L20 12L7 20Z"/></svg>订单推演</a>
 <a href="labs.html#labs-3"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3H16M10 3V9L3 19Q2 21 5 21H19Q22 21 21 19L14 9V3M7 14H17"/></svg>本章实验</a>
 <a href="chapter3-review.html"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M14 5L19 10M4 20L5 15L17 3Q18 2 19 3L21 5Q22 6 21 7L9 19ZM14 20H21"/></svg>30 题自测</a></nav></details><details open class="outline"><summary>本页目录 <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9L12 15L18 9"/></svg></summary><nav aria-label="本页目录"><a href="#coffman-四个必要条件">Coffman 四个必要条件</a><a href="#同时获取多把锁">同时获取多把锁</a><a href="#不想等待时怎么做">不想等待时怎么做？</a><a href="#多锁算法的边界">多锁算法的边界</a><a href="#锁层级和进展保证">锁层级和进展保证</a><a href="#评审练习">评审练习</a></nav></details>
@@ -95,6 +95,7 @@
 <span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    swap<span class="op">(</span>a<span class="op">.</span>data<span class="op">,</span> b<span class="op">.</span>data<span class="op">);</span></span>
 <span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
 <p>如果前面已经用 <code>std::lock</code> 取得了两把锁，还可以用 <code>std::scoped_lock guard(std::adopt_lock, m1, m2);</code> 接手。与 <code>lock_guard</code> 的写法相比，标签移到了参数列表的最前面。</p>
+<p><a href="23.html">读者笔记 · 两把锁反着传给 std::scoped_lock，会死锁吗？</a> 跟着两笔方向相反的转账走一遍，看看两边同时退让时会发生什么。</p>
 <h2 id="不想等待时怎么做">不想等待时怎么做？</h2>
 <div class="sourceCode" id="cb4"><pre class="sourceCode cpp"><code class="sourceCode cpp"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock a<span class="op">(</span>m1<span class="op">,</span> <span class="bu">std::</span>defer_lock<span class="op">);</span></span>
 <span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="bu">std::</span>unique_lock b<span class="op">(</span>m2<span class="op">,</span> <span class="bu">std::</span>defer_lock<span class="op">);</span></span>
@@ -112,6 +113,7 @@
 <h2 id="锁层级和进展保证">锁层级和进展保证</h2>
 <p>项目里有几十把锁时，怎么知道哪一处代码拿反了？书里写了一个 <code>hierarchical_mutex</code>，给每把锁分配一个层级。例如，拿到 10000 级的锁后可以去拿 5000 级，再去拿 100 级。反过来，从 100 级申请 5000 级，工具立刻报错。</p>
 <p>它用 <code>thread_local</code> 为每个线程记住当前层级。加锁前先检查，成功后才保存旧层级、记下新层级，逆序解锁时再恢复原值。这只能管到遵守层级的那些锁，管不到刚才那个 <code>join()</code>。</p>
+<p><a href="23.html#hierarchy">读者笔记 · 看 hierarchical_mutex 的 C++17 实现</a>。拿着 10000，尝试 5000 失败后，还能不能拿 7000？<a href="ch3-hierarchy.cpp" download>配套程序</a>也会检查提前放开中间那把锁时，线程还记得哪些锁。</p>
 <p>排查线程卡住的问题时，还可以从现象上分辨三种情况。</p>
 <ul>
 <li><strong>死锁</strong>时，循环上的参与者彼此等待，无法继续。</li>
